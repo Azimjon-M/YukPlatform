@@ -4,13 +4,27 @@
 //   takror (duplicate) — yo'q; yopiq guruh — bog'lanish yo'li bo'lsa va faqat Pro / guruhni qo'shganga;
 //   «📌 Mening guruhlarim» — faqat tanlangan guruhlardan; «quruq gap» (fastLook chatter) — hech kimga;
 //   «🚚 Transport» va «📍 Qayerdan» filtrlari. A'zolik tekshiruvi (kanal/guruh) web'dagidek — yo'q.
-// fastLook ~2–6 ms; har 3 soniyada har foydalanuvchi so'raydi → natija e'lon id bo'yicha xotirada saqlanadi (matn o'zgarmaydi).
-import { extractPhones, fastLook, parseByRules } from "@yuk/parser";
+// Tahlil (fastLook) bir e'longa ~4 ms — so'rov paytida EMAS, oldindan, fonda qilinadi (warm): har 2 soniyada yangi kelganlari,
+// server yonganda — oxirgi soatlar (eng yangisidan, bo'lak-bo'lak, server qotmaydi). Natija e'lon id bo'yicha xotirada.
+// 2026-12-02, Azimjon: «17:00 larda chiqib ketganman, hozir kirdim, reload 3x berdim ham e'lonlar kelmadi … birdan paydo
+// bo'lib qoldi … bizga tezlik kerak» — 2 soatdan keyin ilova 127 daqiqalik / 24 soatlik lentani so'radi, 5000 e'lon so'rov
+// ichida tahlil qilindi (~45 s) va shu vaqt butun server javob bermadi (hamma so'rov 499). Endi so'rov faqat tayyor
+// natijani o'qiydi; tayyor bo'lmaganiga ko'pi bilan BUDGET_MS sarflaydi va shu yergacha (eng yangilari) bilan javob
+// beradi (partial: true) — qolganini fon tahlili bir necha soniyada yetkazadi.
+import { extractPhones, fastLook } from "@yuk/parser";
 import { appProfileOf, feedMode, filtersWanted, isClosedSource, planAllows, rawWanted } from "@yuk/shared";
 
-const CACHE_MAX = 6000;
+const CACHE_MAX = 12_000;
+const SCAN_LONG = 5000; // 1 soatdan uzun oyna (ilova: 24 soat) — shuncha eng yangi e'lon
+const SCAN_SHORT = 1500;
+const BUDGET_MS = 150; // bitta so'rov tayyor bo'lmagan e'lonlar tahliliga shuncha sarflaydi
+const MIN_FRESH = 20; // …lekin kamida shuncha e'lon vaqtga qaramay tahlil qilinadi (eng yangilari har doim chiqadi)
+const WARM_EVERY_MS = 2000;
+const WARM_SLICE_MS = 25; // fon tahlili shuncha ishlab, navbatni boshqa so'rovlarga beradi
+const WARM_RECENT_MIN = 3;
 
-export function createFeedList({ store, now = Date.now }) {
+// warm: false — fon tahlili yo'q (testlar); clock — vaqt o'lchash (test)
+export function createFeedList({ store, now = Date.now, warm = true, clock = () => performance.now(), minFresh = MIN_FRESH }) {
   const cache = new Map(); // post id → { look, load }
 
   function lookOf(post) {
@@ -22,18 +36,45 @@ export function createFeedList({ store, now = Date.now }) {
     } catch {
       look = { chatter: false, origins: [], originUnknown: false, trucks: [] };
     }
-    // Kartaning sarlavhasi (qayerdan → qayerga) — faqat qoidaviy parser yo'nalishni topgan bo'lsa
+    // Kartaning sarlavhasi (qayerdan → qayerga) — faqat qoidaviy parser yo'nalishni topgan bo'lsa (fastLook tahlilining o'zidan)
     let load = {};
-    try {
-      const first = parseByRules(post.text ?? "").loads?.[0];
-      if (first) load = { fromRegion: first.fromRegion ?? null, fromCity: first.fromCity ?? null, fromCountry: first.fromCountry ?? null, toRegion: first.toRegion ?? null, toCity: first.toCity ?? null, toCountry: first.toCountry ?? null };
-    } catch {
-      // yo'nalishsiz — sarlavha chiqmaydi
-    }
-    hit = { look, load };
+    const first = look.parsed?.loads?.[0];
+    if (first) load = { fromRegion: first.fromRegion ?? null, fromCity: first.fromCity ?? null, fromCountry: first.fromCountry ?? null, toRegion: first.toRegion ?? null, toCity: first.toCity ?? null, toCountry: first.toCountry ?? null };
+    // Xotirada faqat kerakli maydonlar (tahlilning o'zi katta — saqlanmaydi)
+    hit = { look: { chatter: look.chatter, origins: look.origins, originUnknown: look.originUnknown, trucks: look.trucks }, load };
     cache.set(post.id, hit);
     if (cache.size > CACHE_MAX) cache.delete(cache.keys().next().value);
     return hit;
+  }
+
+  // Fon tahlili: eng yangisidan boshlab, WARM_SLICE_MS ishlab — to'xtab (boshqa so'rovlar o'tsin) — davom etadi
+  let warming = false;
+  let warmedAll = false; // birinchi marta — uzun oyna (server endi yondi), keyin faqat oxirgi daqiqalar
+  function warmUp() {
+    if (warming) return;
+    let posts;
+    try {
+      posts = warmedAll ? store.recentPostsSince(now() - WARM_RECENT_MIN * 60_000, SCAN_SHORT) : store.recentPostsSince(now() - 24 * 60 * 60_000, SCAN_LONG);
+    } catch {
+      return; // baza band / xato — keyingi safar
+    }
+    const todo = posts.filter((post) => !cache.has(post.id));
+    warmedAll = true;
+    if (!todo.length) return;
+    warming = true;
+    let i = 0;
+    const step = () => {
+      const started = clock();
+      do lookOf(todo[i++]);
+      while (i < todo.length && clock() - started < WARM_SLICE_MS);
+      if (i < todo.length) setTimeout(step, 5).unref?.();
+      else warming = false;
+    };
+    step();
+  }
+  if (warm) {
+    setTimeout(warmUp, 0).unref?.();
+    setInterval(warmUp, WARM_EVERY_MS).unref?.();
   }
 
   // Bot taniydigan ID (pipeline.js knownUser bilan bir xil): yopiq guruhda username'siz yozgan odam bilan bog'lanish yo'li
@@ -54,12 +95,27 @@ export function createFeedList({ store, now = Date.now }) {
       return owners.get(source);
     };
     const items = [];
-    for (const post of store.recentPostsSince(now() - minutes * 60_000, 1500)) {
+    const scanLimit = minutes > 60 ? SCAN_LONG : SCAN_SHORT;
+    let spent = 0; // tayyor bo'lmagan e'lonlar tahliliga ketgan vaqt
+    let freshCount = 0;
+    let partial = false;
+    for (const post of store.recentPostsSince(now() - minutes * 60_000, scanLimit)) {
       if (guruhlarim && !rawWanted(profile, post.source)) continue;
       const closed = isClosedSource(post.source);
       if (closed && !closedContact(post)) continue;
       // Obuna (roles.js): yopiq guruh — Max (hammasi) yoki Pro (o'ziniki); ovozli e'lon — faqat Pro/Max
       if (!planAllows(driver, { kind: "yuk", source: post.source, owners: closed ? ownerOf(post.source) : null, media: post.media })) continue;
+      if (!cache.has(post.id)) {
+        // Vaqt tugadi — shu yergacha (eng yangilari) bilan javob; eskirog'ini fon tahlili tayyorlaydi
+        if (spent > BUDGET_MS && freshCount >= minFresh) {
+          partial = true;
+          break;
+        }
+        const started = clock();
+        lookOf(post);
+        spent += clock() - started;
+        freshCount++;
+      }
       const { look, load } = lookOf(post);
       if (look.chatter || !filtersWanted(profile, look)) continue;
       const phones = extractPhones(post.text ?? "");
@@ -79,8 +135,8 @@ export function createFeedList({ store, now = Date.now }) {
         },
       });
     }
-    return { minutes, active, total: items.length, items: items.slice(0, limit) };
+    return { minutes, active, total: items.length, items: items.slice(0, limit), ...(partial ? { partial: true } : {}) };
   }
 
-  return { list };
+  return { list, warmUp };
 }

@@ -710,10 +710,13 @@ export function openStore({ file = DEFAULT_DB_FILE, now = () => Date.now() } = {
     recentPostsSince(postedSince, limit = 300) {
       return db
         .prepare(
+          // ORDER BY created_at: indeks bo'yicha eng yangisidan yuriladi va LIMIT da to'xtaydi. Avval posted_at bo'yicha
+          // tartiblanardi — 24 soatlik so'rovda bir sutkalik hamma qator (~400 ming) o'qilib saralanardi (~1 s, 2026-12-02)
           `SELECT * FROM posts INDEXED BY posts_created WHERE created_at > ? AND posted_at >= ? AND status != 'duplicate' AND direct IS NULL AND shipper IS NULL
-           ORDER BY posted_at DESC, id DESC LIMIT ?`,
+           ORDER BY created_at DESC LIMIT ?`,
         )
         .all(postedSince - 5 * 60_000, postedSince, limit)
+        .sort((a, b) => b.posted_at - a.posted_at || b.id - a.id)
         .map(queuedPost);
     },
 

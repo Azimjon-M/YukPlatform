@@ -913,10 +913,12 @@ function chatterByRules({ place, phone, weight, sure, free, junk, signal, truck,
 // joy nomi + aniq yuk belgisi (LOAD_SURE: «yuk bor», «isuzu kerak») bo'lsa va bo'sh mashina / taksi / sotuv andozasi
 // bo'lmasa — yuk e'loni.
 export function fastLook(text, { voice = false } = {}) {
-  const { origins, originUnknown, trucks, flags, extras, masked } = fastFacts(text);
-  if (flags.service) return { chatter: true, origins, originUnknown, trucks };
+  const { parsed, origins, originUnknown, trucks, flags, extras, masked } = fastFacts(text);
+  // parsed — shu tahlilning o'zi (ilova lentasi kartaning sarlavhasini shundan oladi — ikkinchi marta tahlil qilmaydi); JSON'ga chiqmaydi
+  const out = (look) => Object.defineProperty(look, "parsed", { value: parsed, enumerable: false });
+  if (flags.service) return out({ chatter: true, origins, originUnknown, trucks });
   // Yuk yopilgan / bekor bo'lgan — model nima desa ham e'lon emas (matnning qolgani odatda to'liq yuk e'loni — ball baland)
-  if (extras.closed) return { chatter: true, closed: true, origins, originUnknown, trucks };
+  if (extras.closed) return out({ chatter: true, closed: true, origins, originUnknown, trucks });
   // O'rgatilgan model (loadlike.js): yuk e'loni ehtimoli. Model bo'lmasa — qoidalar
   const score = loadScore(masked, flags);
   let chatter = score == null ? chatterByRules(flags, extras) : score < LOAD_THRESHOLD;
@@ -929,5 +931,5 @@ export function fastLook(text, { voice = false } = {}) {
     else if (extras.carryIntent && !extras.question && (score >= 0.12 || concise) && (flags.phone || flags.place || flags.truck || extras.body || extras.cargo)) chatter = false;
     else if ((extras.knownCargo || extras.standaloneCargo) && !extras.question && (score >= 0.12 || concise) && (flags.phone || flags.place || sized || extras.standaloneCargo)) chatter = false;
   }
-  return { chatter, origins, originUnknown, trucks, score };
+  return out({ chatter, origins, originUnknown, trucks, score });
 }

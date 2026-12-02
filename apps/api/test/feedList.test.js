@@ -62,3 +62,21 @@ test("lenta (obunalar, 2026-11-27): ovozli e'lon — faqat Pro/Max; Pro — o'z 
   assert.deepEqual(sources("pro", 8), ["@yuk_bbb", "@yuk_aaa"], "boshqa Pro — begona yopiq yo'q");
   assert.deepEqual(sources("max", 8), ["-1001", "@yuk_bbb", "@yuk_aaa"]);
 });
+
+test("lenta (2026-12-02): tahlil tayyor bo'lmasa so'rov vaqt chegarasida to'xtaydi — eng yangilari bilan (partial); fon tahlilidan keyin hammasi", async () => {
+  const store = openStore({ file: ":memory:", now: () => NOW });
+  for (let i = 1; i <= 6; i++) store.addPost({ source: "@yuk_aaa", messageId: i, link: null, text: LOAD.replace("01", `1${i}`), postedAt: NOW - i * 60_000 });
+  // Soxta soat: har o'qishda 100 ms o'tadi → har bir tahlil «100 ms», chegara (150 ms) ikkinchi tahlildan keyin tugaydi
+  let t = 0;
+  const feed = createFeedList({ store, now: () => NOW, warm: false, minFresh: 1, clock: () => (t += 100) });
+  const me = driver({ mode: "tezkor", sources: [] });
+  const first = feed.list(me);
+  assert.equal(first.partial, true);
+  assert.equal(first.items.length, 2);
+  assert.match(first.items[0].post.text, /11$/); // eng yangisi birinchi
+  feed.warmUp(); // fon tahlili: bo'lak-bo'lak (soxta soatda har bo'lakda bitta e'lon), oralarida navbat boshqalarga
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  const full = feed.list(me);
+  assert.equal(full.partial, undefined);
+  assert.equal(full.items.length, 6);
+});
