@@ -30,11 +30,11 @@ const TRUCK_EXTRA = {
     "howo", "хово", "mini fura", "minifura", "мини фура",
   ],
   isuzu: [
-    "isuzu", "isuzi", "исузу", "исузи", "иссузу", "isuziy", "исузий", "izuzu", "изузу", "isuz", "исуз", "katta isuzu",
+    "isuzu", "isuzi", "исузу", "исузи", "иссузу", "isuziy", "исузий", "isusiy", "исусий", "isusi", "исуси", "izuzu", "изузу", "isuz", "исуз", "katta isuzu",
     "kichik isuzu", "faw", "фав", "fav", "faf", "foton", "isizu", "isizi", "esuzi", "esuzu", "izuzi", "isuzli",
   ],
   kamaz: ["kamaz", "камаз"],
-  kichik: ["kia", "киа", "bongo", "бонго", "porter", "портер", "gazel", "газель", "gazelle", "changan", "чанган"],
+  kichik: ["kia", "киа", "bongo", "бонго", "porter", "портер", "gazel", "газель", "gazelle", "changan", "чанган", "hyundai", "xunday", "shineray"],
   labo: ["labo", "лабо", "damas", "дамас"],
   yengil_avto: ["cobalt", "kobalt", "кобальт", "nexia", "нексия", "gentra", "джентра", "lacetti", "ласетти", "yengil mashina", "легковой"],
 };
@@ -49,11 +49,11 @@ const BODY_EXTRA = {
   tent: [
     "tentovka", "tentofka", "тентовка", "tentli", "tenti", "tentlar", "tentov", "tenta", "tentovok", "tentovannaya",
     "тентованная", "shtorka", "шторка", "furgon", "фургон", "tentovoy", "tentovki", "tentlik",
-    // imlo xatolari: "Тен фура", "Тейет фура", "tintli fura"
-    "ten", "teyet", "tint", "tintli",
+    // imlo xatolari: "Тен фура", "Тейет фура", "tintli fura", "tetfka"
+    "ten", "teyet", "tint", "tintli", "tetfka", "tentfka",
   ],
   ref: ["ref", "реф", "refka", "рефка", "refov", "refa", "refrijerator", "рефрижератор", "refrejerator", "xolodilnik", "holodilnik", "haladelnik", "xoladelnik", "xolodilniye", "refli", "refrijeratorli"],
-  ploshatka: ["plashatka", "ploshatka", "ploshadka", "plashadka", "площадка", "shalanda", "шаланда", "shalonda", "pilashatka", "bortli", "bortlik", "bort", "bortovoy", "бортовой", "bortovaya"],
+  ploshatka: ["plashatka", "ploshatka", "ploshadka", "plashadka", "площадка", "shalanda", "шаланда", "shalonda", "pilashatka", "pilawadka", "plawadka", "bortli", "bortlik", "bort", "bortovoy", "бортовой", "bortovaya"],
   samosval: ["samosval", "самосвал", "samasval", "самасвал", "tonar", "тонар", "tanar", "taner"],
   sisterna: ["sisterna", "tsisterna", "цистерна", "sisternali", "benzovoz", "бензовоз", "gazovoz", "sementavoz", "sementovoz", "tsementovoz", "цементовоз"],
   izoterm: ["izoterm", "изотерм", "izotermik"],
@@ -167,6 +167,28 @@ export const CARGO_WORDS = new Set(
     "faner", "pishma", "suxofrukti", "suxofrukt", "kukuruz", "bug'doy", "arpa", "guruch", "yog'och", "g'isht", "gisht",
     "blok", "penoplast", "penopleks", "tunika", "list", "rulon", "plitka", "oyna", "shisha", "moy", "yog'", "salarka",
     "meva", "sabzavot", "chipsi", "lapsha", "big", "beg", "bag", "bigbeg", "bigbag", "meshok", "qop", "kop", "laxta", "lahta",
+    // Buyum, jihoz, oziq-ovqat va qurilish mollari (masalan: «yumshoq o'yinchoqlar bor», «mebel bor», «gilam bor»)
+    "o'yinchoq", "oyinchoq", "yumshoq", "divan", "kreslo", "shkaf", "stol", "stul", "matras", "gilam", "parda",
+    "kiyim", "poyabzal", "eshik", "rom", "darvoza", "temir", "shifer", "tunikabon", "tunikafon", "alyukobond", "sendvich",
+    "profilnastil", "siding", "laminat", "parket", "oboy", "gipsokarton", "santexnika", "plastik", "idish", "apparat",
+    "uskuna", "jihoz", "dori", "suv", "ichimlik", "ko'chat", "kochat", "gul", "quti", "yashik", "karton", "go'sht", "gosht",
+    "banan", "limon", "tarvuz", "qovun", "konserva", "bochka", "kanistr", "stanok", "generator", "motor", "kompressor",
+    "kraska", "bo'yoq", "boyoq", "lak", "kley", "shlakoblok", "bruschatka", "plita", "konditsioner", "televizor", "gazplita",
+    "duxovka", "muzlatkich", "salfetka", "pampers", "tuxum", "tovuq", "baliq", "asal", "yong'oq", "yongoq", "bodom", "mayiz",
+    "oshqovoq", "beda", "somon", "yem", "kunjara", "shulxa", "sheluxa", "sholi", "parafin", "obrazets", "posilka",
+    "mahsulot", "buyum", "detal", "zapchast", "shirinlik", "muzqaymoq", "karam", "bodring", "pomidor", "uzum", "anor",
+    "gilos", "qulupnay", "turp", "rediska", "mosh", "no'xat", "noxat", "loviya", "instrument", "tovarlar", "yukcha",
+  ].map(wordKey),
+);
+
+// «Savolim bor», «garantiya bor», «ochered bor» kabi yuk bo'lmagan birikmalar — CARGO_BEFORE ularni yuk nomi deb olmasin
+export const NOT_CARGO_WORDS = new Set(
+  [
+    "savol", "savolim", "gap", "gapim", "muammo", "ish", "ishim", "vaqt", "vaqtim", "pul", "pulim",
+    "ochered", "navbat", "navbati", "garantiya", "kafolat", "skidka", "chegirma", "suyunchi", "suyunchisi",
+    "nomer", "nomeri", "imkon", "imkoni", "foyda", "xabar", "xabari", "sabab", "sababi", "farq", "farqi",
+    "hazil", "to'lov", "tolov", "reklama", "shart", "sharti", "xizmat", "xizmati", "dostavka", "dastafka",
+    "ustanovka", "ustanovkasi",
   ].map(wordKey),
 );
 
@@ -228,10 +250,10 @@ export const FREE_TRUCK_PATTERNS = [
   /targo\.uz'da yangi transport/,
   /yangi bo'sh transport/,
   /hozir bo'sh/,
-  // «yuk olamiz», «yuk olaman», «yuk ortamiz», «yuk qidiryapmiz»
-  /yuk\w*\s+(?:ol[ai]miz|olaman|olami|olamz|ortamiz|qidir|izla)/,
+  // «yuk olamiz», «юук оламиз», «yuk olaman», «yuk ortamiz», «yuk qidiryapmiz»
+  /yuu?k\w*\s+(?:ol[ai]m\w*|ortamiz|qidir|izla)/,
   // «yuk bo'lsa (olamiz / aytinglar)», «yuklar bulsa», «yuk borlar»
-  /yuk(?:lar\w*|la|ing\w*)?\s+(?:bo'?l?sa|bulsa|busa|bosa|bolsa|borlar)/,
+  /yuu?k(?:lar\w*|la|ing\w*)?\s+(?:bo'?l?sa|bulsa|busa|bosa|bolsa|bilsa|borlar)/,
   // «pochta bo'lsa olamiz», «… bo'lsa olamiz / beringlar»
   /(?:bo'?l?sa|bulsa|busa|bosa|bolsa)\s+(?:ol[ai]miz|olaman|olamz|ber(?:inglar|ila|orasi\w*))/,
   // «yuk kerak» (yuk so'ralyapti; «yuk mashina kerak» emas)
@@ -249,8 +271,8 @@ export const FREE_TRUCK_PATTERNS = [
   // yo'lga chiqyapti: «Qarshiga yuramiz», «yo'lga chiqamiz», «qaytamiz»
   /(?:yuramiz|yuraman|yo'?lga\s+chi[qk]|qaytamiz|qaytaman)(?![a-z'])/,
   // 2026-11-23: qo'lda belgilangan 2 000 e'londa (scripts/hand-labels.json) o'lchangan andozalar — har biriga tushgan
-  // e'lonlarning 90–100% i bo'sh mashina edi. «fura xizmati bor», «tent hizmati bor»
-  new RegExp(`(?:${TRUCK_NAMES})\\w*\\s+[hx]izmat\\w*\\s+bor(?![a-z'])`),
+  // e'lonlarning 90–100% i bo'sh mashina edi. «fura xizmati bor», «tent hizmati bor», «labo xizmati»
+  new RegExp(`(?:${TRUCK_NAMES})\\w*\\s+[hx]izmat\\w*(?:\\s+bor)?(?![a-z'])`),
   // «tent bor», «ref bor», «kia bor» (12/12), «furalar bor», «tent furasi bor»
   /(?:^|[^a-z'])(?:tent|ref|kia|kiya)(?:li)?\s+bor(?![a-z'])/,
   new RegExp(`(?:^|[^a-z'])(?:${TRUCK_OWN}|tent|ref|kia|kiya)(?:lar|si|lari|miz|imiz|larimiz)\\s+bor(?![a-z'])`),
@@ -270,20 +292,27 @@ export const CHATTER_PATTERNS = [
   /odam\s+(?:va\s+)?pochta|pochta\s+(?:va\s+)?odam/,
   /\d\s*ta\s+(?:odam\s+)?kam(?![a-z'])|kam\s*damiz/,
   /(?:^|[^a-z'])(?:taksi|taxi)(?![a-z'])/,
-  /\d\s*kishi|kishiga\s+joy|manzildan\s+manzil/,
+  /\d[\s.]*(?:kishi|odam)|kishiga\s+joy|manzildan\s+manzil/,
+  /\bp[ou](?:ch|sh)ta\w*\b.*\bol[ai]m/,
   /(?:avto\w*|moshina|mashina)\s*:?\s*(?:kobalt|cobalt|cobolt|jentra|gentra|neksiya|nexia|malibu|tracker|treker|lasetti|lacetti|epika|captiva)(?![a-z'])/,
   // Sotuv e'lonlari: «Isuzu sotiladi», «sotaman», «продам», «sotiladigan lavlagi bor»
-  /(?:sotiladi(?:gan)?|sotaman|sotamiz|sotuvda|prodam|prodayu|prodayotsya)(?![a-z'])/,
+  /(?:sotiladi(?:gan)?|sotaman|sotamiz|sotuvda|sotadigan|prodam|prodayu|prodayotsya)(?![a-z'])/,
   // Guruh botlari va reklama: to'lov boti, haydovchi profili, «guruhda yozish uchun», yuk tashish xizmati reklamasi
   /to'?lov\s+bot|haydovchi\s+profili|guruh(?:da|ga)\s+yozish\s+uchun/,
   /yuk\s+tashish\s+xizmati|yetkazib\s+beramiz|xizmatlarimizni\s+taklif|garantiya\s*\+?\s*servis/,
   // Ish e'loni: «shofyor kerak ishlatishga», «haydovchi kerak»
   /(?:shaf[iy]?y?[oe]r|shofy?[oe]r|shopir|haydovchi|voditel)\s+(?:kerak|kk|kere|kerek)(?![a-z'])/,
+  // Savdo/xizmat reklamasi, kripto va topildi: «garantiya bor», «dostavka tekin», «barter qilamiz», «suyunchisi bor», «usdt»
+  /(?:garantiya|kafolat)\s+(?:bor|beriladi)|(?:dostavka|dastafka)\w*\s+(?:bor|hizmati|xizmati|tekin|bepul)|barter\s+qil|suyunchisi\s+bor|(?:^|[^a-z'])(?:usdt|yusdt|yuddt|trc20|trx20|trs20)(?![a-z'\d])|pereprodaj\w*\s+ai|do'?kon(?![a-z'])|kanalizatsiya|daromat\s+qilish|🚕/,
 ];
+
+// Yukni olib ketish / olib borish / yetkazish talabi (mashina turi yoki yo'nalish yozilmasa ham yuk e'loni)
+export const CARRY_INTENT =
+  /(?:olib\s+(?:bor|ket)ish(?:ga|\s+(?:kerak|kk|kere|kerek|kerag|uchun))?|yetkaz(?:ib\s+ber)?ish(?:ga|\s+(?:kerak|kk|kere|kerek|kerag|uchun))?|tashib\s+berish(?:ga|\s+(?:kerak|kk|kere|kerek|kerag))?|(?:tashish|eltish|ortish|yuklash|jo'?natish)\s*(?:ga|kerak|kk|kere|kerek|kerag))(?![a-z'])/;
 
 // Yuk e'lonining aniq belgisi: «yuk bor», «fura kerak». Bu bor matnda bo'sh mashina andozasi ishlamaydi — yuklar ro'yxatidagi
 // bitta «…yuk kerak» qatori butun e'lonni tashlab yubormasin (AI yorliqlangan e'lonlarda o'lchangan)
 // Ba'zi kanallar har e'lonni «📦 YUK BOR 🅰️ X → 🅱️ Y …» andozasiga o'raydi (ichida «tent fura bor, yuk kerak» bo'lsa ham) —
 // bu sarlavha yuk belgisi emas (2026-11-23: faqat sarlavha tufayli «aniq yuk» bo'lgan e'lonlarning 5% i bo'sh mashina edi)
 export const withoutLoadHeader = (latin) => latin.replace(/yuk bor\s*🅰/g, "🅰");
-export const LOAD_SURE = /(?:yuk|gruz)\w*\s+bor(?![a-z'])|(?:fura|isuz\w*|kamaz|labo|mashina|moshina|tent|ref|chakman|plashadka|shalanda)\w*\s+(?:kerak|kk|kere|kerek)(?![a-z'])/;
+export const LOAD_SURE = /(?:yuk|gruz)\w*\s+bor(?![a-z'])|(?:fura|isuz\w*|kamaz|labo|mashina|moshina|transport|tent|ref|chakman|plashadka|pilawadka|shalanda)\w*\s+(?:kerak|kk|kere|kerek|kerag|keregi)(?![a-z'])/;

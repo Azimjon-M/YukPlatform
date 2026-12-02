@@ -22,10 +22,12 @@ import {
   CARGO_AFTER,
   CARGO_BEFORE,
   CARGO_WORDS,
+  CARRY_INTENT,
   FILLER,
   CHATTER_PATTERNS,
   FREE_TRUCK_PATTERNS,
   LOAD_SURE,
+  NOT_CARGO_WORDS,
   withoutLoadHeader,
   PARTIAL_WORDS,
   PLACE_DETAILS,
@@ -43,13 +45,32 @@ const SUFFIXES = [
   ["from", ["dagidan", "dan", "din", "den", "dn"]],
   ["to", ["gacha", "ga", "ka", "qa", "ge", "ke"]],
   ["at", ["dagi", "da"]],
-  [null, ["ning", "ni", "lar", "si"]],
+  [null, ["lari", "ning", "ni", "lar", "si"]],
 ];
 // "kerak" ma'nosidagi so'zlar: oldidagi so'z — kerakli mashina ("tent kerak", "линтейка керак")
-const NEED = new Set(["kerak", "kk", "kere", "kerek", "керак", "керек", "kerakk", "nujen", "nujna", "nujno", "нужен", "нужна", "lazim", "trebuyetsya"].map(wordKey));
+const NEED = new Set(["kerak", "kk", "kere", "kerek", "kerag", "keregi", "керак", "керек", "kerakk", "nujen", "nujna", "nujno", "нужен", "нужна", "lazim", "trebuyetsya"].map(wordKey));
 // Yuk yopilgan / savol e'lonlari (lotinlashtirilgan, kichik harfdagi matnda)
 const CLOSED_RE = /(?:^|[^\p{L}'])(?:yopildi|yopilgan|zakrit|zakryt|zakrito)(?![\p{L}'])/u;
-const QUESTION_RE = /(?:^|[^\p{L}'])(?:(?:bor|yo'?q|yuq|yug|kerak|bo'?ladi|olasiz|oladi)mi(?:di|kan)?|\p{L}{3,}(?:ga|da|dan)mi|kim\s+ol(?:adi|asiz))(?![\p{L}'])/u;
+// Yuk yopilgani / bekor bo'lgani haqidagi xabar (2026-12-02, Azimjon: «"Yuk yopildi" yoki yuk bekor bo'lgani haqidagi e'lonni
+// ham aktiv e'lon deb hisoblamoqda»: «Yuk yopildi» — yuk so'zi bor qisqa matn — «aniq yuk» deb o'tib ketardi). CLOSED_RE dan
+// farqi: shu bilan e'lon TASHLANADI, shuning uchun torroq — «usti yopiladi / yopiq» (kuzov), «yopilmadi» (hali ochiq),
+// «закрыть груз» (mashina topish kerak), «закрытый» (kuzov) kirmaydi; ruschasi faqat «груз/заявка» so'zi bilan
+const CLOSED_MARK = new RegExp(
+  "(?:^|[^\\p{L}'])(?:" +
+    [
+      "y[oe]?pil(?:di|gan|ib|ip|li|d)\\p{L}*", // yopildi, yopilgan, yopilibdi, yopilli, «епилди», «ёпилдиФаргона…»
+      "(?:yuk|gruz)\\p{L}*\\s+(?:olindi|berildi|ketdi|qolmadi|tugadi)", // «Юк олинди рахмат»
+      "bekor\\s+(?:bo'?l|bul|qil|kil)\\p{L}*", // bekor bo'ldi / qilindi
+      "(?:mashina|moshina|moshin|mashin)\\s+(?:topil[dl]i|chiqdi)",
+      "(?:gruz|zayavka|zakaz)\\p{L}*\\s+(?:zakr[iy]t[ao]?|snyat[ao]?|otmen\\p{L}*|ush(?:yo|e|o)l|neaktual\\p{L}*)",
+      "zakr[iy]to|neaktual\\p{L}*|ne\\s+aktual\\p{L}*|otboy|otmena|otmenili|otmen(?:yo|e|o)n[ao]?",
+    ].join("|") +
+    ")(?![\\p{L}'])",
+  "gu",
+);
+// «usti yopilgan mashina», «tenti yopilgan» — kuzov haqida, yuk yopilgani emas
+const COVERED_BODY = /(?:ust\p{L}*|tent\p{L}*|bort\p{L}*|kuzov\p{L}*|yon\p{L}*|orqa\p{L}*|tom\p{L}*)\s+y[oe]pil/gu;
+const QUESTION_RE = /(?:^|[^\p{L}'])(?:(?:bor|yo'?q|yuq|yug|kerak|bo'?ladi|olasiz|oladi)mi(?:di|kan)?|y[oe]pil\p{L}*mi(?:di|kan)?|\p{L}{3,}(?:ga|da|dan)mi|kim\s+ol(?:adi|asiz))(?![\p{L}'])/u;
 // Yuk beruvchi yozadigan so'zlar (mashina egasi emas)
 const LOAD_SIGNAL = new Set([...NEED, ...CARGO_BEFORE, ...CARGO_AFTER, ...["pogruzka", "zagruzka", "yuklanadi", "ortiladi", "yuklash", "yuklanish", "tushiriladi", "pogruzki"].map(wordKey)]);
 // Mashina so'zi (sinfi aytilmagan): "5 avto", "3 mashina" — oldidagi son mashinalar soni
@@ -251,7 +272,7 @@ function classifyLine(line, lineNo, hint = null) {
   for (const t of tokens) if (facts.some((f) => t.start >= f.start && t.start < f.end)) t.used = "num";
   const words = tokens.filter((t) => t.type === "word");
   const mentions = [];
-  const found = { trucks: [], bodies: [], sides: [], partial: false, free: false, cargo: [] };
+  const found = { trucks: [], bodies: [], sides: [], partial: false, free: false, cargo: [], explicitCargo: false };
 
   // Faqat joy nomlari va ajratuvchilardan iborat qator ("Toshkent - Andijon", "🇷🇺Екатеренбург"): imlo xatosiga ruxsat
   const free = words.filter((t) => !t.used);
@@ -399,15 +420,16 @@ function classifyLine(line, lineNo, hint = null) {
     if (t.used || !stems(t.text).some((s) => CARGO_WORDS.has(wordKey(s.stem)))) continue;
     t.used = "cargo";
     found.cargo.push(t.text);
+    found.explicitCargo = true;
   }
   // 6) yuk nomi: "metallom bor", "Груз: Пряжа", "Tovar Bigbag", "Mol ortiladi". Noma'lum joyga o'xshagan so'z
   // ("Jomdan") yoki mashinaga o'xshagan so'z ("Tentfurakerak", "Тень") yuk nomi bo'lmaydi — u e'lonni AI'ga yuboradi
-  const cargoWord = (w) => w && !w.used && !looksLikePlace(w.text) && !looksLikeVehicle(w.text);
+  const cargoWord = (w) => w && !w.used && !looksLikePlace(w.text) && !looksLikeVehicle(w.text) && !stems(w.text).some((s) => NOT_CARGO_WORDS.has(wordKey(s.stem)));
   // Shablondagi "Yuk turi: Qurilish mollari" — qatorning qolgani yuk nomi
   if (hint === "cargo") {
     const cargo = words.filter(cargoWord);
     for (const c of cargo) c.used = "cargo";
-    if (cargo.length) found.cargo.push(cargo.map((c) => c.text).join(" "));
+    if (cargo.length) { found.cargo.push(cargo.map((c) => c.text).join(" ")); found.explicitCargo = true; }
   }
   for (let i = 0; i < words.length; i++) {
     const t = words[i];
@@ -416,13 +438,13 @@ function classifyLine(line, lineNo, hint = null) {
       const cargo = [];
       for (let k = i - 1; k >= 0 && cargo.length < 3 && cargoWord(words[k]) && words[k].index === words[k + 1].index - 1; k--) cargo.unshift(words[k]);
       for (const c of cargo) c.used = "cargo";
-      if (cargo.length) found.cargo.push(cargo.map((c) => c.text).join(" "));
+      if (cargo.length) { found.cargo.push(cargo.map((c) => c.text).join(" ")); found.explicitCargo = true; }
     }
     if (CARGO_AFTER.has(key)) {
       const cargo = [];
       for (let k = i + 1; k < words.length && cargo.length < 3 && cargoWord(words[k]); k++) cargo.push(words[k]);
       for (const c of cargo) c.used = "cargo";
-      if (cargo.length) found.cargo.push(cargo.map((c) => c.text).join(" "));
+      if (cargo.length) { found.cargo.push(cargo.map((c) => c.text).join(" ")); found.explicitCargo = true; }
     }
   }
   // Faqat 1–2 noma'lum so'zdan iborat qator ("Bitum", "Armatura", "Тахта") — yuk nomi
@@ -785,10 +807,39 @@ export function looksLikeLoad(text) {
 
 const hasPlace = (load) => Boolean(load.fromRegion || load.fromCountry || load.toRegion || load.toCountry);
 
+// E'lon yopilganmi (yuk berib bo'lingan / bekor bo'lgan): «Yuk yopildi rahmat», «Toshkentdan Navoiyga 7 tn yuk bor … yuk
+// yopildi» (muallif e'lonini tahrirlab qo'ygan). Belgi matnning BOSHIDA yoki OXIRIDA bo'lsagina — butun e'lon haqida:
+// o'rtadagisi ko'pincha bitta band haqida («07.12 - 2 авто ёпилди ⏎ 08.12 - 2 авто ёпилди ⏎ 09.12 - 2 авто ⏎ 10.12 - 2 авто»
+// — qolgan kunlar ochiq) yoki suhbat («gazlar yopildi…» — uni model o'zi tashlaydi). Yuklar ro'yxatida bittasi yopilgan bo'lsa
+// («…Логисты❌ ЁПИЛДИ!!! ⏎ Охангарон—Самаркандга юк бор…») qolganlari hali ochiq — e'lon qoladi: belgi soni topilgan yuklar
+// sonidan kam
+const CLOSED_HEAD_WORDS = 3; // «Akalar yukimiz yopildi …», «Шу юк йопилди»
+const CLOSED_TAIL_WORDS = 4; // «… yuk yopildi hammaga katta rahmat»
+const wordsIn = (text) => text.match(/\[telefon\]|[\p{L}\p{N}]+/gu)?.length ?? 0;
+function closedPost(latin, parsed) {
+  const marks = [...latin.replace(COVERED_BODY, (m) => " ".repeat(m.length)).matchAll(CLOSED_MARK)];
+  if (!marks.length || marks.length < parsed.loads.filter(hasPlace).length) return false;
+  const last = marks.at(-1);
+  return wordsIn(latin.slice(0, marks[0].index)) <= CLOSED_HEAD_WORDS || wordsIn(latin.slice(last.index + last[0].length)) <= CLOSED_TAIL_WORDS;
+}
+const hasMeasure = (lines) => lines.some((l) => l.facts.some((f) => f.weightT != null || f.volumeM3 != null || f.pallets != null || f.kind === "count"));
+
 function loadLike(parsed, text) {
   if (parsed.service) return false;
-  if (!parsed.loads.some(hasPlace)) return false;
-  return extractPhones(String(text ?? "")).length > 0 || !parsed.reasons.includes(NO_LOAD_SIGNAL);
+  const raw = String(text ?? "");
+  const phone = extractPhones(raw).length > 0;
+  const latin = toLatin(maskPhones(raw));
+  const driverAsk = /(?:yuk(?:lar|ing)?\w*|pochta)\s+bor\s*mi(?![a-z'])/i.test(latin);
+  if (driverAsk || closedPost(latin, parsed)) return false;
+  if (parsed.loads.some(hasPlace)) return phone || !parsed.reasons.includes(NO_LOAD_SIGNAL);
+  // Joy nomi yozilmagan, lekin aniq yuk e'loni: «Mebel bor +998…», «Yumshoq o'yinchoqlar bor», «5 kub mebel bor»
+  if (FREE_TRUCK_PATTERNS.some((re) => re.test(latin)) || CHATTER_PATTERNS.some((re) => re.test(latin)) || QUESTION_RE.test(latin)) return false;
+  const sure = LOAD_SURE.test(withoutLoadHeader(latin)) || CARRY_INTENT.test(latin);
+  if (sure) return true;
+  const lines = parsed.lines ?? [];
+  const explicitCargo = lines.some((l) => l.found.explicitCargo);
+  if (explicitCargo && (phone || hasMeasure(lines) || (parsed.truckClasses?.length ?? 0) > 0 || (parsed.unknown?.length ?? 0) === 0)) return true;
+  return phone && !parsed.reasons.includes(NO_LOAD_SIGNAL);
 }
 
 // Haydovchining «⚡ Tezkor» va «📌 Mening guruhlarim» rejimi (apps/bot pipeline.js, 2026-11-14): AI'ni kutmasdan,
@@ -830,29 +881,53 @@ export function fastFacts(text) {
   const weight = lines.some((l) => l.facts.some((f) => f.weightT != null));
   const signal = !parsed.service && !parsed.reasons.includes(NO_LOAD_SIGNAL);
   const flags = { place: placed, from: origins.length > 0 || originUnknown, phone, weight, sure, free, junk, signal, truck: trucks.length > 0, service: Boolean(parsed.service) };
-  return { parsed, origins, originUnknown, trucks, flags, masked: maskPhones(raw) };
+  // Modelga kirmaydigan qo'shimcha yuk belgilari (hajm/dona/yuk nomi/olib ketish talabi — joy yoki mashinasiz e'lonlarni o'tkazish uchun)
+  const volume = lines.some((l) => l.facts.some((f) => f.volumeM3 != null));
+  const pallets = lines.some((l) => l.facts.some((f) => f.pallets != null));
+  const count = lines.some((l) => l.facts.some((f) => f.kind === "count"));
+  const body = lines.some((l) => l.found.bodies.length > 0);
+  const explicitCargo = lines.some((l) => l.found.explicitCargo);
+  const knownCargo = lines.some((l) => l.words.some((w) => w.used === "cargo" && stems(w.text).some((s) => CARGO_WORDS.has(wordKey(s.stem)))));
+  const carryIntent = CARRY_INTENT.test(latin);
+  const driverAsk = /(?:yuk(?:lar|ing)?\w*|pochta)\s+bor\s*mi(?![a-z'])/i.test(latin);
+  const question = QUESTION_RE.test(latin);
+  const closed = closedPost(toLatin(maskPhones(raw)), parsed);
+  const wordCount = lines.reduce((n, l) => n + l.words.length, 0);
+  const unknownCount = parsed.unknown?.length ?? 0;
+  const standaloneCargo = explicitCargo && wordCount >= 2 && wordCount <= 14 && unknownCount === 0 && !question;
+  const extras = { volume, pallets, count, body, cargo: explicitCargo, knownCargo, carryIntent, driverAsk, question, closed, wordCount, unknownCount, standaloneCargo };
+  return { parsed, origins, originUnknown, trucks, flags, extras, masked: maskPhones(raw) };
 }
 
 // Qoidalar bo'yicha «quruq gap» (model yo'q bo'lsa yoki ishonchi o'rtacha bo'lsa ishlatiladi)
-function chatterByRules({ place, phone, weight, sure, free, junk, signal, truck, service }) {
-  if (service || free || junk) return true;
+function chatterByRules({ place, phone, weight, sure, free, junk, signal, truck, service }, extras = {}) {
+  if (service || free || junk || extras.driverAsk || extras.closed) return true;
+  if (extras.carryIntent || extras.standaloneCargo) return false;
   // Joy nomi yo'q matn (telefoni bo'lsa ham) faqat aniq yuk belgisi bilan o'tadi; telefonsiz matnga yuk belgisi kerak
-  return place ? !phone && !signal : !(sure || truck || weight) || (!phone && !signal);
+  return place ? !phone && !signal : !(sure || truck || weight || extras.volume || extras.pallets || extras.count || extras.cargo) || (!phone && !signal);
 }
 
 // voice — matn ovozli xabar / dumaloq videodan o'girilgan (bot pipeline post.media bo'yicha beradi; 2026-11-20).
 // Model yozma e'lonlarda o'rgatilgan: ovozdagi uzun salom-alik va telefon aytilmasligi tufayli aniq yuk e'loni ham past ball
 // oladi («Assalomu alaykum shofyor akalar… Angrendan Qo'qonga 9 tonna yuklari bor ekan» — 0,10). Shuning uchun ovozli matnda
 // joy nomi + aniq yuk belgisi (LOAD_SURE: «yuk bor», «isuzu kerak») bo'lsa va bo'sh mashina / taksi / sotuv andozasi
-// bo'lmasa — yuk e'loni. 868 ta ovozli matnda: 6 tasini qaytardi (5 tasi haqiqiy yuk). Sinab rad etilganlar: modelni ovozli
-// matnlar bilan qayta o'rgatish (belgilarning «ovozli nusxasi» bilan ham), salom-alikni olib tashlash, kengroq qoida
-// (joy + og'irlik yoki mashina: 20 tadan 9 tasi suhbat edi) — ovozli misollar hali kam va AI yorliqlari ovozda shovqinli.
+// bo'lmasa — yuk e'loni.
 export function fastLook(text, { voice = false } = {}) {
-  const { origins, originUnknown, trucks, flags, masked } = fastFacts(text);
+  const { origins, originUnknown, trucks, flags, extras, masked } = fastFacts(text);
   if (flags.service) return { chatter: true, origins, originUnknown, trucks };
+  // Yuk yopilgan / bekor bo'lgan — model nima desa ham e'lon emas (matnning qolgani odatda to'liq yuk e'loni — ball baland)
+  if (extras.closed) return { chatter: true, closed: true, origins, originUnknown, trucks };
   // O'rgatilgan model (loadlike.js): yuk e'loni ehtimoli. Model bo'lmasa — qoidalar
   const score = loadScore(masked, flags);
-  let chatter = score == null ? chatterByRules(flags) : score < LOAD_THRESHOLD;
-  if (chatter && voice && flags.place && flags.sure && !flags.free && !flags.junk) chatter = false;
+  let chatter = score == null ? chatterByRules(flags, extras) : score < LOAD_THRESHOLD;
+  if (chatter && !flags.free && !flags.junk && !extras.driverAsk) {
+    const sized = flags.weight || extras.volume || extras.pallets || extras.count || flags.truck || extras.body;
+    const concise = extras.wordCount <= 14;
+    if (voice && flags.place && (flags.sure || (extras.cargo && !extras.question) || extras.carryIntent)) chatter = false;
+    else if (flags.place && flags.phone && (score >= 0.14 || concise) && (sized || extras.cargo || flags.sure || extras.carryIntent)) chatter = false;
+    else if (flags.sure && score >= 0.08) chatter = false;
+    else if (extras.carryIntent && !extras.question && (score >= 0.12 || concise) && (flags.phone || flags.place || flags.truck || extras.body || extras.cargo)) chatter = false;
+    else if ((extras.knownCargo || extras.standaloneCargo) && !extras.question && (score >= 0.12 || concise) && (flags.phone || flags.place || sized || extras.standaloneCargo)) chatter = false;
+  }
   return { chatter, origins, originUnknown, trucks, score };
 }

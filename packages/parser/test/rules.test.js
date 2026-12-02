@@ -354,6 +354,81 @@ test("fastLook: qisqa dispetcher e'loni, bot andozasi, «… kerak» — yuk e'l
     "ANDIJON -> TOSHKENT 🚛 Fura 📦 Og'irlik: 25 tonna 💰 Naqd 📱 Tel: +998900000001",
     "Chustdan Jizzaxga 60 velosiped bor +998900000001",
     "Buxorodan pustoy isuzu kerak +998900000001",
+    "OLMALIQ -> TOSHKENT 🚛 Fura 💰 Naqd 📱 Tel: +998900000001",
+    "Samarqandan Toshkenga moshina kerag ekan akamizga +998900000001",
   ])
     assert.equal(fastLook(text).chatter, false, text);
+});
+
+test("fastLook va looksLikeLoad: buyum/mebel e'lonlari (yo'nalish, og'irlik yoki mashinasiz ham) tushib qolmaydi; savol va reklama esa — yo'q", () => {
+  for (const text of [
+    "Yumshoq oyinchoqlar bor",
+    "Yumshoq o'yinchoqlar bor +998900000001",
+    "Yumshoq o'yinchoqlar bor olib ketishga",
+    "Mebel bor",
+    "Mebel bor +998900000001",
+    "Mebel bor 5 kub +998900000001",
+    "Gilam bor 10 dona",
+    "Divan kreslo bor +998900000001",
+    "Oshxona mebellari bor +998900000001",
+    "Mebel tashish kerak isuzu +998900000001",
+    "Assalomu alaykum akalar bugun mebel bor ekan Samarqandga olib borish kerak",
+  ]) {
+    assert.equal(fastLook(text).chatter, false, `fastLook: ${text}`);
+    assert.equal(looksLikeLoad(text), true, `looksLikeLoad: ${text}`);
+  }
+  for (const bad of [
+    "Savolim bor akalar",
+    "Suyunchisi bor +998900000001",
+    "Avto_oyna xar xil oynalar bor kafolat bor +998900000001",
+    "Mebel bormi?",
+    "Yuk bormi Toshkentga?",
+    "ЛАБО ХИЗМАТИ НАМАНГАН ВОДИЙ БУЙЛАБ +998900000001",
+  ]) {
+    assert.equal(fastLook(bad).chatter, true, `fastLook bad: ${bad}`);
+  }
+  assert.equal(looksLikeLoad("Yuk bormi Toshkentga?"), false);
+});
+
+test("fastLook va looksLikeLoad (2026-12-02): yuk yopilgani / bekor bo'lgani haqidagi xabar — e'lon emas", () => {
+  for (const text of [
+    "Yuk yopildi",
+    "YUK YOPILDI HAMMAGA RAXMAT",
+    "Юк ёпилди рахмат",
+    "юк епилди",
+    "Йук йопилди",
+    "Yuk.yopildi",
+    "Yuk yopilli",
+    "Юк ёпилди 95 456 00 99",
+    "Shu yuk yopildimi",
+    "Yuk yopilmadimi",
+    "Юк олинди рахмат сизларга",
+    "Yuk bekor bo'ldi uzr akalar",
+    "Юк бекор қилинди",
+    "Груз закрыт, спасибо",
+    "Ishtihon Andijon 7tonna yuk yopildi",
+    "Бухородан самарканд ургут юк ёпилди.",
+    "Тошкент. Бухоро. 5т.исузи.епилди",
+    // Muallif o'z e'lonini tahrirlab «yopildi» deb qo'ygan — qolgani to'liq yuk e'loni
+    "Toshkent risvdan Navoiyga 7 tn yuk bor tel 93 8850038 yuk yopildi",
+    "Odilov.A Toshkentdan yangi yerga yarimta yuki bor kichkina Isuziga yuk bor 949181410 Yopilibdi",
+    "Юк ёпилдиФаргона Бешболадан Сурхондарё Сариосиёга 15 тоннадан ортиладиган 2 та машина зарил. Юк Картошка. Срази ортилади. 90 375 51 03",
+  ]) {
+    assert.equal(fastLook(text).chatter, true, `fastLook: ${text}`);
+    assert.equal(looksLikeLoad(text), false, `looksLikeLoad: ${text}`);
+  }
+});
+
+test("fastLook (2026-12-02): «yopiq / yopiladi» kuzov haqida, «yopilmadi» — yuk hali ochiq; ro'yxatda bitta yuk yopilgan bo'lsa qolgani o'tadi", () => {
+  for (const text of [
+    "SAMARQANDDAN URGANCHGA YUK BOR BALGAR BURCH 1.5 TONNA USTI YOPIQ ISUZI KERAK 94 743 98 97",
+    "Samarqanddan Urganchga yuk bor 5 tonna usti yopilgan isuzu kerak +998947439897",
+    "Toshkentdan Andijonga 20 tonna yuk bor tent kerak, yuk yopilmadi +998901234567",
+    "Омск Алматы. ТНП 22 тонны Любая закрытая машина +79059588377",
+    // Kunlar ro'yxatida ikkitasi yopilgan, qolgan kunlar ochiq
+    "🇺🇿Андижан (Ходжаабад) ➡️ 🇷🇺Москва (Мытищи)\nГруз: текстиль\nАвто: ТЕНТ\nОплата: 4000$\nДата погрузки:\n07.12.26 - 2 авто ёпилди\n08.12.26 - 2 авто ёпилди\n09.12.26 - 2 авто\n10.12.26 - 2 авто\n11.12.26 - 2 авто\n884074646",
+    "Кашкадарьё—Бухорога юк бор Тент кере 20Т. Юкимиз: пряжа 770113152\nЁПИЛДИ!!!\n\nОхангарон—Самаркандга юк бор Тент кере 20Т пахта 770113152\n\nТошкентдан—Самаркандга юк бор 5та тонар кере юкимиз товук 770113152",
+  ]) {
+    assert.equal(fastLook(text).chatter, false, `fastLook: ${text}`);
+  }
 });

@@ -44,7 +44,7 @@ Phone numbers are already extracted and replaced with [telefon]; never put them 
 If a word is unknown, look for its meaning in Russian, Kazakh, Kyrgyz, Turkmen, Tajik and Turkish before ignoring it.
 
 ## Post type
-- yuk_bor: someone has cargo and needs a vehicle ("юк бор", "машина керак", "нужна фура", "груз", "yuk bor", "araç lazim").
+- yuk_bor: someone has cargo and needs a vehicle ("юк бор", "машина керак", "нужна фура", "груз", "yuk bor", "araç lazim"), OR names specific cargo/items to transport ("mebel bor", "yumshoq o'yinchoqlar bor", "olib borish kerak", etc.) even if origin, destination, weight/volume/count or vehicle type is omitted.
 - mashina_bor: a driver or vehicle is free and looks for cargo ("бўш машина", "свободная фура", "mashina bo'sh", "ищу груз").
 - boshqa: anything else (ads, questions, chat, rules, spam). Return an empty loads array.
 
