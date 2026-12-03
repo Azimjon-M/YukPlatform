@@ -695,6 +695,16 @@ export function createPublicApp({ store, env = process.env, sessions, calls = nu
 
   pub.get("/me", (req, res) => res.json(meFor(req, req.botDriver)));
 
+  // Do'stlarni taklif qilish (@yuk/store referrals.js): shu odamning havolasi, hisobi va mukofot shartlari.
+  // Havola bot orqali ishlaydi (t.me/<bot>?start=ref_…) — ilova va Mini App shuni ko'rsatib, ulashishga beradi
+  pub.get("/me/invite", (req, res) => {
+    const chatId = req.botDriver.chatId;
+    store.settleInvites?.(chatId);
+    const stats = store.inviteStats(chatId);
+    const bot = (store.getSetting("bot_username") ?? env.BOT_USERNAME ?? "").replace(/^@/, "");
+    res.json({ ...stats, link: bot && stats.enabled ? `https://t.me/${bot}?start=${stats.code}` : null });
+  });
+
   // Ilova qurilmalari (Sozlamalar → Hisob): ro'yxat va chiqarish. current — shu qurilma
   pub.get("/me/devices", (req, res) => {
     res.json({ max: MAX_APP_DEVICES, devices: activeDevices(req.driver.chatId).map((d) => deviceView(d, req.device?.id)) });

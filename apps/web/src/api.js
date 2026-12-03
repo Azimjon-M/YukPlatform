@@ -167,6 +167,8 @@ export async function resume() {
 export const logout = () => tokenStore.set(null);
 // Foydalanuvchining hozirgi holati (masalan, bot raqamni saqladimi)
 export const getMe = () => request("GET", "/pub/me");
+// Do'stlarni taklif qilish: havola, hisob, mukofot shartlari (InviteCard.jsx)
+export const getInvite = () => request("GET", "/pub/me/invite");
 // role — "haydovchi" | "yuk_beruvchi": profil shu rol qoidalari bilan tekshiriladi
 // «📌 Mening guruhlarim» uchun tanlasa bo'ladigan guruhlar → { sources: [{ name, title, members, perDay, mine }], chosen, max }
 export const getFeedSources = () => request("GET", "/pub/me/feed-sources");

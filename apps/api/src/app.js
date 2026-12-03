@@ -352,6 +352,10 @@ export function createApp({
   // yoki shu yerda beradi — foydalanuvchiga xabarni baribir yordamchi yozadi (store.paymentNotices, ≤ 1 daqiqa)
   api.get("/plan-settings", (req, res) => res.json(store.planSettings()));
   api.put("/plan-settings", (req, res) => res.json(store.setPlanSettings(req.body ?? {})));
+  // Do'stlarni taklif qilish (referrals.js): shartlar (nechta do'stga necha kun Pro) va eng ko'p taklif qilganlar
+  api.get("/invite-settings", (req, res) => res.json(store.inviteSettings()));
+  api.put("/invite-settings", (req, res) => res.json(store.setInviteSettings(req.body ?? {})));
+  api.get("/inviters", (req, res) => res.json({ totals: store.inviteTotals(), items: store.listInviters({ limit: 100 }) }));
   api.get("/payments", (req, res) => res.json({ items: store.listPayments({ limit: 100 }) }));
   api.post("/payments/:id/decide", (req, res) => {
     const ok = bool(req.body?.ok, "ok");

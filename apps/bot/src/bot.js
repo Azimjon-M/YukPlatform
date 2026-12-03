@@ -54,6 +54,7 @@ import { REMIND_EVERY_MS, SUB_CHECK, createMembership, isMember, joinPrompt, rem
 import { MENU, OLD_MENU, PHONE, mainMenu, matchesLabel, miniAppUrl, phoneKeyboard, settingsLabel } from "./menu.js";
 import { createGroupPoster } from "./groupTopics.js";
 import { createNoticeLoop } from "./notices.js";
+import { inviteNewsText, inviteScreen, inviterFromStart } from "./invite.js";
 import { ANY, applyRoute, chosenText, fromStep, toStep, validArea } from "./route.js";
 import { LOAD_CALLBACKS, LOAD_TEXT, createLoadDesk, loadIntro, resultText } from "./shipperLoads.js";
 import { ADD_GROUP_ABOUT, ADD_GROUP_TEXT, INTAKE, LINK_RE, createSourceIntake, createSourceWatcher, parseSourceLink } from "./userSources.js";
@@ -219,6 +220,7 @@ function helpText(driver) {
     ...loadLine,
     ...menuLines,
     "",
+    "🎁 Do'stlarni taklif qiling — Pro bepul: /taklif",
     "Tugmalar yo'qolsa — /start ni bosing.",
     ...(SUPPORT_LINE ? [SUPPORT_LINE] : []),
   ].join("\n");
@@ -411,6 +413,9 @@ export function createBot({
     onChecked: (userId, result) => {
       try {
         store.setSubscription?.(userId, result);
+        // Taklif havolasi bilan kirgan odam: a'zo bo'ldi — taklif qiluvchining hisobiga; chiqdi — hisobdan (referrals.js)
+        if (result.ok) store.referralJoined?.(userId);
+        else store.referralLeft?.(userId);
       } catch (error) {
         log(`A'zolik yozilmadi: ${error.message}`);
       }
@@ -426,6 +431,20 @@ export function createBot({
   // A'zo bo'lmay ilovaga kirmoqchi bo'lgan: userId → { code, at }. A'zo bo'lgach («✅ A'zo bo'ldim») — bog'lash so'raladi
   const pendingAppLogin = new Map();
   const PENDING_APP_MS = 10 * 60_000; // ilovadagi kod ham 10 daqiqa (store appLogins.js)
+  // Taklif havolasi (/start ref_…, invite.js): odam bazaga yozilishidan OLDIN ushlanadi — faqat botga birinchi marta
+  // kirgan odam hisoblanadi (store.addReferral o'zi tekshiradi). A'zolik to'sig'idan oldin: a'zo bo'lmagan odam ham
+  // «kim taklif qildi» bilan yoziladi, a'zo bo'lgach (onChecked) hisobga o'tadi. Majburiy a'zolik o'chiq — darhol hisobda
+  bot.use((ctx, next) => {
+    const inviter = ctx.chat?.type === "private" && ctx.from && ctx.message?.text ? inviterFromStart(ctx.message.text) : null;
+    if (inviter) {
+      try {
+        if (store.addReferral?.(inviter, ctx.from.id) && !members.active()) store.referralJoined?.(ctx.from.id);
+      } catch (error) {
+        log(`Taklif yozilmadi: ${error.message}`);
+      }
+    }
+    return next();
+  });
   bot.use(async (ctx, next) => {
     if (!members.active() || ctx.chat?.type !== "private" || !ctx.from || !(ctx.message || ctx.callbackQuery)) return next();
     const data = ctx.callbackQuery?.data ?? "";
@@ -989,7 +1008,13 @@ export function createBot({
     if (!driver || driver.deletedAt || driver.phone) return;
     await bot.api.sendMessage(chatId, "✅ Raqamingiz o'chirildi.", menu(driver));
   }
-  const notices = createNoticeLoop({ store, log, handlers: { route: routeFromWeb, phone_deleted: phoneDeletedFromWeb } });
+  // Taklif yangiligi (store referrals.js → bot_notices "invite"): do'sti a'zo bo'ldi / mukofot berildi
+  async function inviteNews(chatId) {
+    const news = store.takeInviteNews?.(chatId);
+    const text = news ? inviteNewsText(news, store.inviteStats(chatId)) : null;
+    if (text) await bot.api.sendMessage(chatId, text, { parse_mode: "HTML" }).catch(() => {});
+  }
+  const notices = createNoticeLoop({ store, log, handlers: { route: routeFromWeb, phone_deleted: phoneDeletedFromWeb, invite: inviteNews } });
 
   let apkFileId = null; // bir marta yuklangach, Telegram fayl id'si bilan qayta yuboriladi
   async function showApps(ctx) {
@@ -1133,6 +1158,14 @@ export function createBot({
     return ctx.reply(helpText(driver), html(driver));
   };
   privateChat.command("yordam", showHelp);
+  // /taklif — do'stlarni taklif qilish: havola, hisob, mukofot shartlari (invite.js)
+  privateChat.command("taklif", async (ctx) => {
+    rememberUser(ctx);
+    if (!store.inviteSettings?.().enabled) return ctx.reply("Taklif dasturi hozircha o'chirilgan.");
+    store.settleInvites?.(ctx.chat.id); // navbatda qolgan mukofot bo'lsa — hozir
+    const screen = inviteScreen(store.inviteStats(ctx.chat.id), bot.botInfo.username);
+    await ctx.reply(screen.text, { parse_mode: "HTML", link_preview_options: { is_disabled: true }, reply_markup: screen.keyboard });
+  });
   privateChat.command("id", (ctx) => ctx.reply(`Sizning Telegram id: <code>${ctx.from.id}</code>`, { parse_mode: "HTML" }));
 
   // --- Telefon raqami (ixtiyoriy) ---

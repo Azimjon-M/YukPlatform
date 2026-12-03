@@ -14,6 +14,7 @@ import { createAiQueries } from "./ai.js";
 import { AUTO_PRO_SQL, createTgAccountQueries, hashPhone } from "./tgAccounts.js";
 import { createFeedQueries, migrateFeed } from "./feed.js";
 import { createPlanQueries, effectivePlan, migratePlans } from "./plans.js";
+import { createReferralQueries } from "./referrals.js";
 import { createAppLoginQueries } from "./appLogins.js";
 import { createAppDeviceQueries } from "./appDevices.js";
 import { createPushQueries } from "./push.js";
@@ -27,6 +28,7 @@ export { APP_LOGIN_CODE, APP_LOGIN_TTL_MS } from "./appLogins.js";
 export { PUSH_TOKEN } from "./push.js";
 export { APK_PATH, readRelease, sizeText } from "./appRelease.js";
 export { hashPhone, MAIN_TG_ACCOUNT, SCAN_RECHECK, TG_ACCOUNT_NAME } from "./tgAccounts.js";
+export { DEFAULT_INVITE_SETTINGS, INVITE_PREFIX, cleanInviteSettings, inviteCode, inviterOf } from "./referrals.js";
 export { DEFAULT_PLAN_SETTINGS, PAID_PLANS, PAYMENT_OPEN, WEEK_DAYS, cleanPlanSettings, pickOffer, planOffers } from "./plans.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
@@ -640,6 +642,8 @@ export function openStore({ file = DEFAULT_DB_FILE, now = () => Date.now() } = {
     // Haydovchining tezkor rejimi: asl matn bilan kimga ketgani, «Mening guruhlarim» ro'yxati (feed.js)
     ...createFeedQueries(db, now),
     ...createPlanQueries(db, now),
+    // Do'stlarni taklif qilish: havola, a'zolik hisobi, Pro mukofoti (referrals.js)
+    ...createReferralQueries(db, now),
     // Ilovaga bot orqali kirish kodlari (appLogins.js)
     ...createAppLoginQueries(db, now),
     // Ilova qurilmalari — ko'pi bilan 2 ta (appDevices.js)

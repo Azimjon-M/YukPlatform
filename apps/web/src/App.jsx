@@ -21,6 +21,7 @@ import { LoginPage } from "./LoginPage.jsx";
 import { MapPage } from "./MapPage.jsx";
 import { PhoneCard } from "./PhoneCard.jsx";
 import { AppCard } from "./AppCard.jsx";
+import { InviteCard } from "./InviteCard.jsx";
 import { RolePage } from "./RolePage.jsx";
 import { RouteMapPage } from "./RouteMapPage.jsx";
 import { SettingsPage } from "./SettingsPage.jsx";
@@ -490,6 +491,8 @@ export function App() {
             <TgAccounts mine onAuthLost={onAuthLost} />
           </section>
         )}
+        {/* Do'stlarni taklif qilish: havola va Pro mukofoti (InviteCard.jsx) */}
+        {online && !registering && role !== "yuk_beruvchi" && <InviteCard />}
         {/* Android ilovani yuklab olish (AppCard.jsx; APK bo'lmasa — ko'rinmaydi) */}
         {online && !registering && <AppCard />}
         {online && !registering && <AccountCard me={me} onSignedOut={onSignedOut} onDeleted={onDeleted} />}

@@ -22,6 +22,8 @@ export const COMMANDS = [
   { command: "guruh_qoshish", description: "Yuk guruhi yoki kanali qo'shish" },
   // Sozlamalardagi «📡 Telegram akkauntlarim» — Mini App'ni shu bo'limga ochadi (Azimjon, 2026-11-13)
   { command: "account_qosh", description: "Telegram akkauntimni ulash (yopiq guruhlar uchun)" },
+  // Do'stlarni taklif qilish: havola va Pro mukofoti (2026-12-03; invite.js)
+  { command: "taklif", description: "Do'stlarni taklif qiling — Pro bepul" },
   { command: "ilovalar", description: "Telefon ilovalari" },
   { command: "ochirish", description: "Ma'lumotlarimni o'chirish" },
   { command: "yordam", description: "Yordam" },
