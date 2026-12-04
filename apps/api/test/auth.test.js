@@ -319,7 +319,9 @@ test("/api/account: login va parol birga yoki alohida o'zgaradi; eski parol shar
     assert.equal((await c.call("POST", "/api/login", { body: { username: "azimjon", password: "hisob-paroli-1" }, ip: "6.6.6.9" })).status, 401);
 
     // yaroqsiz login — 400 va hisob o'zgarmaydi
-    const bad = await c.call("POST", "/api/account", { body: { username: "x", oldPassword: "yangi-parol-1" }, headers: { cookie }, ip: "6.6.6.10" });
+    // parol almashdi — eski cookie endi yaroqsiz (o'g'irlangan sessiya uziladi), almashtirganga yangisi berilgan
+    assert.equal((await c.call("GET", "/api/overview", { headers: { cookie }, ip: "6.6.6.10" })).status, 401);
+    const bad = await c.call("POST", "/api/account", { body: { username: "x", oldPassword: "yangi-parol-1" }, headers: { cookie: c.cookieOf(both) }, ip: "6.6.6.10" });
     assert.equal(bad.status, 400);
     assert.equal((await c.call("POST", "/api/login", { body: { username: "azimjon", password: "yangi-parol-1" }, ip: "6.6.6.11" })).status, 200);
   } finally {
@@ -413,4 +415,23 @@ test("sessiya qayta yoqilgandan keyin ham ishlaydi (token kaliti serverda), mudd
   const foreign = await fetch(`http://127.0.0.1:${srv.address().port}/api/overview`, { headers: { authorization: `Bearer ${token}` } });
   assert.equal(foreign.status, 401);
   srv.close();
+});
+
+test("xavfsizlik (2026-12-04): /api/password va /api/account kirmagan odamga yopiq; buzuq cookie 500 bermaydi; cf-connecting-ip faqat tunneldan", async () => {
+  const c = await startEnv({ ADMIN_PASS: "hisob-paroli-1" });
+  try {
+    const guess = await c.call("POST", "/api/password", { body: { oldPassword: "hisob-paroli-1", password: "buzgunchi-1", repeat: "buzgunchi-1" }, ip: "7.7.7.1" });
+    assert.equal(guess.status, 401, "to'g'ri parolni bilsa ham — sessiyasiz almashtira olmaydi");
+    assert.equal((await c.call("POST", "/api/account", { body: { username: "buzgunchi", oldPassword: "hisob-paroli-1" }, ip: "7.7.7.1" })).status, 401);
+    assert.equal((await c.call("POST", "/api/login", { body: { username: "admin", password: "hisob-paroli-1" }, ip: "7.7.7.2" })).status, 200, "parol o'zgarmagan");
+    assert.equal((await c.call("GET", "/api/overview", { headers: { cookie: "yuk_admin=%" }, ip: "7.7.7.3" })).status, 401);
+  } finally {
+    c.server.close();
+    c.store.close();
+  }
+  const { clientIp } = await import("../src/clientIp.js");
+  const req = (headers, peer) => ({ get: (name) => headers[name] ?? undefined, socket: { remoteAddress: peer } });
+  assert.equal(clientIp(req({ "x-forwarded-for": "127.0.0.1", "cf-connecting-ip": "5.5.5.5" }, "127.0.0.1")), "5.5.5.5", "tunnel orqali — Cloudflare bergan manzil");
+  assert.equal(clientIp(req({ "x-forwarded-for": "9.9.9.9", "cf-connecting-ip": "1.2.3.4" }, "127.0.0.1")), "9.9.9.9", "to'g'ridan-to'g'ri ulangan — soxta sarlavhaga ishonilmaydi");
+  assert.equal(clientIp(req({ "cf-connecting-ip": "5.5.5.5" }, "127.0.0.1")), "5.5.5.5");
 });

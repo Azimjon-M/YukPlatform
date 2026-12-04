@@ -80,3 +80,14 @@ test("lenta (2026-12-02): tahlil tayyor bo'lmasa so'rov vaqt chegarasida to'xtay
   assert.equal(full.partial, undefined);
   assert.equal(full.items.length, 6);
 });
+
+test("lenta: «📣 hamma xabarlar» — tanlangan guruhdagi quruq gap ham chiqadi, boshqa guruhdan hech narsa; obuna chegarasi", () => {
+  const { add, feed } = setup();
+  add("@yuk_aaa", "Assalomu alaykum hammaga", 60_000);
+  add("@yuk_aaa", LOAD, 50_000);
+  add("@yuk_bbb", LOAD.replace("01", "05"), 40_000);
+  add("@yuk_ccc", "Bugun yo'l yopiq ekan", 30_000);
+  const all = { mode: "guruh_hammasi", sources: ["@yuk_aaa", "@yuk_x1", "@yuk_x2", "@yuk_ccc"], regions: ["andijon"] };
+  assert.deepEqual(feed.list(driver(all)).items.map((i) => i.post.text), [LOAD, "Assalomu alaykum hammaga"], "Free: faqat birinchi 3 ta guruh");
+  assert.equal(feed.list(driver(all, { plan: "pro" })).total, 3, "Pro: 4-guruh ham");
+});

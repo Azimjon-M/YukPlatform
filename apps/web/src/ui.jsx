@@ -3,10 +3,17 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { sourceAvatarUrl } from "./api.js";
 import { haptic } from "./telegram.js";
 
-export function Section({ id, title, hint, error, children }) {
+export function Section({ id, title, action, hint, error, children }) {
   return (
     <section id={id} className={`section${error ? " invalid" : ""}`}>
-      <h2>{title}</h2>
+      {action ? (
+        <div className="section-head">
+          <h2>{title}</h2>
+          {action}
+        </div>
+      ) : (
+        <h2>{title}</h2>
+      )}
       {hint && <p className="hint">{hint}</p>}
       {children}
       {error && <p className="error">{error}</p>}
@@ -72,7 +79,7 @@ export function Marquee({ text }) {
       setShift(over > 2 ? over : 0);
     };
     measure();
-    if (typeof ResizeObserver === "undefined") return undefined;
+    if (!box.current || typeof ResizeObserver === "undefined") return undefined;
     const observer = new ResizeObserver(measure);
     observer.observe(box.current);
     return () => observer.disconnect();

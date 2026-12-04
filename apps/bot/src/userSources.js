@@ -7,9 +7,11 @@
 //      o'chiriladi. 5 tasi oldinroq chiqsa — o'sha zahoti o'tadi; ko'p xabar bo'lib, yuk e'loni juda kam bo'lsa — oldinroq
 //      to'xtatiladi (AI kvotasi behuda ketmasin). Natija qo'shgan odamga shu yerdan yoziladi (createSourceWatcher).
 import { GrammyError } from "grammy";
-import { planOf, telegramUsername } from "@yuk/shared";
+import { LINK_RE, SOURCE_RULES, parseSourceLink, planOf } from "@yuk/shared";
 import { escapeHtml } from "./format.js";
 import { MENU } from "./menu.js";
+
+export { LINK_RE, SOURCE_RULES, parseSourceLink };
 
 // «➕ Guruh qo'shish» nima — hamma joyda shu bitta jumla (Azimjon matni, 2026-11-10): /start va /yordam dagi menyu
 // ro'yxati, raqam so'rash, «Guruh qo'shish» bosilgandagi xabar, raqamsiz bosganda
@@ -18,46 +20,6 @@ export const ADD_GROUP_TEXT = `${MENU.addGroup} — ${ADD_GROUP_ABOUT}`;
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
-const DAY = 24 * HOUR;
-
-export const SOURCE_RULES = {
-  trialMs: DAY, // sinov muddati
-  minLoads: 5, // sinovdan o'tish uchun kamida shuncha yuk e'loni
-  graceMs: HOUR, // muddat tugaganda navbatda tahlil kutayotgan e'lonlari bo'lsa — ko'pi bilan shuncha kutiladi
-  earlyAfter: 40, // shuncha xabari tahlil qilingach…
-  earlyShare: 0.1, // …yuk e'loni shu ulushdan kam bo'lsa — muddatidan oldin to'xtatiladi
-  checkingMax: 3, // bir odamda bir vaqtda tekshirilayotganlar
-  perDay: 5, // bir odam 24 soatda
-  allPerDay: 30, // hamma odamlar 24 soatda (collector guruh nomini aniqlashni Telegram qattiq cheklaydi)
-  retryAfterMs: 7 * DAY, // rad etilgan guruhni qayta yuborish mumkin bo'lgan vaqt
-};
-
-// Havola: t.me/nomi, https://t.me/nomi/123, t.me/s/nomi (veb ko'rinish), telegram.me/nomi, @nomi.
-// → { username } | { error: "private" (taklif havolasi t.me/+…, joinchat, t.me/c/…) | "bot" | "invalid" } | null (havola emas)
-export const LINK_RE = /^\s*(?:@[A-Za-z][A-Za-z0-9_]{3,31}|(?:https?:\/\/)?(?:www\.)?(?:t|telegram)\.(?:me|dog)\/\S+)\s*$/i;
-
-export function parseSourceLink(text) {
-  const raw = String(text ?? "").trim();
-  if (!LINK_RE.test(raw)) return null;
-  if (raw.startsWith("@")) return checkName(raw.slice(1));
-  const path = raw.replace(/^(?:https?:\/\/)?(?:www\.)?(?:t|telegram)\.(?:me|dog)\//i, "");
-  // Yopiq guruh (2026-11-13): xabar havolasi t.me/c/<id>/<raqam> — id ichida; taklif havolasi t.me/+hash yoki joinchat/hash
-  // — qaysi guruh ekanini foydalanuvchi ulagan Telegram akkaunti aniqlaydi (collector). Qo'shiladi, agar shu akkaunt a'zo bo'lsa
-  const internal = /^c\/(\d{5,})/i.exec(path);
-  if (internal) return { peerId: `-100${internal[1]}` };
-  const invite = /^(?:\+|joinchat\/)([\w-]{5,})/i.exec(path);
-  if (invite) return { invite: invite[1] };
-  if (/^(\+|joinchat\/|c\/)/i.test(path)) return { error: "invalid" };
-  const parts = path.split(/[/?#]/);
-  return checkName(parts[0].toLowerCase() === "s" ? parts[1] : parts[0]);
-}
-
-function checkName(name) {
-  const username = telegramUsername(name);
-  if (!username) return { error: "invalid" };
-  if (/bot$/i.test(username)) return { error: "bot" };
-  return { username };
-}
 
 const timeText = (time) => new Date(time).toLocaleTimeString("ru-RU", { timeZone: "Asia/Tashkent", hour: "2-digit", minute: "2-digit" });
 const dateText = (time) => new Date(time).toLocaleDateString("ru-RU", { timeZone: "Asia/Tashkent", day: "2-digit", month: "2-digit" });

@@ -114,12 +114,12 @@ test("haftalik obuna (2026-11-27): summa bo'yicha muddat — haftalik narx → 7
   store.setPlanSettings({ prices: { pro: 49_000, max: 149_000 }, week: { pro: 15_000, max: 49_000 } });
   const week = store.claimPayment({ chatId: 7, plan: "pro", amount: 15_000, sure: true }).payment;
   assert.deepEqual([week.status, week.days, week.price], ["held", 7, 15_000]);
-  assert.equal(store.getDriver(7).planUntil, now() + 7 * DAY);
+  assert.deepEqual([store.getDriver(7).planUntil, store.getDriver(7).planDays], [now() + 7 * DAY, 7]);
   store.decidePayment(week.id, true);
   // Oylik narxni to'ladi («haftalik» degan bo'lsa ham) — oy; muddat tugamagan haftaning ustiga qo'shiladi
   const month = store.claimPayment({ chatId: 7, plan: "pro", amount: 49_000, sure: true, period: "week" }).payment;
   assert.deepEqual([month.days, month.price], [30, 49_000]);
-  assert.equal(store.getDriver(7).planUntil, now() + 37 * DAY);
+  assert.deepEqual([store.getDriver(7).planUntil, store.getDriver(7).planDays], [now() + 37 * DAY, 30]);
   store.decidePayment(month.id, true);
   // Max haftalik (49 000) — Pro oylik bilan bir xil summa: obunani yordamchi aniqlaydi, muddat summadan
   store.saveDriver(8, { name: "Vali" });

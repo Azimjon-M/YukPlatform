@@ -20,8 +20,9 @@ import { LoadsPage } from "./LoadsPage.jsx";
 import { LoginPage } from "./LoginPage.jsx";
 import { MapPage } from "./MapPage.jsx";
 import { PhoneCard } from "./PhoneCard.jsx";
-import { AppCard } from "./AppCard.jsx";
+import { PlanCard } from "./PlanCard.jsx";
 import { InviteCard } from "./InviteCard.jsx";
+import { AppCard } from "./AppCard.jsx";
 import { RolePage } from "./RolePage.jsx";
 import { RouteMapPage } from "./RouteMapPage.jsx";
 import { SettingsPage } from "./SettingsPage.jsx";
@@ -72,7 +73,7 @@ const loadDraftRequest = params.get("v") === LOAD_TAB.id && params.get("d") === 
 // Saralanmaydigan rejimdagi haydovchiga «📋 Yuklar» tepasidagi qator
 function rawFeedNote(profile) {
   const mode = FEED_MODES[feedMode(profile)];
-  const how = mode.groups ? "tanlagan guruhlaringizdagi yuk e'lonlari" : "yuk e'lonlari";
+  const how = mode.all ? "tanlagan guruhlaringizdagi hamma xabarlar" : mode.groups ? "tanlagan guruhlaringizdagi yuk e'lonlari" : "yuk e'lonlari";
   const tail = mode.vehicle ? " Mos yuklar uchun «🎛 Filtr» da transportingizni kiriting." : "";
   return `${mode.icon} ${mode.name}: ${how} botga darhol keladi. Bu yerda — hammasi.${tail}`;
 }
@@ -128,9 +129,9 @@ export function App() {
   // Token o'chirilmaydi: blokdan chiqarilsa, keyingi ochilishda o'zi kiradi
   useEffect(
     () =>
-      onBlocked(() => {
+      onBlocked((message) => {
         ended.current = true;
-        setSession({ status: "blocked", me: null, error: null });
+        setSession({ status: "blocked", me: null, error: message ?? null });
       }),
     [],
   );
@@ -311,7 +312,7 @@ export function App() {
     return (
       <div className="center">
         <Notice
-          title={`⛔ ${BLOCKED_TEXT}`}
+          title={`⛔ ${session.error || BLOCKED_TEXT}`}
           action={
             inTelegram ? (
               <button type="button" className="primary" onClick={closeApp}>
@@ -406,6 +407,19 @@ export function App() {
     setTab(id);
     window.scrollTo(0, 0);
   };
+  const openTgAccounts = () => {
+    haptic.select();
+    if (changingRole) setChangingRole(false);
+    setTabPicked(true);
+    setTab(SETTINGS_TAB.id);
+    setTimeout(() => {
+      const el = document.getElementById("tg-akkauntlar");
+      if (!el) return;
+      el.scrollIntoView({ behavior: "smooth", block: "start" });
+      el.classList.add("flash");
+      setTimeout(() => el.classList.remove("flash"), 1200);
+    }, 120);
+  };
   // Ro'yxatdan o'tish (qadamlar) faqat haydovchida: yuk beruvchi uchun sozlamalar ixtiyoriy va bitta sahifa
   // (Azimjon, 2026-11-12: «yuk beruvchi uchun Ro'yxatdan o'tish kerak emas — bu funksionallikni olib tashla»)
   const registering = unregisteredDriver && !changingRole && current === FILTER_TAB.id;
@@ -451,15 +465,18 @@ export function App() {
     page = (
       <>
         {listNotice}
-        <SettingsPage key={`${me?.chatId ?? "offline"}-${role}`} me={me} initialProfile={initialProfile} scope={scope} onSaved={onSaved} roleLine={roleLine} />
+        <SettingsPage key={`${me?.chatId ?? "offline"}-${role}`} me={me} initialProfile={initialProfile} scope={scope} onSaved={onSaved} roleLine={roleLine} onConnectTg={openTgAccounts} />
       </>
     );
   } else if (current === "sozlamalar") {
     page = (
       <>
         {listNotice}
-        {/* Haydovchida filtr — alohida «🎛 Filtr» bo'limida; bu yerda rol, raqam, Telegram akkaunt, ilova va hisob */}
-        {/* «🔄 Rol» — to'liq bo'lim, eng tepada (Azimjon, 2026-11-27). Yuk beruvchida yo'q (2026-11-12) */}
+        {/* Haydovchida filtr — alohida «🎛 Filtr» bo'limida; bu yerda obuna, rol, raqam, Telegram akkaunt, ilova va hisob */}
+        {online && !registering && role !== "yuk_beruvchi" && <PlanCard me={me} />}
+        {/* Do'stlarni taklif qilish: havola va Pro mukofoti (InviteCard.jsx) */}
+        {online && !registering && role !== "yuk_beruvchi" && <InviteCard />}
+        {/* «🔄 Rol» — to'liq bo'lim (Azimjon, 2026-11-27). Yuk beruvchida yo'q (2026-11-12) */}
         {role === "haydovchi" && (
           <Section title="🔄 Rol" hint="Bugun yuk kerak, ertaga yuk berasizmi — rolni almashtiring. Har rolning sozlamalari alohida saqlanadi.">
             <p className="phone-line">
@@ -491,8 +508,6 @@ export function App() {
             <TgAccounts mine onAuthLost={onAuthLost} />
           </section>
         )}
-        {/* Do'stlarni taklif qilish: havola va Pro mukofoti (InviteCard.jsx) */}
-        {online && !registering && role !== "yuk_beruvchi" && <InviteCard />}
         {/* Android ilovani yuklab olish (AppCard.jsx; APK bo'lmasa — ko'rinmaydi) */}
         {online && !registering && <AppCard />}
         {online && !registering && <AccountCard me={me} onSignedOut={onSignedOut} onDeleted={onDeleted} />}
@@ -542,9 +557,9 @@ export function App() {
         </div>
         <div className="top-actions">
           {/* Pauza — yuk qidirishni to'xtatish: bu FAQAT haydovchi sozlamasi (Azimjon, 2026-11-12: «pauza/davom
-              etish va «➕ Guruh qo'shish» faqat haydovchi roli uchun»). Yuk beruvchi yukni o'zi yuboradi —
-              pauza unga kerak emas */}
-          {me?.profile && role === "haydovchi" && (
+              etish va «➕ Guruh qo'shish» faqat haydovchi roli uchun»). Sozlamalarda ko'rsatilmaydi (2026-12-01, Azimjon).
+              Yuk beruvchi yukni o'zi yuboradi — pauza unga kerak emas */}
+          {me?.profile && role === "haydovchi" && current !== "sozlamalar" && (
             <button type="button" className={`pill${me.active ? "" : " paused"}`} onClick={toggleActive} title="Botdagi shaxsiy xabarlar">
               {me.active ? "⏸ Pauza" : "▶️ Yoqish"}
             </button>

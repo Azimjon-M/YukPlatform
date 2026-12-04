@@ -18,6 +18,10 @@ export function feedSavedText(feed, { needsVehicle = false } = {}) {
     `📍 Qayerdan: <b>${regionsText(f.regions)}</b>`,
     `📌 Guruhlar: <b>${mine ? `tanlangan ${f.sources.length} ta` : "Hamma guruhlar"}</b>`,
   ].join("\n");
+  // «📣 hamma xabarlar»: filtr yo'q — tanlangan guruhlarda nima yozilsa, hammasi
+  if (f.mode === "guruh_hammasi") {
+    return `✅ <b>Tayyor!</b> Tanlangan <b>${f.sources.length} ta</b> guruhingizda nima yozilsa — hammasi shu yerga keladi (yuk e'loni bo'lmasa ham).\n\nO'zgartirish — «🎛 Filtr».\nTo'xtatish — «⏸ Pauza».`;
+  }
   if (f.mode === "tezkor" || f.mode === "guruhlarim") {
     return `✅ <b>Tayyor!</b> Yuk e'lonlari shu yerga keladi.\n\n${filters}\n\nKamroq kerak bo'lsa — «🎛 Filtr».\nTo'xtatish — «⏸ Pauza».`;
   }

@@ -64,6 +64,7 @@ export const effectivePlan = (row, time) => (row.plan && row.plan !== "free" && 
 export function migratePlans(db) {
   const columns = db.prepare("PRAGMA table_info(drivers)").all().map((c) => c.name);
   if (!columns.includes("plan_until")) db.exec("ALTER TABLE drivers ADD COLUMN plan_until INTEGER");
+  if (!columns.includes("plan_days")) db.exec("ALTER TABLE drivers ADD COLUMN plan_days INTEGER");
   db.exec(`CREATE TABLE IF NOT EXISTS payments (
     id INTEGER PRIMARY KEY,
     chat_id INTEGER NOT NULL,
@@ -87,6 +88,12 @@ export function migratePlans(db) {
   const pay = db.prepare("PRAGMA table_info(payments)").all().map((c) => c.name);
   if (!pay.includes("txn")) db.exec("ALTER TABLE payments ADD COLUMN txn TEXT");
   if (!pay.includes("paid_at")) db.exec("ALTER TABLE payments ADD COLUMN paid_at TEXT");
+  // Avvaldan berilgan muddatli obunalar (plan_days ustuni bo'lmagan): oxirgi tasdiqlangan / held to'lov kunini yozish
+  db.exec(`UPDATE drivers SET plan_days = (
+    SELECT p.days FROM payments p
+    WHERE p.chat_id = drivers.chat_id AND p.plan = drivers.plan AND p.status IN ('held', 'confirmed')
+    ORDER BY p.id DESC LIMIT 1
+  ) WHERE plan != 'free' AND plan_until IS NOT NULL AND plan_days IS NULL`);
 }
 
 const paymentRow = (row) =>
@@ -114,7 +121,10 @@ const paymentRow = (row) =>
 
 export function createPlanQueries(db, now) {
   const get = (id) => paymentRow(db.prepare("SELECT p.*, d.name, d.username FROM payments p LEFT JOIN drivers d ON d.chat_id = p.chat_id WHERE p.id = ?").get(id));
-  const setPlan = (chatId, plan, until) => db.prepare("UPDATE drivers SET plan = ?, plan_until = ?, updated_at = ? WHERE chat_id = ?").run(plan, until, now(), chatId);
+  const setPlan = (chatId, plan, until, days = null) =>
+    db
+      .prepare("UPDATE drivers SET plan = ?, plan_until = ?, plan_days = ?, updated_at = ? WHERE chat_id = ?")
+      .run(plan, until, plan === "free" || until == null ? null : (days ?? null), now(), chatId);
   const settings = () => {
     try {
       return cleanPlanSettings(JSON.parse(db.prepare("SELECT value FROM settings WHERE key = ?").get(SETTINGS_KEY)?.value ?? "{}"));
@@ -176,7 +186,7 @@ export function createPlanQueries(db, now) {
         )
         .run(chatId, plan, days, paid, price, held ? "held" : "asked", receipt, note ? String(note).slice(0, 500) : null, user.plan ?? "free", user.plan_until ?? null, held ? time + holdHours * HOUR : null, time, code, paidAt ? String(paidAt).slice(0, 40) : null)
         .lastInsertRowid;
-      if (held) setPlan(chatId, plan, this.planEnd(user, plan, days, time));
+      if (held) setPlan(chatId, plan, this.planEnd(user, plan, days, time), days);
       return { ok: true, payment: { ...get(Number(id)), dupOf: dup?.id ?? null } };
     },
 
@@ -195,7 +205,7 @@ export function createPlanQueries(db, now) {
         // asked / lapsed — obuna shu paytda yoqiladi; held — allaqachon yoqilgan
         if (p.status !== "held") {
           const user = db.prepare("SELECT plan, plan_until FROM drivers WHERE chat_id = ?").get(p.chat_id);
-          if (user) setPlan(p.chat_id, p.plan, this.planEnd(user, p.plan, p.days, time));
+          if (user) setPlan(p.chat_id, p.plan, this.planEnd(user, p.plan, p.days, time), p.days);
         }
       } else if (p.status === "held") {
         setPlan(p.chat_id, p.prev_plan ?? "free", p.prev_until ?? null);

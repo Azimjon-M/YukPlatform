@@ -128,6 +128,19 @@ export function releaseMessage(apk) {
   };
 }
 
+export function directChatPushMessage({ from, text, audio = false }) {
+  const who = [from?.name, from?.username ? `@${from.username}` : ""].filter(Boolean).join(" ") || "Yangi xabar";
+  const clean = String(text ?? "").replace(/\s+/g, " ").trim() || (audio ? "🎤 Ovozli xabar" : "");
+  const short = Array.from(clean).length > 160 ? `${Array.from(clean).slice(0, 159).join("")}…` : clean;
+  return {
+    title: `💬 ${who}`,
+    message: short,
+    channelId: "chat",
+    categoryId: "",
+    body: JSON.stringify({ type: "chat", peerId: from?.chatId, name: from?.name ?? null, username: from?.username ?? null }),
+  };
+}
+
 export function createReleaseNotifier({ store, readRelease, send, log = () => {}, everyMs = RELEASE_EVERY_MS }) {
   let busy = false;
   let timer = null;

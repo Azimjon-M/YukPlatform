@@ -324,7 +324,8 @@ export function eventView({ type, detail }) {
       return { icon: "🔓", text: "Kanal va guruhga a'zo bo'ldi — bot yana ishlaydi" };
     case "banned": {
       const keys = [d.username ? `@${d.username}` : null, d.phone ? formatContactPhone(d.phone) : null].filter(Boolean);
-      return { icon: "🚫", text: `Boshqaruv markazidan bloklandi${keys.length ? ` (${keys.join(", ")} ham)` : ""}` };
+      const reason = d.reason ? ` — sabab: «${d.reason}»` : "";
+      return { icon: "🚫", text: `Boshqaruv markazidan bloklandi${keys.length ? ` (${keys.join(", ")} ham)` : ""}${reason}` };
     }
     case "unbanned":
       return { icon: "✅", text: "Blokdan chiqarildi" };
@@ -611,6 +612,7 @@ export const DRIVER_FILTERS = [
   { id: "online", label: "Onlayn", test: (d, now) => activityView(d, now).online },
   { id: "pro", label: "⭐ Pro", test: (d) => d.plan === "pro" },
   { id: "max", label: "💎 Max", test: (d) => d.plan === "max" },
+  { id: "banned", label: "🚫 Bloklangan", test: (d) => Boolean(d.banned) },
   { id: "paused", label: "Pauzada", test: (d) => Boolean(d.profile) && !d.active },
   { id: "noprofile", label: "Ro'yxatsiz", test: (d) => !d.profile && !driverShown(d).deleted && !driverShown(d).signedOut },
   { id: "gone", label: "Chiqqan / o'chirgan", test: (d) => driverShown(d).deleted || driverShown(d).signedOut },
@@ -643,4 +645,9 @@ export function initials(driver) {
   const words = String(driver.name || driver.username || "?").trim().split(/\s+/).filter(Boolean);
   const letters = words.length > 1 ? words[0][0] + words[1][0] : (words[0] ?? "?").slice(0, 2);
   return letters.toUpperCase();
+}
+
+// Telegram'dagi kabi har foydalanuvchi ID si uchun turg'un rang indeksi (0..6)
+export function avatarTone(id) {
+  return Math.abs(Number(id) || 0) % 7;
 }

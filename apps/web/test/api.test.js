@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 // api.js brauzer muhitini kutadi (window.Telegram, localStorage) — testda soxtasi
 globalThis.window ??= { location: { search: "", hash: "", pathname: "/" }, history: { replaceState() {} } };
-const { request } = await import("../src/api.js");
+const { MY_TG, getFeedSources, request } = await import("../src/api.js");
 
 function fakeFetch(answers) {
   const calls = [];
@@ -39,4 +39,9 @@ test("server javob bergan xato (400) va uzoq o'chiqlik — qayta urinmaydi / ~20
   calls = fakeFetch(Array.from({ length: 10 }, () => ({ status: 530 })));
   await assert.rejects(request("GET", "/pub/me", fast), (e) => e.code === "offline");
   assert.equal(calls.length, 5, "1 + 4 qayta urinish");
+});
+
+test("MY_TG.get va getFeedSources to'g'ri metodlar sifatida eksport qilingan", async () => {
+  assert.equal(typeof MY_TG.get, "function");
+  assert.equal(typeof getFeedSources, "function");
 });

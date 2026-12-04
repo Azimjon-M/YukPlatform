@@ -46,9 +46,15 @@ export const KIND_ROLE = { yuk: "haydovchi", mashina: "yuk_beruvchi" };
 // Obuna faqat boshqaruv markazidan beriladi. Telegram akkaunt ulash — hammaga bepul (avvalgi «avtomatik Pro» bekor:
 // ulagan odamning guruhlaridan «🔎 Auto scan» yangi ochiq manbalar topadi — bu bizga foyda; yopig'ini olish — Pro)
 export const PLANS = {
-  free: { name: "Free", icon: "", maxSources: 30 },
-  pro: { name: "Pro", icon: "⭐", maxSources: 100 },
-  max: { name: "Max", icon: "💎", maxSources: 300 },
+  // maxAllSources — «📣 Tanlangan guruhlardagi hamma xabarlar» rejimida nechta guruh (2026-12-04, Azimjon: 3 / 10 / 20)
+  free: { name: "Free", icon: "", maxSources: 30, maxAllSources: 3, agentDaily: 3 },
+  pro: { name: "Pro", icon: "⭐", maxSources: 100, maxAllSources: 10, agentDaily: 20 },
+  max: { name: "Max", icon: "💎", maxSources: 300, maxAllSources: 20, agentDaily: 50 },
+};
+export const AGENT_DAILY_LIMIT = {
+  free: PLANS.free.agentDaily,
+  pro: PLANS.pro.agentDaily,
+  max: PLANS.max.agentDaily,
 };
 export const DEFAULT_PLAN = "free";
 export const PLAN_IDS = Object.keys(PLANS);
@@ -57,13 +63,30 @@ export const planOf = (user) => (PLAN_IDS.includes(user?.plan) ? user.plan : DEF
 export const planRank = (user) => PLAN_IDS.indexOf(planOf(user));
 export const byPlan = (a, b) => planRank(b) - planRank(a);
 // Nechta guruh tanlay oladi («📌 Faqat men tanlaydigan guruhlar»)
-export const maxFeedSources = (user) => PLANS[planOf(user)].maxSources;
+// mode "guruh_hammasi" bo'lsa — o'sha rejimning (kichik) chegarasi
+const sourcesKey = (mode) => (mode === "guruh_hammasi" ? "maxAllSources" : "maxSources");
+export const maxFeedSources = (user, mode = null) => PLANS[planOf(user)][sourcesKey(mode)];
+export const maxAllSources = (user) => PLANS[planOf(user)].maxAllSources;
+// Agentga (Sarvar) kuniga nechta xabar yozish mumkin (obunaga qarab: Free 3, Pro 20, Max 50)
+export const agentDailyLimit = (user) => PLANS[planOf(user)].agentDaily;
+// Shaxsiy chatda ovozli xabar — faqat Pro va Max obunalarida
+export const canSendVoiceChat = (user) => planOf(user) !== "free";
+export const VOICE_CHAT_PLAN_ERROR = "Ovozli xabar yuborish ⭐ Pro va 💎 Max obunalarida ishlaydi";
+
+export function agentLimitText(plan) {
+  const id = PLAN_IDS.includes(plan) ? plan : DEFAULT_PLAN;
+  const limit = PLANS[id].agentDaily;
+  const more = PLAN_IDS.slice(PLAN_IDS.indexOf(id) + 1).map((p) => `${PLANS[p].name} — ${PLANS[p].agentDaily} ta`);
+  return `Bugungi agentga yozish limiti (${limit} ta xabar) tugadi${more.length ? `. ${more.join(", ")}` : " — ertaga yana yozishingiz mumkin"}`;
+}
 
 // «Free obunada ko'pi bilan 30 ta guruh tanlash mumkin (Pro — 100, Max — 300)»
-export function sourcesLimitText(plan) {
+export function sourcesLimitText(plan, mode = null) {
   const id = PLAN_IDS.includes(plan) ? plan : DEFAULT_PLAN;
-  const more = PLAN_IDS.slice(PLAN_IDS.indexOf(id) + 1).map((p) => `${PLANS[p].name} — ${PLANS[p].maxSources}`);
-  return `${PLANS[id].name} obunada ko'pi bilan ${PLANS[id].maxSources} ta guruh tanlash mumkin${more.length ? ` (${more.join(", ")})` : ""}`;
+  const key = sourcesKey(mode);
+  const more = PLAN_IDS.slice(PLAN_IDS.indexOf(id) + 1).map((p) => `${PLANS[p].name} — ${PLANS[p][key]}`);
+  const what = mode === "guruh_hammasi" ? "«hamma xabarlar» rejimida " : "";
+  return `${PLANS[id].name} obunada ${what}ko'pi bilan ${PLANS[id][key]} ta guruh tanlash mumkin${more.length ? ` (${more.join(", ")})` : ""}`;
 }
 
 // Yopiq guruh (qo'shimcha Telegram akkaunt o'qiydi): manba nomi raqam (-100…), ochiq guruh esa @nomi.
@@ -110,6 +133,13 @@ export const OWNER_CONTACT = "GT_RUSHSHER";
 // --- Blok (boshqaruv markazidan; Azimjon, 2026-11-09) ---
 // Bloklangan odam botga nima yozsa ham shu javob (bot.js), web/Mini App esa shu matnli ekran (apps/api public.js 403 "blocked")
 export const BLOCKED_TEXT = "Uzr, sizga xizmat ko'rsata olmaymiz!";
+
+// Sabab bilan bloklanganda: foydalanuvchiga darhol va har kirganda ko'rinadigan matn; sababsiz (eski) — BLOCKED_TEXT
+export function banText(ban) {
+  const reason = typeof ban === "string" ? ban.trim() : String(ban?.reason ?? "").trim();
+  if (!reason) return BLOCKED_TEXT;
+  return `«${reason}» — shu sababga ko'ra hisobingiz Ban qilingan!`;
+}
 
 // --- Admin ---
 // adminIds — .env dagi ADMIN_IDS (raqamlar ro'yxati). user.isAdmin — boshqaruv markazida yoqilgan belgi.

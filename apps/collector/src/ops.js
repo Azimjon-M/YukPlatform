@@ -486,6 +486,24 @@ async function listen(name) {
     ? createResponder({ client, name, ownerId, opsDir: OPS_DIR, root: ROOT, audit, groups, store, receiptsDir: RECEIPTS_DIR })
     : null;
   responder?.start?.();
+  // YukApp shaxsiy chatida Sarvarga kelgan xabarlarni o'qib javob berish (har 2,5 s)
+  if (responder && store) {
+    const self = await client.getMe().catch(() => null);
+    const agentId = Number(self?.id);
+    if (Number.isSafeInteger(agentId)) {
+      setInterval(() => {
+        try {
+          const cursor = Number(store.getSetting("app_agent_cursor") || 0);
+          for (const msg of store.incomingDirectMessagesAfter?.(agentId, cursor, 10) ?? []) {
+            store.setSetting("app_agent_cursor", String(msg.id));
+            responder.handleAppMessage({ ...msg, agentId });
+          }
+        } catch (err) {
+          console.error(`Ilova chat tekshiruvi xatosi: ${err.message}`);
+        }
+      }, 2_500).unref();
+    }
+  }
   client.addEventHandler(async (event) => {
     const m = event.message;
     if (event.isGroup && !m.out && groups) {

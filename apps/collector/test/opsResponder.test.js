@@ -3,10 +3,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
+import { chmod, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { openStore } from "@yuk/store";
-import { USER_DAILY, createResponder, limitText, plansText, receptionDeny, receptionPrompt } from "../src/opsResponder.js";
+import { USER_DAILY, agySettingsFor, cleanAgentEnv, createResponder, limitText, plansText, receptionDeny, receptionPrompt, runAgent, runWithSession } from "../src/opsResponder.js";
 
 const OWNER = "1000";
 const HOUR = 3_600_000;
@@ -137,6 +138,10 @@ test("Pro/Max: tiket egasiga boradi (Max — MUHIM); matnlar: obunalar, limit, c
   const deny = receptionDeny("7", ["7", "8", "9"]);
   assert.ok(!deny.includes("Read(./apps/collector/receipts/**)") && !deny.includes("Read(./apps/collector/receipts/7/**)"));
   assert.ok(deny.includes("Read(./apps/collector/receipts/8/**)") && deny.includes("Read(./apps/collector/receipts/9/**)") && deny.includes("Edit"));
+  const agyRec = agySettingsFor({ root: "/data/YukPlatform", mode: "reception", userId: "7", otherReceiptIds: ["7", "8"] }).permissions;
+  assert.ok(agyRec.deny.includes("command(*)") && agyRec.deny.includes("write_file(*)") && agyRec.deny.includes("read_file(/data/YukPlatform/apps/collector/receipts/8/**)"));
+  assert.ok(!agyRec.deny.includes("read_file(/data/YukPlatform/apps/collector/receipts/7/**)"));
+  assert.ok(agySettingsFor({ root: "/tmp/g", mode: "group" }).permissions.deny.includes("read_file(*)"));
   assert.match(receptionPrompt({ from: "@a", fromId: "7" }, { plan: "max", planUntil: Date.UTC(2026, 11, 27) }), /Uning obunasi: 💎 Max \(27\.12\.2026 gacha\)/);
 });
 
@@ -159,8 +164,8 @@ test("aldov: /tolov N ban — obuna bekor, akkaunt bloklanadi, yordamchi unga ja
   await say(7, "", { receipt: "receipts/7/2.jpg" });
   await settle();
   assert.equal(prompts.length, before);
-  assert.deepEqual(to(7).slice(-1), ["Uzr, sizga xizmat ko'rsata olmaymiz! E'tirozingiz bo'lsa — @GT_RUSHSHER."]);
-  assert.equal(to(7).filter((t) => t.startsWith("Uzr")).length, 1);
+  assert.deepEqual(to(7).slice(-1), ["⛔ «to'lov tushmagan» — shu sababga ko'ra hisobingiz Ban qilingan! E'tirozingiz bo'lsa — @GT_RUSHSHER."]);
+  assert.equal(to(7).filter((t) => /Ban qilingan/.test(t)).length, 1);
 
   // Tasdiqlangan to'lov — pul tushmagani keyin bilindi
   store.saveDriver(8, { name: "Vali", role: "haydovchi" });
@@ -211,4 +216,78 @@ test("Claude javob bermasa (limit): foydalanuvchiga egasining manzili; chek egas
   assert.equal(store.getDriver(7).plan, "free");
   assert.match(to(OWNER).at(-1), /\/tolov N ban \[sabab\][\s\S]*\/obuna <id>/);
   assert.ok(to(OWNER).some((t) => t.startsWith("Foydalanuvchi 999 topilmadi")));
+});
+
+test("cleanAgentEnv va runWithSession(auto): Claude va Antigravity sessiya hamda muhiti bir-biriga xalaqit bermaydi", async () => {
+  const cleaned = cleanAgentEnv({
+    PATH: "/usr/bin",
+    HOME: "/home/u",
+    ANTHROPIC_API_KEY: "sec",
+    GEMINI_API_KEY: "sec",
+    CLAUDECODE: "1",
+    CLAUDE_CODE_ENTRYPOINT: "cli",
+    ANTIGRAVITY_LS_ADDRESS: "127.0.0.1:1234",
+    ANTIGRAVITY_CSRF_TOKEN: "tok",
+    AGI_CLAUDE_BIN: "/tmp/x",
+  });
+  assert.deepEqual(cleaned, { PATH: "/usr/bin", HOME: "/home/u" });
+
+  const dir = mkdtempSync(path.join(tmpdir(), "yuk-conflict-"));
+  const claudeBin = path.join(dir, "claude");
+  const agyBin = path.join(dir, "agy");
+  await writeFile(claudeBin, `#!/bin/sh
+echo "$*" >> "${dir}/claude.args"
+if [ -f "${dir}/fail-claude" ]; then echo '{"is_error":true,"result":"billing"}' ; exit 1; fi
+echo '{"is_error":false,"result":"claude-ok","session_id":"c-sess-2"}'
+`);
+  await writeFile(agyBin, `#!/bin/sh
+echo "$*" >> "${dir}/agy.args"
+echo '{"status":"SUCCESS","response":"agy-ok","conversation_id":"a-sess-2"}'
+`);
+  await chmod(claudeBin, 0o755);
+  await chmod(agyBin, 0o755);
+
+  const base = path.join(dir, "operator");
+  await writeFile(`${base}.claude-session`, "c-sess-1");
+  await writeFile(`${base}.agy-session`, "a-sess-1");
+
+  const prev = { OPS_AGENT: process.env.OPS_AGENT, OPS_CLAUDE_BIN: process.env.OPS_CLAUDE_BIN, OPS_AGY_BIN: process.env.OPS_AGY_BIN };
+  process.env.OPS_AGENT = "auto";
+  process.env.OPS_CLAUDE_BIN = claudeBin;
+  process.env.OPS_AGY_BIN = agyBin;
+  try {
+    // 1) Claude ishlasa — faqat .claude-session ishlatiladi va yangilanadi; .agy-session buzilmaydi
+    const r1 = await runWithSession(base, runAgent, { prompt: "salom", cwd: dir, timeoutMs: 5000 });
+    assert.deepEqual([r1.ok, r1.text, r1.engine], [true, "claude-ok", "claude"]);
+    assert.equal(await readFile(`${base}.claude-session`, "utf8"), "c-sess-2");
+    assert.equal(await readFile(`${base}.agy-session`, "utf8"), "a-sess-1");
+
+    // 2) Claude yiqilsa — Antigravity o'z .agy-session id'si bilan davom etadi, .claude-session ham o'zgarmaydi
+    await writeFile(`${dir}/fail-claude`, "1");
+    const r2 = await runWithSession(base, runAgent, { prompt: "yana", cwd: dir, timeoutMs: 5000 });
+    assert.deepEqual([r2.ok, r2.text, r2.engine], [true, "agy-ok", "agy"]);
+    assert.equal(await readFile(`${base}.claude-session`, "utf8"), "c-sess-2");
+    assert.equal(await readFile(`${base}.agy-session`, "utf8"), "a-sess-2");
+    assert.match(await readFile(`${dir}/claude.args`, "utf8"), /--resume c-sess-1/);
+    assert.match(await readFile(`${dir}/agy.args`, "utf8"), /-r a-sess-1/);
+  } finally {
+    for (const [k, v] of Object.entries(prev)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  }
+});
+
+test("handleAppMessage: ilovadan Sarvarga yozilganda javob direct_messages ga tushadi", async () => {
+  const { store, responder, settle, prompts } = setup({ replies: ["Salom, mana yordam!"] });
+  store.saveDriver(9001, { name: "Yuk Agenti", username: "YukExperti" });
+  store.saveDriver(201, { name: "Ali", username: "ali_uz", plan: "free" });
+  responder.handleAppMessage({ fromId: 201, text: "Filtr qanday sozlanadi?", agentId: 9001 });
+  await settle();
+  const thread = store.directMessages(201, 9001);
+  assert.equal(thread.length, 1);
+  assert.equal(thread[0].from, "them");
+  assert.equal(thread[0].text, "Salom, mana yordam!");
+  assert.match(prompts[0].system, /YukApp ilovasidagi shaxsiy chatdan/);
+  store.close();
 });

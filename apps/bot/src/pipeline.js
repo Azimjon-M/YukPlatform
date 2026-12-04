@@ -10,6 +10,9 @@ import {
   DEFAULT_ROUTE_SCOPE,
   KIND_MATCHERS,
   KIND_ROLE,
+  allWanted,
+  feedTakesAll,
+  maxAllSources,
   feedMode,
   filtersWanted,
   regionWanted,
@@ -84,7 +87,8 @@ const NO_CONTACT_SKIPPED = `${NO_CONTACT} — AI'ga yuborilmadi`;
 // mos haydovchilarga — darhol. Natijani yuk beruvchiga createWorker yozdiradi (deps.onDirect)
 // Saralash o'chiq paytida kimga qaysi guruhdan asl matn ketadi: «📌 Mening guruhlarim» — faqat tanlaganlaridan,
 // qolgan hamma (saralangan, tezkor, guruhlarim + saralangan) — hamma guruhdan
-export const fastWanted = (profile, source) => (feedMode(profile) === "guruhlarim" ? rawWanted(profile, source) : true);
+// «📣 Tanlangan guruhlardagi hamma xabarlar» ham — faqat tanlaganlaridan (u yerda «yuk e'lonimi» tekshiruvi ham yo'q: fast())
+export const fastWanted = (profile, source) => (["guruhlarim", "guruh_hammasi"].includes(feedMode(profile)) ? rawWanted(profile, source) : true);
 
 export async function handleParsed(post, result, deps) {
   const { store, windowMs = DEFAULT_DEDUPE_WINDOW_MS, routeScope = DEFAULT_ROUTE_SCOPE } = deps;
@@ -339,24 +343,35 @@ export function createWorker(
 
   // Bitta e'lon: kimga kerak (rejim + guruh) → yuk e'lonimi (AI'siz) → tezkor rejimda chet el emasmi → yuborish navbatiga
   function fast(post, users, getLook = () => lookOf(post.text, { voice: Boolean(post.media) })) {
-    if (!users.length || post.shipper != null || !(post.postedAt >= now() - rawMaxAgeMs) || (!fastAll && !contactOf(post))) return;
-    if (closedNoContact(post, known)) return; // yopiq guruh, bog'lanish yo'li yo'q — saralash o'chiq bo'lsa ham hech kimga
+    if (!users.length || post.shipper != null || !(post.postedAt >= now() - rawMaxAgeMs)) return;
+    // «📣 Tanlangan guruhlardagi hamma xabarlar» (2026-12-04, Azimjon: «o'sha guruhda nima yozilsa kelaversin»): shu guruhni
+    // tanlagan haydovchiga xabar tekshiruvsiz boradi — «quruq gap», aloqa, yopiq guruh aloqasi va «yuk e'lonimi» qaralmaydi.
+    // Guruhlar soni obuna bo'yicha (maxAllSources) — obunasi tushgan bo'lsa ro'yxatining boshidagilari ishlaydi
+    const takesAll = (u) => allWanted(u.profile, post.source, maxAllSources(u));
+    const allUsers = users.filter(takesAll);
+    // Qolganlarga — odatdagi tekshiruvlar. Yopiq guruh, bog'lanish yo'li yo'q — saralash o'chiq bo'lsa ham hech kimga
+    let passes = (fastAll || contactOf(post)) && !closedNoContact(post, known);
     // Filtr (2026-11-19, Azimjon): «quruq gap» — hech kimga (shart); «🚚 Transport» va «📍 Qayerdan» — haydovchi tanlagan
     // bo'lsa. Bitta qoidaviy tahlil (~3 ms, AI'siz); e'londa transport yoki joy topilmasa — o'sha filtrdan o'tadi
-    const look = getLook();
-    if (look.chatter) return;
-    const wanted = users.filter((u) => wantedFn(u.profile, post.source) && filtersWanted(u.profile, look));
-    if (!wanted.length) return;
+    let look = null;
+    if (passes) {
+      look = getLook();
+      if (look.chatter) passes = false;
+    }
     let quick = { load: true, outOfScope: false };
-    if (!fastAll) {
+    if (passes && !fastAll && users.length > allUsers.length) {
       try {
         quick = quickLook(post.text, { scope });
       } catch (error) {
         log(`#${post.id}: tezkor tekshiruv xatosi — ${error.message}`);
-        return;
+        passes = false;
       }
-      if (!quick.load) return;
+      if (!quick.load) passes = false;
     }
+    // Shu haydovchi bu xabarni oladimi (yuborishdan oldin yangi profil bilan yana tekshiriladi)
+    const wants = (u) => takesAll(u) || (passes && !feedTakesAll(u.profile) && wantedFn(u.profile, post.source) && filtersWanted(u.profile, look));
+    const wanted = users.filter(wants);
+    if (!wanted.length) return;
     // «⚡ Tezkor» (hamma guruh) — chet el (Rossiya, Yevropa…) yo'nalishi tashlanadi; o'zi tanlagan guruhdan esa hammasi.
     // Bot qayta yoqilgan bo'lsa — bazada «yuborilgan» deb turganlarga ikkinchi marta emas
     const already = new Set(store.postDeliveredTo?.(post.id) ?? []);
@@ -382,8 +397,7 @@ export function createWorker(
         // yuborishdan oldin bazadan yangisini o'qiymiz: pauza, hisob o'chirilgan, rol yoki rejim/guruh/viloyat o'zgargan
         const fresh = store.getDriver?.(user.chatId) ?? user;
         if (!fresh || fresh.active === false || fresh.deletedAt != null || fresh.role !== "haydovchi") return;
-        if (!wantedFn(fresh.profile, post.source)) return;
-        if (!filtersWanted(fresh.profile, look)) return;
+        if (!wants(fresh)) return; // rejim, guruhlar yoki filtr o'zgargan
         if (deps.canReceive && !(await deps.canReceive(fresh))) return;
         const outcome = await deps.deliverRaw(user.chatId, post, { phones });
         const ok = outcome === true || outcome?.ok === true;
@@ -475,10 +489,10 @@ export function createWorker(
         const getLook = () => (look ??= lookOf(post.text, { voice: Boolean(post.media) }));
         toGroup(post, getLook);
         // Saralash o'chiq — aloqasiz e'lon ham haydovchiga ketadi (keyin AI'ga bormasdan yopiladi)
-        if (fastAll) fast(post, users, getLook);
+        // Aloqasiz e'lon ham shu yerdan o'tadi: saralash o'chiq bo'lsa hammaga, aks holda faqat «📣 hamma xabarlar»
+        // rejimidagilarga (fast o'zi tekshiradi); keyin AI'ga bormasdan yopiladi
+        fast(post, users, getLook);
         if (contactless(post)) continue;
-        // Tezkor rejimdagilarga asl matn — AI'ni ham, qoidaviy parserni ham kutmasdan (e'lon o'zi navbatda qoladi)
-        if (!fastAll) fast(post, users, getLook);
         let result = null;
         if (deps.rules) {
           try {
@@ -715,9 +729,16 @@ export function createWorker(
       let reportedRaw = 0;
       let reportedFast = 0;
       while (!controller.signal.aborted) {
-        // Hamma AI dam olayotgan bo'lsa ham: kechasi to'plangan e'lonlar navbatda "kutib" turmasin
-        expire();
-        quick();
+        // Hamma AI dam olayotgan bo'lsa ham: kechasi to'plangan e'lonlar navbatda "kutib" turmasin.
+        // Baza band (SQLITE_BUSY) yoki bitta buzuq yozuv butun botni yiqitmasin: xato yoziladi, aylanish davom etadi
+        try {
+          expire();
+          quick();
+        } catch (error) {
+          log(`Ishchi xatosi (davom etadi): ${error.message}`);
+          await nap(2000);
+          continue;
+        }
         if ((deps.rules || deps.requireContact || deps.deliverRaw) && now() - reportedAt >= 10 * 60_000) {
           if (ruleCount > reported) log(`Qoidaviy parser: oxirgi 10 daqiqada ${ruleCount - reported} ta e'lon AI'siz tushunildi`);
           if (fastCount > reportedFast) log(`AI'siz: oxirgi 10 daqiqada ${fastCount - reportedFast} ta e'lonni qoidalar to'liq tushunmadi — model hukmi bilan yopildi (AI'ga yuborilmadi)`);

@@ -63,7 +63,8 @@ export function createProcessManager({
 
   // Ma'lumot bo'laklarga bo'linib keladi: qator oxirigacha yig'ib, keyin yozamiz
   function collect(item, stream, chunk) {
-    const text = (item.partial[stream] ?? "") + chunk.toString("utf8");
+    // Yangi qatorsiz juda uzun chiqish (megabaytlab) xotirani to'ldirmasin
+    const text = ((item.partial[stream] ?? "") + chunk.toString("utf8")).slice(-200_000);
     const lines = text.split(/\r?\n/);
     item.partial[stream] = lines.pop();
     for (const line of lines) if (line.trim()) push(item, stream, line);

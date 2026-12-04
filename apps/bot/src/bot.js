@@ -17,6 +17,7 @@ import {
   ROLE_IDS,
   ROLE_KIND,
   SHIPPER_LOAD_LIMIT,
+  banText,
   formatContactPhone,
   isAdmin,
   feedMode,
@@ -394,11 +395,12 @@ export function createBot({
     if ((config.admins ?? []).includes(ctx.from.id)) return next();
     const ban = store.banOf?.({ chatId: ctx.from.id, username: ctx.from.username, phone: store.getDriver(ctx.from.id)?.phone });
     if (!ban) return next();
+    const text = ban.reason ? `⛔ ${banText(ban)}` : BLOCKED_TEXT;
     if (ctx.callbackQuery) {
-      await ctx.answerCallbackQuery({ text: BLOCKED_TEXT, show_alert: true }).catch(() => {});
+      await ctx.answerCallbackQuery({ text: text.slice(0, 200), show_alert: true }).catch(() => {});
       return;
     }
-    await ctx.reply(BLOCKED_TEXT, { reply_markup: { remove_keyboard: true } });
+    await ctx.reply(text, { reply_markup: { remove_keyboard: true } });
   });
 
   // Kanal va guruhga a'zolik (members.js; Azimjon, 2026-11-09). REQUIRED_CHATS bo'sh bo'lsa — yo'q, bot hammaga ishlaydi.
@@ -618,6 +620,7 @@ export function createBot({
   // «📋 Mos yuklar» → «📍 Qayerdan yuk olasiz?» (route.js). Tugmalarda yuklar soni yo'q (2026-11-10 dan);
   // oxirida «🗺 Xaritadan tanlash» (web xaritasi, https manzil bo'lsa)
   async function askRoute(ctx, driver, { edit = false } = {}) {
+    await holdWindow(ctx.chat.id, "route");
     const { text, keyboard } = fromStep({ profile: driver.profile, scope, mapUrl: routeMapUrl() });
     rememberRouteMessage(ctx.chat.id, await render(ctx, text, { parse_mode: "HTML", reply_markup: toKeyboard(keyboard) }, edit));
   }
@@ -745,7 +748,6 @@ export function createBot({
   }
 
   async function saved(ctx, profile, role) {
-    release(ctx.chat.id);
     // Mini App boshqa rol bilan saqladi (masalan, formada rolni almashtirib) — avval eski rolning sozlamalarini saqlab qo'yamiz
     if (store.getDriver(ctx.chat.id)?.role !== role) store.switchRole(ctx.chat.id, role);
     // Haydovchi formasida yo'nalish yo'q (u «📋 Mos yuklar» da tanlanadi) — eskisi qoladi. Rejimni yubormagan forma
@@ -781,6 +783,7 @@ export function createBot({
       await askPhone(ctx, driver);
       return;
     }
+    release(ctx.chat.id);
     // Qayta saqlash (raqam allaqachon so'ralgan) — sozlamalar ro'yxati va 24 soatdagi mos e'lonlar soni bilan
     const count = matching(driver).length;
     const extra = count ? `\n\nOxirgi 24 soatda sizga mos ${count} ta ${t.one} bor — «${matchesLabel(driver)}» ni bosing.` : "";
@@ -793,6 +796,7 @@ export function createBot({
   const askPhone = (ctx, driver) => askPhoneIn(ctx.chat.id, driver);
   // chatId bo'yicha — xaritadan kelgan topshiriqda ham (routeFromWeb; u yerda ctx yo'q)
   async function askPhoneIn(chatId, driver) {
+    await holdWindow(chatId, "raqam");
     store.saveDriver(chatId, { phoneAskedAt: Date.now() });
     const text = driver.phone
       ? `📱 Sizning raqamingiz: <b>${escapeHtml(formatContactPhone(driver.phone))}</b>\n` +
@@ -875,7 +879,7 @@ export function createBot({
     const role = roleOf(driver);
     if (!role) return showStart(ctx);
     if (role !== "haydovchi") return ctx.reply("🎛 Filtr — haydovchilar uchun (qaysi yuklar kelsin). Rolni almashtirish: /rol", menu(driver));
-    release(ctx.chat.id); // eski chat oynasidan qolgan uzilish bo'lsa — yechiladi
+    store.clearHold?.(ctx.chat.id); // eski chat oynasidan qolgan bazadagi uzilish yechiladi, 60 s amal pauzasi qoladi
     const url = filterUrl();
     if (!url) return ctx.reply("🎛 Filtr ilovada ochiladi — ilova hozir ishlamayapti, birozdan keyin urinib ko'ring.", menu(driver));
     await ctx.reply("🎛 <b>Filtr ilovada</b>: mashina turi, qayerdan va qaysi guruhlardan yuk kelsin — shu yerda tanlaysiz 👇", {
@@ -895,18 +899,20 @@ export function createBot({
 
   // Rejim saqlandi → matn (+ kerak bo'lsa ro'yxatdan o'tish, yo'nalish yoki raqam savoli). driver — bazadagi yangi holat
   async function feedSaved(ctx, driver) {
-    release(ctx.chat.id);
     const { profile } = driver;
     const feed = feedOf(profile);
     const needsVehicle = FEED_MODES[feed.mode].vehicle && !profile.vehicle;
+    const needsRoute = sortedReady(profile) && !routeChosen(profile);
+    const needsPhone = askPhoneFor(driver);
+    if (!needsVehicle && !needsRoute && !needsPhone) release(ctx.chat.id);
     await ctx.reply(feedSavedText(feed, { needsVehicle }), html(driver));
     if (driver.active === false) await ctx.reply(`⏸ Siz pauzadasiz — e'lonlar kelmaydi. Yoqish — «${MENU.resume}».`, menu(driver));
     if (needsVehicle && !FEED_MODES[feed.mode].groups) return registerPaths(ctx, driver, "👇 Mashinangizni kiriting.");
-    if (sortedReady(profile) && !routeChosen(profile)) {
+    if (needsRoute) {
       await ctx.reply(ROUTE_NEXT, menu(driver));
       return askRoute(ctx, driver);
     }
-    if (askPhoneFor(driver)) await askPhone(ctx, driver);
+    if (needsPhone) await askPhone(ctx, driver);
   }
 
   async function setActive(ctx, active) {
@@ -1008,13 +1014,25 @@ export function createBot({
     if (!driver || driver.deletedAt || driver.phone) return;
     await bot.api.sendMessage(chatId, "✅ Raqamingiz o'chirildi.", menu(driver));
   }
+  async function bannedFromAdmin(chatId) {
+    const driver = store.getDriver(chatId);
+    const ban = store.banOf?.(driver ?? { chatId });
+    if (!ban) return;
+    const text = ban.reason ? `⛔ ${banText(ban)}` : BLOCKED_TEXT;
+    await bot.api.sendMessage(chatId, text, { reply_markup: { remove_keyboard: true } }).catch(() => {});
+  }
+  async function unbannedFromAdmin(chatId) {
+    const driver = store.getDriver(chatId);
+    if (!driver || driver.deletedAt || store.banOf?.(driver)) return;
+    await bot.api.sendMessage(chatId, "✅ Hisobingiz blokdan chiqarildi. Botdan yana foydalanishingiz mumkin.", menu(driver)).catch(() => {});
+  }
   // Taklif yangiligi (store referrals.js → bot_notices "invite"): do'sti a'zo bo'ldi / mukofot berildi
   async function inviteNews(chatId) {
     const news = store.takeInviteNews?.(chatId);
     const text = news ? inviteNewsText(news, store.inviteStats(chatId)) : null;
     if (text) await bot.api.sendMessage(chatId, text, { parse_mode: "HTML" }).catch(() => {});
   }
-  const notices = createNoticeLoop({ store, log, handlers: { route: routeFromWeb, phone_deleted: phoneDeletedFromWeb, invite: inviteNews } });
+  const notices = createNoticeLoop({ store, log, handlers: { route: routeFromWeb, phone_deleted: phoneDeletedFromWeb, banned: bannedFromAdmin, unbanned: unbannedFromAdmin, invite: inviteNews } });
 
   let apkFileId = null; // bir marta yuklangach, Telegram fayl id'si bilan qayta yuboriladi
   async function showApps(ctx) {
@@ -1190,6 +1208,7 @@ export function createBot({
     }
     const phone = normalizeContactPhone(contact.phone_number);
     if (!phone) {
+      if (driver.hold?.kind === "raqam") release(ctx.chat.id);
       await ctx.reply("⚠️ Raqamni o'qib bo'lmadi. Keyinroq /raqam bilan qayta urinib ko'ring.", menu(driver));
       return;
     }
@@ -1216,6 +1235,7 @@ export function createBot({
   // phoneAskedAt qoladi — bot o'zi qayta so'ramaydi; menyuda «➕ Guruh qo'shish» o'rnida yana «📱 Raqam ulashish»
   privateChat.hears(PHONE.remove, async (ctx) => {
     const driver = rememberUser(ctx);
+    if (driver.hold?.kind === "raqam") release(ctx.chat.id);
     if (!driver.phone) return ctx.reply("Sizda saqlangan raqam yo'q.", menu(driver));
     const updated = store.saveDriver(ctx.chat.id, { phone: null });
     await ctx.reply(`✅ Raqamingiz o'chirildi.\nXohlasangiz, keyin yana ulashasiz — pastdagi «${MENU.phone}» yoki /raqam.`, menu(updated));
@@ -1320,7 +1340,7 @@ export function createBot({
       if (roleOf(driver) !== "haydovchi" || !FEED_MODES[feed.mode].groups) return "";
       if (feed.sources.some((name) => name.toLowerCase() === source.name.toLowerCase())) return "";
       const sources = store.allowedFeedSources(chatId, [...feed.sources, source.name], { plan: planOf(driver) });
-      if (sources.length === feed.sources.length || sources.length > maxFeedSources(driver)) return "";
+      if (sources.length === feed.sources.length || sources.length > maxFeedSources(driver, feed.mode)) return "";
       store.saveDriver(chatId, { profile: { ...driver.profile, feed: { ...feed, sources } } });
       return `\n\n📌 «${MENU.groups}» ga qo'shildi — undagi yuk e'lonlari darhol keladi.`;
     } catch (error) {
@@ -1353,6 +1373,7 @@ export function createBot({
       await ctx.reply(`Siz allaqachon ro'yxatdan o'tgansiz. O'zgartirish — «${settingsLabel(driver)}».`, menu(driver));
       return;
     }
+    await holdWindow(ctx.chat.id, "wizard");
     regText.set(ctx.chat.id, { at: Date.now() });
     await ctx.reply(WRITE_HERE_EXAMPLE, menu(driver));
   });
@@ -1511,6 +1532,7 @@ export function createBot({
     await ctx.answerCallbackQuery();
     regPreview.delete(ctx.chat.id);
     regText.delete(ctx.chat.id);
+    release(ctx.chat.id);
     const driver = rememberUser(ctx);
     await ctx.editMessageReplyMarkup().catch(() => {});
     await ctx.reply(`Bekor qilindi. Xohlasangiz «${MENU.writeHere}» yoki «${settingsLabel(driver)}».`, menu(driver));
@@ -1548,7 +1570,7 @@ export function createBot({
     if (profile?.feed && FEED_MODES[profile.feed.mode].groups) {
       const sources = store.allowedFeedSources(ctx.chat.id, profile.feed.sources, { plan: planOf(driver) });
       if (!sources.length) error = "tanlangan guruhlar ro'yxatda topilmadi";
-      else if (sources.length > maxFeedSources(driver)) error = sourcesLimitText(planOf(driver));
+      else if (sources.length > maxFeedSources(driver, profile.feed.mode)) error = sourcesLimitText(planOf(driver), profile.feed.mode);
       else profile = { ...profile, feed: { ...profile.feed, sources } };
     }
     if (error) {
@@ -1630,7 +1652,7 @@ export function createBot({
   // Avtomatik pauza xabarlaridagi tugmalar (idle.js). Bosishning o'zi — faollik (yuqoridagi middleware touchDriver):
   // «✅ Ha, davom etsin» — 48 soatlik soat qaytadan boshlanadi; «▶️ Davom ettirish» — pauzadan chiqaradi
   // Ochiq amal tashlab ketildi — bir marta eslatma (e'lonlar baribir kelmaydi, amal tugaguncha) va «✅ Tugatish» tugmasi
-  const HOLD_NAMES = { filtr: "🎛 Filtr", wizard: "Ro'yxatdan o'tish", guruh: "➕ Guruh qo'shish", raqam: "📱 Raqam ulashish" };
+  const HOLD_NAMES = { filtr: "🎛 Filtr", wizard: "Ro'yxatdan o'tish", guruh: "➕ Guruh qo'shish", raqam: "📱 Raqam ulashish", route: "📍 Yo'nalish tanlash" };
   async function remindHolds() {
     for (const { chatId, kind } of store.holdsToRemind?.(Date.now() - HOLD_REMIND_MS) ?? []) {
       store.markHoldReminded(chatId);
@@ -1690,6 +1712,7 @@ export function createBot({
     const data = ctx.callbackQuery.data;
     if (data === "mr:back") return askRoute(ctx, driver, { edit: true });
     if (data === "mr:last") {
+      release(ctx.chat.id);
       await ctx.editMessageText(chosenText(driver.profile), { parse_mode: "HTML" }).catch(() => {});
       return listMatches(ctx, driver);
     }
@@ -1701,6 +1724,7 @@ export function createBot({
     }
     if (!validArea(driver.profile, scope, routeFrom) || !validArea(driver.profile, scope, routeTo)) return askRoute(ctx, driver, { edit: true });
     const updated = store.saveDriver(ctx.chat.id, { profile: applyRoute(driver.profile, routeFrom, routeTo) });
+    if (!askPhoneFor(updated)) release(ctx.chat.id);
     rememberRouteMessage(ctx.chat.id, null);
     await ctx.editMessageText(chosenText(updated.profile), { parse_mode: "HTML" }).catch(() => {});
     await listMatches(ctx, updated);
@@ -1767,6 +1791,10 @@ export function createBot({
     if (isOwnEcho(ctx.msg)) return;
     const post = postFromMessage(chat, ctx.msg);
     if (!post) return;
+    // Faqat boshqaruv markazidagi YOQILGAN manbalardan (2026-12-04 xavfsizlik tekshiruvi): aks holda istalgan odam o'z
+    // guruhini ochib, botni admin qilib, «yuk»ga o'xshash reklama yoki aldov matnini hamma haydovchiga tarqata olardi —
+    // «➕ Guruh qo'shish» dagi sinov va limitlarni chetlab o'tib
+    if (store.hasSource && !store.hasSource(post.source)) return;
     const added = store.addPost(post, { dedupeWindowMs: DEFAULT_DEDUPE_WINDOW_MS });
     if (added) log(`navbatga: ${post.source} #${post.messageId} (${added.status})`);
   });
@@ -1930,7 +1958,10 @@ export function createBot({
     } catch (error) {
       const reason = error.description ?? error.message;
       // 403 — foydalanuvchi botni bloklagan yoki o'chirgan: unga boshqa yubormaymiz
-      if (error instanceof GrammyError && error.error_code === 403) store.saveDriver(chatId, { active: false, why: "blocked" });
+      // «chat not found» / o'chirilgan akkaunt — bu odam botni hech qachon ochmagan yoki akkaunti yo'q: u ham pauzaga
+      // (aks holda har e'londa bir necha behuda so'rov ketaverardi)
+      const gone = error instanceof GrammyError && (error.error_code === 403 || (error.error_code === 400 && /chat not found|user is deactivated|PEER_ID_INVALID/i.test(reason ?? "")));
+      if (gone) store.saveDriver(chatId, { active: false, why: "blocked" });
       else log(`Foydalanuvchiga yuborilmadi (${chatId}): ${reason}`);
       return { ok: false, error: reason };
     }

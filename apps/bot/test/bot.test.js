@@ -156,6 +156,10 @@ test("sig'imni matn bilan yozish, noto'g'ri bo'lsa qayta so'raydi", async () => 
 
 test("guruhdagi e'lon navbatga tushadi; kanal nusxasi va qisqa xabar tushmaydi", async () => {
   const { store, message } = setup();
+  // Manbalar ro'yxatida yo'q guruhdan (kimdir botni o'z guruhiga admin qilgan) — hech narsa olinmaydi
+  await message({ ...GROUP, id: -1007777, username: "begona_guruh" }, "Toshkentdan Samarqandga 20 t tent kerak +998900000009");
+  assert.equal(store.takeNewPosts().length, 0);
+  store.addSource("@yuk_guruh");
   await message(GROUP, "Toshkentdan Samarqandga 20 t tent kerak +998900000001");
   await message(GROUP, "salom");
   await message({ ...GROUP, id: -1005555 }, "🚛 Toshkent → Samarqand ... kanal posti nusxasi", { is_automatic_forward: true, sender_chat: CHANNEL });
@@ -1170,6 +1174,16 @@ test("blok: bloklangan odam nima yozsa ham «Uzr, sizga xizmat ko'rsata olmaymiz
   owner.store.banDriver(42);
   await owner.command("/start");
   assert.match(texts(owner.calls).at(-1), ROLE_QUESTION);
+
+  // Sabab bilan bloklash: darhol xabar (bot_notices "banned") va har xabarda sababi ko'rinadi
+  const withReason = setup();
+  withReason.store.saveDriver(42, { name: "Ali" });
+  withReason.store.banDriver(42, { reason: "Qoidabuzarlik" });
+  withReason.store.addBotNotice(42, "banned");
+  await withReason.notices.runOnce();
+  assert.match(texts(withReason.calls).at(-1), /Qoidabuzarlik.*hisobingiz Ban qilingan/);
+  await withReason.message(PRIVATE, "salom");
+  assert.match(texts(withReason.calls).at(-1), /Qoidabuzarlik.*hisobingiz Ban qilingan/);
 });
 
 test("xaritada yo'nalish tanlandi (server topshirig'i): «Qayerdan?» xabari «✅ Yo'nalish» ga almashadi, keyin mos yuklar", async () => {
@@ -1804,6 +1818,50 @@ test("ochiq amal: «➕ Guruh qo'shish» → raqam so'rovi — «Keyinroq» bila
   await message(PRIVATE, MENU.addGroup); // raqami yo'q → raqam so'raladi
   assert.equal(store.getDriver(42).hold.kind, "raqam");
   await message(PRIVATE, PHONE.later);
+  assert.equal(isBusy(42), false);
+});
+
+test("eski akkaunt /start va ro'yxatdan o'tishda raqam so'rovi ochiq bo'lsa — javob berguncha e'lonlar pauzada", async () => {
+  const post = { id: 199, source: "@TutGruz", link: "https://t.me/TutGruz/1", text: "Toshkentdan Samarqandga 20 t un bor 90 123 45 67", postedAt: Date.now() };
+  // 1) Eski faol akkaunt /start bosdi → telefon so'raladi → javob berguncha e'lon kelmaydi
+  const old = setup({ actionHoldMs: 0 });
+  old.store.saveDriver(42, { role: "haydovchi", profile: { ...PROFILE, vehicle: null, feed: { mode: "tezkor", sources: [] } }, active: true });
+  await old.command("/start");
+  assert.equal(old.store.getDriver(42).hold.kind, "raqam");
+  assert.equal(old.isBusy(42), true);
+  assert.equal((await old.deliverRaw(42, post, { phones: ["+998901234567"] })).ok, false);
+  await old.message(PRIVATE, PHONE.later);
+  assert.equal(old.isBusy(42), false);
+  assert.equal((await old.deliverRaw(42, { ...post, id: 200 }, { phones: ["+998901234567"] })).ok, true);
+
+  // 2) Yangi kirishda feedSaved telefon so'raganda catchUp ham, pipeline ham shoshib yubormaydi
+  let caughtUp = 0;
+  const onboard = setup({ actionHoldMs: 60_000, catchUpDelayMs: 5 });
+  onboard.setCatchUp((chatId) => {
+    if (!onboard.isBusy(chatId)) caughtUp++;
+  });
+  await onboard.command("/start");
+  await onboard.press("r:haydovchi");
+  assert.equal(onboard.store.getDriver(42).hold.kind, "raqam");
+  assert.equal(onboard.isBusy(42), true);
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(caughtUp, 0, "raqam savoli ochiq — catchUp yubormaydi");
+  await onboard.message(PRIVATE, PHONE.later);
+  assert.equal(onboard.isBusy(42), false);
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(caughtUp, 1, "raqam savoli tugadi — endi keladi");
+});
+
+test("yo'nalish tanlash oynasi («📋 Mos yuklar») — tugallamaguncha band, tanlangach ulanadi", async () => {
+  const { store, message, press, isBusy } = setup({});
+  store.saveDriver(42, { role: "haydovchi", profile: { ...PROFILE, feed: { mode: "saralangan", sources: [] } }, active: true, phoneAskedAt: 1 });
+  await message(PRIVATE, MENU.loads);
+  assert.equal(store.getDriver(42).hold.kind, "route");
+  assert.equal(isBusy(42), true);
+  await press("mr:f:andijon");
+  assert.equal(isBusy(42), true);
+  await press("mr:t:andijon:toshkent");
+  assert.equal(store.getDriver(42).hold, null);
   assert.equal(isBusy(42), false);
 });
 

@@ -110,6 +110,8 @@ export function createTgLogin({
   const logins = new Map();
   const starts = { admin: [], users: [] }; // kod so'ralgan vaqtlar (oxirgi soat); har foydalanuvchiniki — perUser
   const perUser = new Map();
+  const perUserQr = new Map(); // foydalanuvchi → QR boshlashlar vaqti
+  const userQrPerHour = 12;
 
   const view = (login) =>
     login && {
@@ -343,8 +345,14 @@ export function createTgLogin({
 
       const wait = "Telegram bloklamasligi uchun birozdan keyin urinib ko'ring";
       // QR kod yubormaydi — Telegram raqamni bloklamaydi, soatlik chegara kerak emas
-      if (qr) {
-        // chegarasiz
+      if (qr && mine) {
+        // QR kod yubormaydi, lekin har boshlash — alohida jarayon va Telegram'ga ulanish: foydalanuvchi ketma-ket
+        // boshlab-bekor qilib serverni band qilmasin (2026-12-04)
+        if (!perUserQr.has(by)) perUserQr.set(by, []);
+        within(perUserQr.get(by), userQrPerHour, `Bir soatda ${userQrPerHour} marta QR so'radingiz — birozdan keyin urinib ko'ring`);
+        perUserQr.get(by).push(now());
+      } else if (qr) {
+        // boshqaruv markazidan — chegarasiz
       } else if (mine) {
         if (!perUser.has(by)) perUser.set(by, []);
         within(perUser.get(by), userStartsPerHour, `Bir soatda ${userStartsPerHour} marta kod so'radingiz — ${wait}`);

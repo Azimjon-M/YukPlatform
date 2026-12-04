@@ -80,7 +80,12 @@ export function parseCookies(header) {
   for (const part of String(header ?? "").split(";")) {
     const [name, ...rest] = part.split("=");
     const value = rest.join("=");
-    if (name && value) out[name.trim()] = decodeURIComponent(value.trim());
+    if (!name || !value) continue;
+    try {
+      out[name.trim()] = decodeURIComponent(value.trim());
+    } catch {
+      // buzuq qiymat («%») — bu cookie yo'q hisoblanadi (aks holda har so'rov 500 xato berardi)
+    }
   }
   return out;
 }
@@ -116,11 +121,33 @@ export function createAdminAuth({
   const sign = (body) => b64url(hmac(key, body));
   // → token; ichida login («kim»), tugash vaqti (sekundlarda) va «eslab qolinganmi» belgisi
   const issue = (ttl, login) => {
-    const body = b64url(JSON.stringify({ u: login, exp: Math.floor((now() + ttl) / 1000), r: ttl > ttlMs ? 1 : 0 }));
+    // p — parol qachon qo'yilgani: parol almashtirilsa, eski tokenlar (o'g'irlangan bo'lsa ham) o'sha zahoti yaroqsiz (verify)
+    const body = b64url(JSON.stringify({ u: login, exp: Math.floor((now() + ttl) / 1000), r: ttl > ttlMs ? 1 : 0, p: passEpoch() }));
     return { token: `${body}.${sign(body)}`, expiresAt: now() + ttl };
   };
 
+  const passEpoch = () => String(store.getSetting("admin_pass_set_at") ?? "");
   const attempts = new Map(); // ip → { count, resetAt }
+  // Xotira cheksiz o'smasin: muddati o'tgan yozuvlar tozalanadi (har xil manzildan urinilsa ro'yxat o'sib ketardi)
+  function sweep() {
+    if (attempts.size < 2000) return;
+    for (const [ip, at] of attempts) if (at.resetAt <= now()) attempts.delete(ip);
+    if (attempts.size >= 10_000) attempts.clear();
+  }
+  // Parol tekshiruvi (scrypt) serverni ~60 ms band qiladi — shu serverda Mini App va ilova API si ham ishlaydi.
+  // Manzilini almashtirib turgan hujumchi serverni qotirib qo'ymasin: hamma manzillar bo'yicha 10 soniyada ko'pi bilan
+  // HASH_BURST ta tekshiruv (≈ vaqtning 20% i); ortig'iga — «birozdan keyin». Egasi baribir kira oladi (blok emas, navbat)
+  const HASH_BURST = 30;
+  const HASH_WINDOW_MS = 10_000;
+  let hashes = [];
+  function hashBusy() {
+    const since = now() - HASH_WINDOW_MS;
+    hashes = hashes.filter((at) => at > since);
+    if (hashes.length >= HASH_BURST) return true;
+    hashes.push(now());
+    return false;
+  }
+  const BUSY = { error: "Server band — bir necha soniyadan keyin qayta urinib ko'ring", status: 429 };
   function gate(ip) {
     const at = attempts.get(ip);
     if (!at || at.resetAt <= now()) return { blocked: false, retryAfterSec: 0 };
@@ -129,8 +156,10 @@ export function createAdminAuth({
   }
   function badAttempt(ip) {
     const at = attempts.get(ip);
-    if (!at || at.resetAt <= now()) attempts.set(ip, { count: 1, resetAt: now() + windowMs });
-    else at.count += 1;
+    if (!at || at.resetAt <= now()) {
+      sweep();
+      attempts.set(ip, { count: 1, resetAt: now() + windowMs });
+    } else at.count += 1;
   }
 
   const stored = () => store.getSetting("admin_pass_hash");
@@ -179,6 +208,7 @@ export function createAdminAuth({
     account({ login, oldPassword, password, repeat, ip = "?" } = {}) {
       const limit = gate(ip);
       if (limit.blocked) return { error: `Juda ko'p urinish. ${limit.retryAfterSec} soniyadan keyin qayta urinib ko'ring`, retryAfterSec: limit.retryAfterSec, status: 429 };
+      if (hashBusy()) return BUSY;
       if (!verifyPassword(String(oldPassword ?? ""), stored())) {
         badAttempt(ip);
         return { error: "Eski parol noto'g'ri", status: 401 };
@@ -244,9 +274,29 @@ export function createAdminAuth({
       const given = Buffer.from(signature);
       if (expected.length !== given.length || !timingSafeEqual(expected, given)) return null;
       try {
-        const { exp, u } = JSON.parse(Buffer.from(body, "base64url").toString("utf8"));
+        const { exp, u, p } = JSON.parse(Buffer.from(body, "base64url").toString("utf8"));
         if (!Number.isSafeInteger(exp) || !(exp > now() / 1000)) return null;
+        // Parol shu token berilgandan keyin almashtirilgan — token yaroqsiz. (p siz eski tokenlar muddati tugaguncha ishlaydi)
+        if (p !== undefined && p !== passEpoch()) return null;
         return { user: typeof u === "string" ? u : null, expiresAt: exp * 1000 };
+      } catch {
+        return null;
+      }
+    },
+
+    // Parol almashtirildi — almashtirgan odamning o'zi kirgan holda qolsin: uning (endi eskirgan) tokeni o'rniga yangisi.
+    // oldToken imzosi va muddati tekshiriladi (parol belgisi emas — u hozirgina o'zgardi). → { token, expiresAt } | null
+    renew(oldToken) {
+      if (typeof oldToken !== "string" || oldToken.length > 512) return null;
+      const [body, signature, extra] = oldToken.split(".");
+      if (!body || !signature || extra !== undefined) return null;
+      const expected = Buffer.from(sign(body));
+      const given = Buffer.from(signature);
+      if (expected.length !== given.length || !timingSafeEqual(expected, given)) return null;
+      try {
+        const { exp, r } = JSON.parse(Buffer.from(body, "base64url").toString("utf8"));
+        if (!Number.isSafeInteger(exp) || !(exp > now() / 1000)) return null;
+        return issue(r ? rememberMs : ttlMs, user());
       } catch {
         return null;
       }
@@ -263,7 +313,10 @@ export function createAdminAuth({
       if (typeof password !== "string" || password === "") return { error: "Parolni kiriting", status: 400 };
       // Ikkalasi bir tekshiruvdan o'tadi: xato login ham «login yoki parol noto'g'ri» deyiladi —
       // shunda kimdir «bu login bormi?»deb sinab ko'ra olmaydi
-      if (given !== user() || !verifyPassword(password, stored())) {
+      // Parol HAR DOIM tekshiriladi (login xato bo'lsa ham): aks holda javob vaqtidan «bu login bor» ekanini bilib olish mumkin edi
+      if (hashBusy()) return BUSY;
+      const passOk = verifyPassword(password, stored());
+      if (given !== user() || !passOk) {
         badAttempt(ip);
         const after = gate(ip);
         return after.blocked
@@ -301,6 +354,7 @@ export function createAdminAuth({
       if (!stored()) throw httpError(503, "Parol hali qo'yilmagan");
       const limit = gate(ip);
       if (limit.blocked) return { error: `Juda ko'p urinish. ${limit.retryAfterSec} soniyadan keyin qayta urinib ko'ring`, retryAfterSec: limit.retryAfterSec, status: 429 };
+      if (hashBusy()) return BUSY;
       if (!verifyPassword(String(oldPassword ?? ""), stored())) {
         badAttempt(ip);
         return { error: "Eski parol noto'g'ri", status: 401 };

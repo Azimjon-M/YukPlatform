@@ -62,6 +62,8 @@ export function createFeedQueries(db, now) {
     for (const r of db.prepare("SELECT name FROM sources WHERE added_by = ?").all(chatId)) own.add(r.name.toLowerCase());
     return own;
   }
+
+  const dayCounts = { map: null, at: 0 }; // feedSources: guruhlar bo'yicha sutkalik e'lonlar soni (kesh)
   return {
     dialogMembers,
 
@@ -116,14 +118,21 @@ export function createFeedQueries(db, now) {
     // (takrorlarsiz), mine — o'zi «➕ Guruh qo'shish» bilan qo'shgan, own — o'z akkaunti a'zo yoki o'zi qo'shgan (Azimjon,
     // 2026-11-26: «global va o'z accountimdagi»), closed — yopiq, locked — ko'rinadi, lekin tanlab bo'lmaydi (Free'da o'z
     // yopiq guruhi — Pro kerak). Boshqalarning yopiq guruhlari faqat Max'ga ko'rinadi
-    feedSources(chatId, { plan = "free" } = {}) {
+    // maxAgeMs — sutkalik sanoq shuncha eski bo'lsa ham yaraydi (API: 60 s); 0 — har safar yangidan
+    feedSources(chatId, { plan = "free", maxAgeMs = 0 } = {}) {
       const rows = db.prepare(`SELECT name, title, members, chat_type, added_by FROM sources WHERE ${LISTED}`).all();
-      const counts = new Map(
-        db
-          .prepare("SELECT lower(source) AS source, COUNT(*) AS n FROM posts WHERE created_at > ? AND status != 'duplicate' GROUP BY lower(source)")
-          .all(now() - 24 * HOUR)
-          .map((r) => [r.source, r.n]),
-      );
+      // Sutkalik sanoq yuz minglab qatorni o'qiydi — 60 soniya keshlanadi (har ochilishda hisoblansa, bitta foydalanuvchi
+      // ro'yxatni tez-tez so'rab butun serverni sekinlashtira olardi)
+      if (!dayCounts.map || now() - dayCounts.at >= maxAgeMs) {
+        dayCounts.map = new Map(
+          db
+            .prepare("SELECT lower(source) AS source, COUNT(*) AS n FROM posts WHERE created_at > ? AND status != 'duplicate' GROUP BY lower(source)")
+            .all(now() - 24 * HOUR)
+            .map((r) => [r.source, r.n]),
+        );
+        dayCounts.at = now();
+      }
+      const counts = dayCounts.map;
       const own = ownNames(this, chatId);
       // A'zolar soni sources da bo'lmasa (TG_SOURCES / qo'lda qo'shilgan) — akkauntlarimiz guruhlar ro'yxatidagi soni
       // (tg_dialogs; «🎛 Filtr» da «👥 1.3K», 2026-11-27)

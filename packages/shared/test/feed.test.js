@@ -119,7 +119,7 @@ test("sortedReady / profileReady / rawProfile: mashinasiz profil qaysi rejimda i
 
 test("filtrlar (2026-11-19): qayerdan va transport — ixtiyoriy, har ikki rejimda; topilmasa — baribir keladi", async () => {
   const { sanitizeFeed, feedOf, regionWanted, truckWanted, filtersWanted, truckFilterOf, rawWanted, feedLabel, FEED_MODE_CHOICES } = await import("../src/feed.js");
-  assert.deepEqual(FEED_MODE_CHOICES, ["tezkor", "guruhlarim"]);
+  assert.deepEqual(FEED_MODE_CHOICES, ["tezkor", "guruhlarim", "guruh_hammasi"]);
   assert.deepEqual(sanitizeFeed({ mode: "tezkor", regions: ["samarqand", "yoq", "samarqand"], trucks: ["isuzu", "kamaz", "fura"] }), { feed: { mode: "tezkor", sources: [], regions: ["samarqand"], trucks: ["fura", "isuzu"] } });
   assert.deepEqual(sanitizeFeed({ mode: "tezkor", regions: [] }), { feed: { mode: "tezkor", sources: [] } }, "bo'sh — filtrsiz, xato emas");
   assert.deepEqual(sanitizeFeed({ mode: "hududim", regions: ["buxoro"] }).feed, { mode: "tezkor", sources: [], regions: ["buxoro"] }, "eski ilova");
@@ -175,4 +175,21 @@ test("rawLoadWanted: ilovadagi «Menga mos» — guruh + Qayerdan + Transport (b
   const mine = { feed: { mode: "guruhlarim", sources: ["@Bizniki"] } };
   assert.equal(rawLoadWanted(mine, { fromRegion: "fargona" }, "@bizniki"), true);
   assert.equal(rawLoadWanted(mine, { fromRegion: "fargona" }, "@begona"), false, "tanlanmagan guruh");
+});
+
+test("«📣 hamma xabarlar» rejimi (2026-12-04): filtrsiz, faqat tanlangan guruhlar, obuna bo'yicha chegara", async () => {
+  const { allWanted, feedTakesAll, maxFeedSources, sourcesLimitText } = await import("../src/index.js");
+  const profile = { feed: { mode: "guruh_hammasi", sources: ["@aaaa1", "@bbbb2", "@cccc3", "@dddd4"], regions: ["toshkent_sh"], trucks: ["fura"] } };
+  assert.equal(feedTakesAll(profile), true);
+  assert.equal(feedTakesAll({ feed: { mode: "guruhlarim", sources: ["@aaaa1"] } }), false);
+  assert.deepEqual(feedOf(profile).regions, [], "filtr ishlatilmaydi");
+  assert.equal(allWanted(profile, "@AAAA1"), true);
+  assert.equal(allWanted(profile, "@zzzz9"), false);
+  assert.equal(allWanted(profile, "@dddd4", 3), false, "obuna chegarasidan tashqaridagi guruh ishlamaydi");
+  assert.equal(allWanted({ feed: { mode: "guruhlarim", sources: ["@aaaa1"] } }, "@aaaa1"), false);
+  assert.deepEqual(sanitizeFeed({ mode: "guruh_hammasi", sources: ["@aaaa1"], regions: ["toshkent_sh"] }), { feed: { mode: "guruh_hammasi", sources: ["@aaaa1"] } });
+  assert.equal(sanitizeFeed({ mode: "guruh_hammasi", sources: [] }).field, "groups");
+  assert.deepEqual(["free", "pro", "max"].map((plan) => maxFeedSources({ plan }, "guruh_hammasi")), [3, 10, 20]);
+  assert.equal(maxFeedSources({ plan: "free" }), 30);
+  assert.match(sourcesLimitText("free", "guruh_hammasi"), /3 ta guruh.*Pro — 10, Max — 20/);
 });

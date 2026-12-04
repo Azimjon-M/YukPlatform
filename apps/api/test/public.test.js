@@ -8,6 +8,7 @@ import { createCallLinks, openStore } from "@yuk/store";
 import { createApp } from "../src/app.js";
 import { createBotMessenger } from "../src/botMessage.js";
 import { DELETED_TEXT, SIGNED_OUT_TEXT, createPublicApp, createRateLimiter } from "../src/public.js";
+import { createPublicSourceIntake } from "../src/userSources.js";
 import { createSessions, signLoginWidget, signWebAppData, verifyLoginWidget, verifyWebAppData } from "../src/telegramAuth.js";
 
 const BOT_TOKEN = "123456:TEST-token-faqat-testda";
@@ -107,7 +108,17 @@ before(async () => {
   apkDir = mkdtempSync(path.join(tmpdir(), "yuk-apk-"));
   // Guruh rasmlari (avatars.js o'rniga soxtasi): @yuk — bor, qolgani yo'q
   const avatars = { source: async (name) => (name.toLowerCase() === "@yuk" ? Buffer.from("jpeg") : null) };
-  const app = createPublicApp({ store, env, sessions, calls, scope: "qoshni", webDist: dist, apkDir, chatAudioDir: mkdtempSync(path.join(tmpdir(), "yuk-audio-")), notify, avatars, now: () => NOW });
+  // «➕ Guruh qo'shish» (userSources.js): soxta Telegram getChat
+  const chatApi = {
+    getChat: async (id) => {
+      if (id === "@yangi_yuk") return { id: -100777, type: "supergroup", username: "yangi_yuk", title: "Yangi Yuk Guruhi" };
+      if (id === "@odam_aka") return { id: 123, type: "private", username: "odam_aka", first_name: "Odam" };
+      throw Object.assign(new Error("Bad Request: chat not found"), { error_code: 400 });
+    },
+    getChatMemberCount: async () => 1240,
+  };
+  const sourceIntake = createPublicSourceIntake({ chatApi, store, ours: ["@Yuk_Bizniki"], now: () => NOW });
+  const app = createPublicApp({ store, env, sessions, calls, scope: "qoshni", webDist: dist, apkDir, chatAudioDir: mkdtempSync(path.join(tmpdir(), "yuk-audio-")), notify, avatars, sourceIntake, now: () => NOW });
   await new Promise((resolve) => (server = app.listen(0, "127.0.0.1", resolve)));
   base = `http://127.0.0.1:${server.address().port}`;
 
@@ -177,7 +188,7 @@ test("config: bot username va doira; CORS va OPTIONS", async () => {
 test("kirish: Mini App initData → token; haydovchi bazaga yoziladi; xato imzo — 401", async () => {
   const { token, me } = await login();
   assert.ok(token);
-  assert.deepEqual(me, { chatId: 555, name: "Ali Valiyev", username: "ali_haydovchi", role: null, plan: "free", maxSources: 30, isAdmin: false, profile: null, active: false, appActive: true, phone: null, phoneAt: null, loadPhones: [] });
+  assert.deepEqual(me, { chatId: 555, name: "Ali Valiyev", username: "ali_haydovchi", role: null, plan: "free", planUntil: null, maxSources: 30, maxAllSources: 3, isAdmin: false, profile: null, active: false, appActive: true, phone: null, phoneAt: null, loadPhones: [] });
   assert.equal(store.getDriver(555).name, "Ali Valiyev");
 
   const bad = await call("POST", "/pub/auth", { body: { initData: "user=%7B%22id%22%3A1%7D&auth_date=1&hash=00" } });
@@ -534,6 +545,7 @@ test("hisobni o'chirish: qator qoladi («o'chirgan» belgisi bilan), token ishla
   const token = sessions.issue(590);
   assert.equal((await call("OPTIONS", "/pub/me")).headers.get("access-control-allow-methods").includes("DELETE"), true);
   assert.equal((await call("DELETE", "/pub/me")).status, 401, "tokensiz o'chirib bo'lmaydi");
+  assert.equal((await call("DELETE", "/pub/me", { token, headers: { "x-app-version": "7" } })).status, 403, "mobil ilovadan o'chirib bo'lmaydi");
 
   const before = notified.length;
   const deleted = await call("DELETE", "/pub/me", { token });
@@ -769,6 +781,17 @@ test("blok: boshqaruv markazidan bloklangan — /pub/auth va eski token 403 «Uz
   assert.equal((await call("GET", "/pub/me", { token })).status, 200);
   assert.equal((await call("POST", "/pub/auth", { body: { initData: twin } })).status, 200);
 
+  // Sabab bilan bloklash: 403 javobda sabab qaytadi va botga darhol xabar navbati qo'yiladi
+  store.takeBotNotices();
+  const reasoned = await patchDriver(me.chatId, { blocked: true, reason: "Soxta chek yuborgan" });
+  assert.equal(reasoned.body.banned.reason, "Soxta chek yuborgan");
+  assert.deepEqual(store.takeBotNotices().map((n) => [n.chatId, n.kind]), [[me.chatId, "banned"]]);
+  const why = await call("GET", "/pub/me", { token });
+  assert.deepEqual([why.status, why.body.code, why.body.reason], [403, "blocked", "Soxta chek yuborgan"]);
+  assert.match(why.body.error, /Soxta chek yuborgan.*Ban qilingan/);
+  await patchDriver(me.chatId, { blocked: false });
+  store.takeBotNotices();
+
   store.saveDriver(778, { name: "Admin", isAdmin: true });
   const refused = await patchDriver(778, { blocked: true });
   assert.equal(refused.status, 409);
@@ -861,7 +884,7 @@ test("rejim: guruhlar ro'yxati; profilda rejim saqlanadi, begona guruh tushadi; 
   assert.ok(names.includes("@TutGruz") && names.includes("@Yuk_markazi"));
   assert.ok(!names.includes("@Ochiq_emas"), "o'chirilgan guruh ro'yxatda yo'q");
   assert.deepEqual(list.body.chosen, []);
-  assert.deepEqual([list.body.max, list.body.plan, list.body.hiddenClosed], [30, "free", 0], "Free — 30 tagacha guruh");
+  assert.deepEqual([list.body.max, list.body.plan, list.body.hiddenClosed, list.body.hasAccount], [30, "free", 0, false], "Free — 30 tagacha guruh");
 
   // Tezkor — mashinasiz saqlanadi, yuborish yoqiladi
   const fast = await call("PUT", "/pub/me/profile", { token, body: { profile: { domestic: true, international: false, feed: { mode: "tezkor" } } } });
@@ -970,7 +993,7 @@ test("ilova kirishi: kod → botda tasdiq → token bir marta; begona kod va tas
   assert.equal((await call("GET", `/pub/auth/app/${code}`)).status, 410);
 });
 
-test("POST /pub/me/push: ilova tokeni saqlanadi, noto'g'risi — 400, chiqqanda o'chadi", async () => {
+test("POST / DELETE /pub/me/push: ilova tokeni saqlanadi, o'chiriladi, noto'g'risi — 400, chiqqanda o'chadi", async () => {
   store.saveDriver(561, { name: "Push", role: "haydovchi", active: true });
   const token = sessions.issue(561);
   const fcm = "fcm-token-zzzzzzzzzzzzzzzzzzzzzzzz:abc";
@@ -978,6 +1001,10 @@ test("POST /pub/me/push: ilova tokeni saqlanadi, noto'g'risi — 400, chiqqanda 
   assert.equal((await call("POST", "/pub/me/push", { token, body: { token: "x y" } })).status, 400);
   assert.equal((await call("POST", "/pub/me/push", { token, body: { token: fcm, platform: "android" } })).status, 200);
   assert.deepEqual(store.pushTokens().filter((t) => t.chatId === 561).map((t) => t.token), [fcm]);
+  // Sozlamalardan bildirishnomani o'chirish — shu qurilma tokeni o'chadi
+  assert.equal((await call("DELETE", "/pub/me/push", { token, body: { token: fcm } })).status, 200);
+  assert.equal(store.pushTokens().some((t) => t.chatId === 561), false);
+  await call("POST", "/pub/me/push", { token, body: { token: fcm, platform: "android" } });
   await call("POST", "/pub/me/logout", { token });
   assert.equal(store.pushTokens().some((t) => t.chatId === 561), false);
 });
@@ -1038,6 +1065,9 @@ test("ilova botdan mustaqil: rol yo'q, filtr umumiy, botning roli/pauzasi/hisobi
   assert.equal(row.active, false, "bot yoqilmadi");
   assert.deepEqual(row.profiles.haydovchi.feed.trucks, ["fura"]);
   assert.equal((await call("GET", "/pub/feed", { token, headers: APP })).status, 200, "lenta ishlaydi");
+  const dayFeed = await call("GET", "/pub/feed?minutes=1440", { token, headers: APP });
+  assert.equal(dayFeed.status, 200);
+  assert.equal(dayFeed.body.minutes, 1440);
   // botni ilovadan yoqib bo'lmaydi — botda ro'yxatdan o'tmagan
   assert.equal((await call("PATCH", "/pub/me", { token, headers: APP, body: { active: true } })).status, 409);
   // ilova pauzasi — rolsiz ham
@@ -1161,4 +1191,74 @@ test("bosh sahifa (2026-11-27): oddiy brauzerga — loyiha va obunalar (narx soz
   const login = await fetch(`${base}/login`, { redirect: "manual" });
   assert.deepEqual([login.status, login.headers.get("location")], [302, "/?web=1"]);
   store.setPlanSettings({ prices: { pro: 0, max: 0 }, payInfo: "" });
+});
+
+test("GET /pub/plans va /pub/me obuna muddati: oylik/haftalik narxlar hamda planUntil/planDays", async () => {
+  store.setPlanSettings({ prices: { pro: 50000, max: 120000 }, week: { pro: 15000, max: 35000 }, days: 30, payInfo: "Click: 8600" });
+  const res = await call("GET", "/pub/plans", { headers: { "x-app-version": "7" } });
+  assert.equal(res.status, 200);
+  assert.deepEqual(res.body.prices, { pro: 50000, max: 120000 });
+  assert.deepEqual(res.body.week, { pro: 15000, max: 35000 });
+  assert.deepEqual([res.body.days, res.body.weekDays, res.body.support, res.body.payInfo], [30, 7, "YukExperti", "Click: 8600"]);
+  assert.equal(res.body.plans.max.maxSources, 300);
+
+  const paidId = 612;
+  store.saveDriver(paidId, { name: "Pro", plan: "pro", planUntil: NOW + 7 * 86_400_000, planDays: 7 });
+  const weekMe = await call("GET", "/pub/me", { token: sessions.issue(paidId), headers: { "x-app-version": "7" } });
+  assert.equal(weekMe.body.plan, "pro");
+  assert.equal(weekMe.body.planDays, 7);
+  assert.ok(weekMe.body.planUntil > NOW);
+
+  store.saveDriver(paidId, { plan: "max", planUntil: null });
+  const foreverMe = await call("GET", "/pub/me", { token: sessions.issue(paidId), headers: { "x-app-version": "7" } });
+  assert.equal(foreverMe.body.plan, "max");
+  assert.equal(foreverMe.body.planUntil, null);
+  assert.equal("planDays" in foreverMe.body, false);
+
+  store.setPlanSettings({ prices: { pro: 0, max: 0 }, week: { pro: 0, max: 0 }, payInfo: "" });
+});
+
+test("GET/POST /pub/me/sources — ilova va web'dan «➕ Guruh qo'shish»: ochiq/yopiq, limitlar, Auto scan o'zlashtirish", async () => {
+  const chatId = 599;
+  store.saveDriver(chatId, { name: "Guruh Qo'shuvchi", role: "haydovchi", active: true });
+  const token = sessions.issue(chatId);
+  const APP = { token, headers: { "x-app-version": "7", "cf-connecting-ip": "10.9.9.10" } };
+
+  const initial = await call("GET", "/pub/me/sources", APP);
+  assert.equal(initial.status, 200);
+  assert.deepEqual(initial.body.sources, []);
+  assert.equal(initial.body.hasAccount, false);
+
+  // Xato havolalar
+  assert.equal((await call("POST", "/pub/me/sources", { ...APP, body: { link: "" } })).status, 400);
+  assert.equal((await call("POST", "/pub/me/sources", { ...APP, body: { link: "@meningbot" } })).body.code, "bot");
+  assert.equal((await call("POST", "/pub/me/sources", { ...APP, body: { link: "@yuk_bizniki" } })).body.code, "ours");
+  assert.equal((await call("POST", "/pub/me/sources", { ...APP, body: { link: "@odam_aka" } })).body.code, "person");
+  assert.equal((await call("POST", "/pub/me/sources", { ...APP, body: { link: "@topilmaydigan" } })).body.code, "not_found");
+
+  // Yopiq guruh havolasi, Telegram akkaunti yo'q → 409 private
+  const priv = await call("POST", "/pub/me/sources", { ...APP, body: { link: "https://t.me/+AbCdEf12345" } });
+  assert.deepEqual([priv.status, priv.body.code], [409, "private"]);
+
+  // To'g'ri ochiq guruh → 201 probe va ro'yxatda ko'rinadi
+  const added = await call("POST", "/pub/me/sources", { ...APP, body: { link: "https://t.me/yangi_yuk" } });
+  assert.equal(added.status, 201);
+  assert.deepEqual([added.body.kind, added.body.source.name, added.body.source.checkState], ["probe", "@yangi_yuk", "probe"]);
+  assert.equal(added.body.counts.checking, 1);
+
+  // Qayta yuborilsa → 200 exists
+  const again = await call("POST", "/pub/me/sources", { ...APP, body: { link: "@yangi_yuk" } });
+  assert.deepEqual([again.status, again.body.kind], [200, "exists"]);
+
+  // Auto scan topgan guruhni o'zi yuborsa → claimed
+  store.addSource("@autoscan_yuk", { title: "Auto Scan Yuk", enabled: true });
+  store.db.prepare("UPDATE sources SET auto_scan = 1, check_state = 'trial', check_at = ?, check_until = ? WHERE name = ?").run(NOW, NOW + 86_400_000, "@autoscan_yuk");
+  const claimed = await call("POST", "/pub/me/sources", { ...APP, body: { link: "@autoscan_yuk" } });
+  assert.deepEqual([claimed.status, claimed.body.kind], [200, "claimed"]);
+
+  // Telegram akkaunti bog'langan bo'lsa — yopiq taklif havolasi navbatga tushadi (201 queued)
+  store.setTgAccountOwner("user_599_1", chatId, "h599");
+  store.saveTgAccount("user_599_1", { status: "ok" });
+  const invited = await call("POST", "/pub/me/sources", { ...APP, body: { link: "https://t.me/+AbCdEf12345" } });
+  assert.deepEqual([invited.status, invited.body.kind, invited.body.hasAccount], [201, "queued", true]);
 });

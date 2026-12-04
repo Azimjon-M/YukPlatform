@@ -3761,3 +3761,862 @@ form.list-toolbar {
 .required-row .row-main {
   flex: 1;
 }
+
+/* ============================================================
+   Haydovchilar: Telegram uslubidagi ikki ustunli ko'rinish (2026-11-27)
+   ============================================================ */
+.avatar-tone-0 { background: linear-gradient(135deg, #5ca0e8, #2b79d6); color: #fff; }
+.avatar-tone-1 { background: linear-gradient(135deg, #6cc872, #2e9a46); color: #fff; }
+.avatar-tone-2 { background: linear-gradient(135deg, #f3a655, #e07229); color: #fff; }
+.avatar-tone-3 { background: linear-gradient(135deg, #a77be8, #7044c9); color: #fff; }
+.avatar-tone-4 { background: linear-gradient(135deg, #eb6e94, #c73c6a); color: #fff; }
+.avatar-tone-5 { background: linear-gradient(135deg, #4ec6d6, #1f8ea3); color: #fff; }
+.avatar-tone-6 { background: linear-gradient(135deg, #ea6f66, #c63d35); color: #fff; }
+
+.ban-mark {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 5px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  line-height: 1.5;
+  background: color-mix(in srgb, var(--critical) 15%, transparent);
+  color: var(--critical-text);
+}
+
+.tg-shell {
+  display: grid;
+  grid-template-columns: minmax(330px, 410px) minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
+}
+
+.tg-list-pane {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  box-shadow: var(--shadow);
+  overflow: hidden;
+  min-width: 0;
+}
+
+.tg-list-head {
+  padding: 12px 12px 0;
+  border-bottom: 1px solid var(--grid);
+}
+
+.tg-search-wrap {
+  position: relative;
+}
+
+.tg-search {
+  border-radius: 999px;
+  height: 38px;
+  padding-right: 34px;
+  background-color: var(--surface-2);
+  border-color: transparent;
+}
+
+.tg-search:focus {
+  background-color: var(--surface);
+  border-color: var(--accent);
+}
+
+.tg-search-clear {
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 12px;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+}
+
+.tg-tabs {
+  display: flex;
+  gap: 2px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  margin-top: 8px;
+  padding-bottom: 1px;
+}
+
+.tg-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.tg-tab {
+  position: relative;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 8px 10px 10px;
+  border: 0;
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 550;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.tg-tab:hover {
+  color: var(--text);
+}
+
+.tg-tab.is-active {
+  color: var(--accent);
+}
+
+.tg-tab.is-active::after {
+  content: "";
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: 0;
+  height: 3px;
+  border-radius: 3px 3px 0 0;
+  background: var(--accent);
+}
+
+.tg-tab-count {
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 17px;
+  font-variant-numeric: tabular-nums;
+}
+
+.tg-tab.is-active .tg-tab-count {
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+}
+
+.tg-list-meta {
+  padding: 8px 14px 4px;
+}
+
+.tg-list {
+  list-style: none;
+  margin: 0;
+  padding: 4px 6px 8px;
+}
+
+.tg-item {
+  position: relative;
+}
+
+.tg-item + .tg-item::before {
+  content: "";
+  display: block;
+  height: 1px;
+  margin: 0 10px 0 68px;
+  background: var(--grid);
+}
+
+.tg-item.is-selected::before,
+.tg-item.is-selected + .tg-item::before {
+  opacity: 0;
+}
+
+.tg-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 11px;
+  width: 100%;
+  padding: 9px 10px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.12s ease;
+}
+
+.tg-row:hover {
+  background: var(--surface-2);
+}
+
+.tg-item.is-selected .tg-row {
+  background: var(--accent);
+  color: #ffffff;
+}
+
+.tg-item.is-deleted:not(.is-selected) .tg-row-main,
+.tg-item.is-deleted:not(.is-selected) .tg-avatar {
+  opacity: 0.62;
+}
+
+.tg-avatar {
+  width: 46px;
+  height: 46px;
+  font-size: 15px;
+}
+
+.tg-row-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.tg-row-top {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.tg-row-name {
+  font-weight: 600;
+  font-size: 14.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tg-row-sub {
+  color: var(--muted);
+  font-size: 13px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tg-row-sub.is-ban {
+  color: var(--critical-text);
+}
+
+.tg-item.is-selected .tg-row-sub,
+.tg-item.is-selected .tg-row-time,
+.tg-item.is-selected .tg-row-time.is-online {
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.tg-item.is-selected .admin-mark,
+.tg-item.is-selected .ban-mark {
+  background: rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+}
+
+.tg-row-side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  flex: none;
+}
+
+.tg-row-time {
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.tg-row-time.is-online {
+  color: var(--accent);
+  font-weight: 550;
+}
+
+.tg-row-meta {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.tg-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 550;
+  background: var(--surface-2);
+  color: var(--text-2);
+  white-space: nowrap;
+}
+
+.tg-status-pill.tone-good {
+  background: color-mix(in srgb, var(--good) 14%, transparent);
+  color: var(--good-text);
+}
+
+.tg-status-pill.tone-warning {
+  background: color-mix(in srgb, var(--warning) 18%, transparent);
+  color: var(--warning-text);
+}
+
+.tg-status-pill.tone-critical {
+  background: color-mix(in srgb, var(--critical) 14%, transparent);
+  color: var(--critical-text);
+}
+
+.tg-item.is-selected .tg-status-pill {
+  background: rgba(255, 255, 255, 0.2);
+  color: #ffffff;
+}
+
+.tg-unread {
+  display: inline-grid;
+  place-items: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #ffffff;
+  font-size: 11.5px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.tg-item.is-selected .tg-unread {
+  background: #ffffff;
+  color: var(--accent-strong);
+}
+
+.tg-pager-wrap {
+  padding: 0 12px 12px;
+}
+
+.tg-pager-wrap .pager {
+  margin-top: 8px;
+}
+
+.tg-empty-list {
+  padding: 12px;
+}
+
+/* O'ng panel: Telegram profil */
+.tg-detail-pane {
+  position: sticky;
+  top: 16px;
+  min-width: 0;
+}
+
+.tg-profile {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.tg-mobile-bar {
+  display: none;
+}
+
+.tg-hero {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 18px 20px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  box-shadow: var(--shadow);
+}
+
+.tg-hero-avatar {
+  width: 64px;
+  height: 64px;
+  font-size: 22px;
+  flex: none;
+}
+
+.tg-hero-info {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.tg-hero-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+}
+
+.tg-hero-title h2 {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 650;
+  line-height: 1.25;
+}
+
+.tg-hero-seen {
+  font-size: 13.5px;
+  color: var(--muted);
+}
+
+.tg-hero-seen.is-online {
+  color: var(--accent);
+  font-weight: 550;
+}
+
+.tg-hero-ids {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+}
+
+.tg-ban-card {
+  padding: 14px 16px;
+  border-radius: 14px;
+  border: 1px solid color-mix(in srgb, var(--critical) 42%, transparent);
+  background: color-mix(in srgb, var(--critical) 7%, var(--surface));
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.tg-ban-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 6px 12px;
+}
+
+.tg-ban-head strong {
+  color: var(--critical-text);
+  font-size: 15px;
+}
+
+.tg-ban-reason {
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.tg-ban-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.tg-alert-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 10px 14px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+}
+
+/* Telegram profil tugmalari qatori */
+.tg-action-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.tg-action-btn,
+.btn.tg-action-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 10px 8px;
+  min-height: 68px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  text-align: center;
+  cursor: pointer;
+  white-space: normal;
+  box-shadow: var(--shadow);
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+
+.tg-action-btn:hover:not(:disabled) {
+  background: var(--surface-2);
+}
+
+.tg-action-btn:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.tg-action-icon {
+  font-size: 18px;
+  line-height: 1.2;
+}
+
+.tg-action-btn strong {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.tg-action-btn span:last-child {
+  font-size: 11.5px;
+  color: var(--muted);
+  line-height: 1.2;
+}
+
+.tg-action-btn.is-active {
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  color: var(--accent-strong);
+}
+
+.tg-action-btn.is-active span:last-child {
+  color: var(--accent-strong);
+}
+
+.tg-action-btn.is-plan-pro {
+  background: color-mix(in srgb, #f5b40f 12%, var(--surface));
+  border-color: color-mix(in srgb, #eb6834 38%, transparent);
+}
+
+.tg-action-btn.is-plan-max {
+  background: color-mix(in srgb, #7b4be0 12%, var(--surface));
+  border-color: color-mix(in srgb, #7b4be0 38%, transparent);
+}
+
+.tg-action-btn.is-danger {
+  color: var(--critical-text);
+}
+
+.tg-action-btn.is-danger:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--critical) 8%, var(--surface));
+  border-color: color-mix(in srgb, var(--critical) 35%, transparent);
+}
+
+.tg-action-btn.is-unban {
+  background: color-mix(in srgb, var(--good) 10%, var(--surface));
+  border-color: color-mix(in srgb, var(--good) 35%, transparent);
+  color: var(--good-text);
+}
+
+.tg-section-card {
+  padding: 12px 14px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  box-shadow: var(--shadow);
+}
+
+.tg-section-card h4 {
+  margin: 0 0 6px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.tg-deliveries {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 14px;
+}
+
+.tg-profile .detail-block {
+  border-radius: 14px;
+  box-shadow: var(--shadow);
+}
+
+/* Modallar: Obuna berish va Ban qilish */
+.tg-modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.tg-modal-head .modal-title {
+  margin: 0;
+}
+
+.tg-icon-close {
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: 14px;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+}
+
+.tg-modal-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.tg-modal-user {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--surface-2);
+}
+
+.tg-plan-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.tg-plan-option {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.tg-plan-option.is-active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.tg-plan-title {
+  font-weight: 600;
+  font-size: 14.5px;
+}
+
+.tg-plan-desc {
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+
+.tg-duration-block {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.tg-duration-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.tg-ban-field {
+  max-width: none;
+  flex: none;
+}
+
+.tg-ban-field textarea {
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  resize: vertical;
+}
+
+.tg-ban-preview {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--critical) 8%, var(--surface-2));
+  border: 1px dashed color-mix(in srgb, var(--critical) 35%, transparent);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.tg-ban-preview-label {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.tg-ban-preview-msg {
+  font-size: 13.5px;
+  font-weight: 550;
+  color: var(--critical-text);
+  overflow-wrap: anywhere;
+}
+
+/* Desktop: ikki ustun ham aniq viewport ichiga joylashadi — tashqi sahifa scroll bo'lmaydi, har ustun o'z ichidan scroll bo'ladi */
+@media (min-width: 981px) {
+  .main:has(.tg-shell) {
+    height: 100vh;
+    height: 100dvh;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    padding-bottom: 16px;
+  }
+
+  .main:has(.tg-shell) > .page-header,
+  .main:has(.tg-shell) .state-error,
+  .main:has(.tg-shell) .stats {
+    flex: none;
+  }
+
+  .main:has(.tg-shell) > div:not(.page-header) {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .main:has(.tg-shell) .stack {
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+
+  .tg-shell {
+    flex: 1 1 auto;
+    min-height: 0;
+    align-items: stretch;
+  }
+
+  .tg-list-pane {
+    position: static;
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    max-height: 100%;
+  }
+
+  .tg-list-head,
+  .tg-list-meta,
+  .tg-pager-wrap {
+    flex: none;
+  }
+
+  .tg-list {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+  }
+
+  .tg-pager-wrap {
+    border-top: 1px solid var(--grid);
+    padding: 8px 12px;
+  }
+
+  .tg-pager-wrap .pager {
+    margin-top: 0;
+  }
+
+  .tg-detail-pane {
+    position: static;
+    height: 100%;
+    max-height: 100%;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    padding-right: 4px;
+  }
+}
+
+/* Tablet va telefon (≤ 980px): Telegram mobil navigatsiyasi — ro'yxat → profil («← Orqaga») */
+@media (max-width: 980px) {
+  .tg-shell {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .tg-shell:not(.is-detail-open) .tg-detail-pane {
+    display: none;
+  }
+
+  .tg-shell.is-detail-open .tg-list-pane {
+    display: none;
+  }
+
+  .tg-detail-pane {
+    position: static;
+  }
+
+  .tg-mobile-bar {
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 12px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    box-shadow: var(--shadow);
+  }
+
+  .tg-back-btn {
+    border: 0;
+    background: none;
+    padding: 4px 6px;
+    color: var(--accent);
+    font: inherit;
+    font-size: 14.5px;
+    font-weight: 600;
+    cursor: pointer;
+    flex: none;
+  }
+
+  .tg-mobile-title {
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+
+@media (max-width: 560px) {
+  .tg-action-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .tg-hero {
+    padding: 14px;
+    gap: 12px;
+  }
+
+  .tg-hero-avatar {
+    width: 52px;
+    height: 52px;
+    font-size: 18px;
+  }
+
+  .tg-avatar {
+    width: 42px;
+    height: 42px;
+    font-size: 14px;
+  }
+
+  .tg-item + .tg-item::before {
+    margin-left: 62px;
+  }
+}

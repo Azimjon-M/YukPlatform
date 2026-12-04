@@ -64,6 +64,11 @@ import express from "express";
 import { CHAT_TEXT, createLoadChat, postResult } from "./loadChat.js";
 import { extractPhones, pacificDay } from "@yuk/parser";
 import {
+  AGENT_DAILY_LIMIT,
+  VOICE_CHAT_PLAN_ERROR,
+  agentDailyLimit,
+  agentLimitText,
+  canSendVoiceChat,
   BLOCKED_TEXT,
   FEED_MODES,
   FEED_SOURCES_MAX,
@@ -71,11 +76,13 @@ import {
   KIND_ROLE,
   SHIPPER_LOAD_LIMIT,
   applyRoute,
+  banText,
   distanceKm,
   formatContactPhone,
   isAdmin,
   maxFeedSources,
   OWNER_CONTACT,
+  PLANS,
   planOf,
   sourcesLimitText,
   parseAdminIds,
@@ -102,17 +109,19 @@ import {
   withPrevFeed,
   withRoute,
 } from "@yuk/shared";
-import { APK_PATH, APP_LOGIN_TTL_MS, CHAT_AUDIO_DIR, MAIN_TG_ACCOUNT, PUSH_TOKEN, readRelease } from "@yuk/store";
+import { APK_PATH, APP_LOGIN_TTL_MS, CHAT_AUDIO_DIR, DEFAULT_PLAN_SETTINGS, MAIN_TG_ACCOUNT, PUSH_TOKEN, WEEK_DAYS, readRelease } from "@yuk/store";
+import { clientIp } from "./clientIp.js";
 import { createFeedList } from "./feedList.js";
 import { landingPage } from "./landing.js";
 import { SESSION_TTL_S, verifyLoginWidget, verifyWebAppData } from "./telegramAuth.js";
 import { readChats } from "./botMessage.js";
+import { listUserSources } from "./userSources.js";
 
 const HOUR = 60 * 60 * 1000;
 export const MAX_HOURS = 72;
 const MAX_LIMIT = 500;
 
-const httpError = (status, message, code) => Object.assign(new Error(message), { status, code });
+const httpError = (status, message, code, data = null) => Object.assign(new Error(message), { status, code, data });
 const clamp = (value, min, max) => Math.min(Math.max(value, min), max);
 
 // Oddiy cheklov: bitta manzildan oynada (standart 1 daqiqa) ko'pi bilan `limit` ta so'rov
@@ -133,8 +142,7 @@ export function createRateLimiter({ limit, windowMs = 60_000, now = () => Date.n
 
 // Tunnel orqali kelgan so'rovda haqiqiy manzil sarlavhada (Cloudflare — cf-connecting-ip, ngrok — x-forwarded-for).
 // Server faqat 127.0.0.1 da tinglaydi, shuning uchun bu sarlavhalarni faqat tunnel qo'yadi.
-const clientIp = (req) =>
-  req.get("cf-connecting-ip") || req.get("x-forwarded-for")?.split(",")[0].trim() || req.socket.remoteAddress || "?";
+// (clientIp.js: cf-connecting-ip ga faqat so'rov tunneldan kelganda ishoniladi)
 
 // Sozlamalar to'ldirilmagan bo'lsa nima deymiz (rolga qarab)
 const NEED_PROFILE = {
@@ -277,12 +285,32 @@ export function callPage(call) {
 // calls — «📞 Telefon qilish» havolalari (@yuk/store createCallLinks, bot bilan bir kalit); null — /pub/call 404
 // errors — boshqaruv markazining xatolar jurnali (errorLog.js); server xatolari u yerda ham ko'rinadi
 // tgLogin — collector uchun Telegram akkaunt qo'shish (tgLogin.js); null — «server qayta ishga tushirilgach»
-export function createPublicApp({ store, env = process.env, sessions, calls = null, scope, webDist = null, apkDir = null, chatAudioDir = CHAT_AUDIO_DIR, parseLoad = null, transcribeVoice = null, avatars = null, notify = null, memberCheck = null, errors = null, tgLogin = null, now = () => Date.now() }) {
+export function createPublicApp({ store, env = process.env, sessions, calls = null, scope, webDist = null, apkDir = null, chatAudioDir = CHAT_AUDIO_DIR, parseLoad = null, transcribeVoice = null, avatars = null, notify = null, memberCheck = null, errors = null, tgLogin = null, sourceIntake = null, onDirectMessage = null, now = () => Date.now() }) {
   const app = express();
   app.disable("x-powered-by");
   const botToken = env.BOT_TOKEN?.trim() || null;
   const limitAll = createRateLimiter({ limit: 240, now });
   const limitAuth = createRateLimiter({ limit: 20, now });
+  // Bir FOYDALANUVCHI bo'yicha chegaralar (2026-12-04 xavfsizlik tekshiruvi): kirgan odam ham serverni band qila olmasin —
+  // og'ir ro'yxatlar, AI so'rovlari, ovoz yuklash (disk + Gemini limiti), shaxsiy xabarlar (bildirishnoma spami), qidiruv
+  const DAY = 24 * HOUR;
+  const perUser = {
+    heavy: createRateLimiter({ limit: 40, now }), // /loads, /trucks, /me/route — har biri minglab qatorni o'qiydi
+    parse: createRateLimiter({ limit: 12, now }), // e'lon matni → AI
+    parseDay: createRateLimiter({ limit: 150, windowMs: DAY, now }),
+    voiceDay: createRateLimiter({ limit: 40, windowMs: DAY, now }), // ovozli xabar: fayl diskda qoladi + Gemini so'rovi
+    dm: createRateLimiter({ limit: 30, now }),
+    dmDay: createRateLimiter({ limit: 600, windowMs: DAY, now }),
+    search: createRateLimiter({ limit: 30, now }),
+    avatar: createRateLimiter({ limit: 120, now }),
+  };
+  const TOO_MANY = "Juda ko'p so'rov — birozdan keyin qayta urinib ko'ring";
+  // name — perUser kaliti (bir nechta bo'lsa hammasi tekshiriladi); kalit — bot/ilova ko'rinishidan qat'i nazar chat id
+  const limited = (...names) => (req, res, next) => {
+    const id = req.driver?.chatId;
+    for (const name of names) if (!perUser[name](id)) return next(httpError(429, TOO_MANY, "limit"));
+    next();
+  };
   const adminIds = parseAdminIds(env.ADMIN_IDS);
 
   // Web'ga ketadigan foydalanuvchi ma'lumoti. role — rollardan oldingi yozuvda ham (profil bor → haydovchi).
@@ -294,7 +322,10 @@ export function createPublicApp({ store, env = process.env, sessions, calls = nu
     username: driver.username,
     role: roleOf(driver),
     plan: planOf(driver), // free | pro | max (roles.js)
+    planUntil: driver.planUntil ?? null, // qachongacha amal qiladi (ms) yoki null — cheksiz / Free
+    ...(driver.planDays != null ? { planDays: driver.planDays } : {}),
     maxSources: maxFeedSources(driver), // nechta guruh tanlay oladi
+    maxAllSources: maxFeedSources(driver, "guruh_hammasi"), // «📣 hamma xabarlar» rejimida nechta guruh
     isAdmin: isAdmin(driver, adminIds),
     profile: driver.profile,
     active: driver.active, // bot Telegram'ga yuboradimi
@@ -417,6 +448,21 @@ export function createPublicApp({ store, env = process.env, sessions, calls = nu
     res.json({ botUsername: store.getSetting("bot_username") ?? env.BOT_USERNAME ?? null, scope, login: Boolean(botToken) });
   });
 
+  // Obunalar (Free / Pro / Max): oylik va haftalik narxlar, muddatlar, to'lov rekvizitlari va yordamchi agent
+  pub.get("/plans", (req, res) => {
+    const settings = store.planSettings?.() ?? DEFAULT_PLAN_SETTINGS;
+    res.json({
+      days: settings.days ?? DEFAULT_PLAN_SETTINGS.days,
+      weekDays: WEEK_DAYS,
+      prices: { pro: settings.prices?.pro ?? 0, max: settings.prices?.max ?? 0 },
+      week: { pro: settings.week?.pro ?? 0, max: settings.week?.max ?? 0 },
+      payInfo: settings.payInfo ?? "",
+      support: (env.SUPPORT_USERNAME ?? "YukExperti").replace(/^@/, "") || "YukExperti",
+      owner: (env.OWNER_USERNAME ?? OWNER_CONTACT).replace(/^@/, "") || null,
+      plans: PLANS,
+    });
+  });
+
   // Android ilova: versiya va yuklab olish (kirishsiz — havolani istalgan brauzerda ochsa bo'ladi)
   pub.get("/app", (req, res) => {
     const apk = apkDir ? readRelease(apkDir) : null;
@@ -493,10 +539,11 @@ export function createPublicApp({ store, env = process.env, sessions, calls = nu
     );
   };
 
+  const banError = (ban) => Object.assign(httpError(403, banText(ban), "blocked"), { data: { reason: ban.reason ?? null } });
+
   const signIn = (id, { name, username }, via, req = null) => {
-    if (!adminIds.includes(id) && store.banOf({ chatId: id, username, phone: store.getDriver(id)?.phone })) {
-      throw httpError(403, BLOCKED_TEXT, "blocked");
-    }
+    const ban = !adminIds.includes(id) ? store.banOf({ chatId: id, username, phone: store.getDriver(id)?.phone }) : null;
+    if (ban) throw banError(ban);
     store.comeBack(id, via);
     const driver = store.saveDriver(id, { name, username });
     if (via === "app") return { token: appTokenFor(id, req), me: appMe(driver) };
@@ -541,10 +588,35 @@ export function createPublicApp({ store, env = process.env, sessions, calls = nu
   const LOGIN_ATTEMPTS = 5;
   const loginCodes = new Map(); // requestId → { chatId, code, expiresAt, attempts }
   const lastCodeAt = new Map(); // chatId → oxirgi kod yuborilgan vaqt
+  // Bir HISOB bo'yicha chegara (2026-12-04): urinishlar har so'rovga 5 ta edi, kodni esa har daqiqada qayta so'rasa bo'lardi —
+  // ko'p manzildan ko'p hisobga parallel urinilsa, kuniga bir nechta hisob egallanishi mumkin edi. Endi: soatiga 5 ta, kuniga
+  // 12 ta kod; 24 soat ichida 10 ta xato kod — o'sha hisobga 1 soat kod berilmaydi
+  const CODES_PER_HOUR = 5;
+  const CODES_PER_DAY = 12;
+  const WRONG_PER_DAY = 10;
+  const WRONG_LOCK_MS = HOUR;
+  const codeLog = new Map(); // chatId → { sent: [vaqt], wrong: [vaqt], lockedUntil }
+  const codeState = (chatId) => {
+    let state = codeLog.get(chatId);
+    if (!state) codeLog.set(chatId, (state = { sent: [], wrong: [], lockedUntil: 0 }));
+    const dayAgo = now() - 24 * HOUR;
+    state.sent = state.sent.filter((at) => at > dayAgo);
+    state.wrong = state.wrong.filter((at) => at > dayAgo);
+    return state;
+  };
+  const codeWrong = (chatId) => {
+    const state = codeState(chatId);
+    state.wrong.push(now());
+    if (state.wrong.length >= WRONG_PER_DAY) {
+      state.lockedUntil = now() + WRONG_LOCK_MS;
+      state.wrong = [];
+    }
+  };
   const sweepCodes = () => {
     const time = now();
     for (const [id, entry] of loginCodes) if (entry.expiresAt <= time) loginCodes.delete(id);
     for (const [chatId, at] of lastCodeAt) if (time - at > LOGIN_RESEND_MS) lastCodeAt.delete(chatId);
+    for (const [chatId, state] of codeLog) if (!codeState(chatId).sent.length && !state.wrong.length && state.lockedUntil <= time) codeLog.delete(chatId);
   };
   // "+90 532 123 45 67", "0532…", "90 123 45 67", "@Ali_99" → { phone } | { username } | null
   const loginOf = (raw) => {
@@ -568,7 +640,28 @@ export function createPublicApp({ store, env = process.env, sessions, calls = nu
     const driver = store.findLoginDriver(login);
     if (!driver) throw httpError(404, "Bu raqam yoki username bizda yo'q — avval botda ro'yxatdan o'ting", "not_found");
     const chatId = driver.chatId;
-    if (!adminIds.includes(chatId) && store.banOf({ chatId, username: driver.username, phone: driver.phone })) throw httpError(403, BLOCKED_TEXT, "blocked");
+    const ban = !adminIds.includes(chatId) ? store.banOf({ chatId, username: driver.username, phone: driver.phone }) : null;
+    if (ban) throw banError(ban);
+    // Chegaralar Telegram'ga so'rov yuborishdan OLDIN (a'zolik tekshiruvi har safar Telegram'ni chaqiradi)
+    sweepCodes();
+    const recent = lastCodeAt.get(chatId);
+    if (recent && now() - recent < LOGIN_RESEND_MS) {
+      const retryIn = Math.ceil((LOGIN_RESEND_MS - (now() - recent)) / 1000);
+      return res.status(429).json({ error: `Kod yaqinda yuborildi — ${retryIn} soniyadan keyin qayta so'rang`, code: "limit", retryIn });
+    }
+    const account = codeState(chatId);
+    const hourAgo = now() - HOUR;
+    const wait = account.lockedUntil > now()
+      ? account.lockedUntil - now()
+      : account.sent.length >= CODES_PER_DAY
+        ? account.sent[0] + 24 * HOUR - now()
+        : account.sent.filter((at) => at > hourAgo).length >= CODES_PER_HOUR
+          ? account.sent.filter((at) => at > hourAgo)[0] + HOUR - now()
+          : 0;
+    if (wait > 0) {
+      const retryIn = Math.ceil(wait / 1000);
+      return res.status(429).json({ error: `Bu hisobga juda ko'p kod so'raldi — ${Math.ceil(retryIn / 60)} daqiqadan keyin qayta urinib ko'ring`, code: "limit", retryIn });
+    }
     // A'zolik — Telegram'dan hozir (Azimjon, 2026-11-26: «a'zo bo'lmagunigacha bot umuman yordam ko'rsatmasin»): bazadagi
     // sub_ok eskirgan bo'lishi mumkin. Telegram javob bermasa — bazadagisi
     const sub = memberCheck ? await memberCheck(chatId) : null;
@@ -590,6 +683,7 @@ export function createPublicApp({ store, env = process.env, sessions, calls = nu
     );
     if (!sent) throw httpError(409, "Bot sizga yoza olmadi — Telegram'da botni oching va «Start» ni bosing", "bot_blocked");
     lastCodeAt.set(chatId, now());
+    account.sent.push(now());
     // Bir odamga bitta amaldagi kod: eski so'rovlar yopiladi
     for (const [id, entry] of loginCodes) if (entry.chatId === chatId) loginCodes.delete(id);
     const requestId = randomBytes(18).toString("base64url");
@@ -609,6 +703,7 @@ export function createPublicApp({ store, env = process.env, sessions, calls = nu
     const ok = code.length === entry.code.length && timingSafeEqual(Buffer.from(code), Buffer.from(entry.code));
     if (!ok) {
       entry.attempts++;
+      codeWrong(entry.chatId);
       const attemptsLeft = LOGIN_ATTEMPTS - entry.attempts;
       if (attemptsLeft <= 0) {
         loginCodes.delete(requestId);
@@ -670,14 +765,22 @@ export function createPublicApp({ store, env = process.env, sessions, calls = nu
 
   // Bundan keyingi hamma yo'l — faqat kirgan haydovchi uchun: "Authorization: Bearer <token>"
   pub.use((req, res, next) => {
-    const uid = sessions.verify((req.get("authorization") ?? "").replace(/^Bearer\s+/i, ""));
+    const bearer = (req.get("authorization") ?? "").replace(/^Bearer\s+/i, "");
+    const session = sessions.read?.(bearer) ?? (sessions.verify(bearer) ? { uid: sessions.verify(bearer), sid: null } : null);
+    const uid = session?.uid ?? null;
     const driver = uid ? store.getDriver(uid) : null;
     // Hisobini o'chirgan — eski tokenlari ishlamaydi (qator qoladi, lekin u qayta kirmaguncha — yo'q hisob)
     if (!driver || driver.deletedAt != null) return next(httpError(401, "Kirish kerak", "auth"));
     // Kirgandan keyin bloklangan — eski token ham ishlamaydi
-    if (!adminIds.includes(driver.chatId) && store.banOf(driver)) return next(httpError(403, BLOCKED_TEXT, "blocked"));
+    const ban = !adminIds.includes(driver.chatId) ? store.banOf(driver) : null;
+    if (ban) return next(banError(ban));
     // Ilova: req.driver — ilova ko'rinishi (haydovchi + filtri), req.botDriver — bazadagi asl yozuv
     req.fromApp = fromApp(req);
+    // Ilova qurilmasiga berilgan token (sid bor) — qurilma chiqarilgan bo'lsa, so'rovda X-App-Version bo'lmasa ham ishlamaydi
+    // (2026-12-04 gacha chiqarilgan qurilmaning nusxalab olingan tokeni shu sarlavhasiz 30 kun ishlayverardi)
+    if (session.sid && !req.fromApp && store.appDeviceByToken(tokenHash(bearer))?.revokedAt != null) {
+      return next(httpError(401, "Hisobingizga boshqa qurilmadan kirildi — bu qurilma chiqarildi", "auth"));
+    }
     if (req.fromApp) {
       // Qurilma chiqarilgan bo'lsa — token ishlamaydi. Qurilmalar jadvalidan oldingi (≤ 0.17.3) token — bir marta yoziladi
       const hash = tokenHash((req.get("authorization") ?? "").replace(/^Bearer\s+/i, ""));
@@ -739,8 +842,10 @@ export function createPublicApp({ store, env = process.env, sessions, calls = nu
     if (result.profile?.feed && FEED_MODES[result.profile.feed.mode].groups) {
       const sources = store.allowedFeedSources(req.driver.chatId, result.profile.feed.sources, { plan: planOf(req.driver) });
       if (!sources.length) return res.status(400).json({ error: "Tanlangan guruhlar ro'yxatda topilmadi — qaytadan tanlang", field: "groups" });
-      const limit = maxFeedSources(req.driver);
-      if (sources.length > limit) return res.status(400).json({ error: sourcesLimitText(planOf(req.driver)), field: "groups" });
+      // «📣 hamma xabarlar» rejimining chegarasi kichik (Free 3, Pro 10, Max 20)
+      const mode = result.profile.feed.mode;
+      const limit = maxFeedSources(req.driver, mode);
+      if (sources.length > limit) return res.status(400).json({ error: sourcesLimitText(planOf(req.driver), mode), field: "groups" });
       result.profile = { ...result.profile, feed: { ...result.profile.feed, sources } };
     }
     // Ilova: faqat filtr saqlanadi — botning roli va yuborishi (active) o'zgarmaydi
@@ -754,7 +859,9 @@ export function createPublicApp({ store, env = process.env, sessions, calls = nu
     const profile = role === "haydovchi" ? withRoute(result.profile, before) : result.profile;
     // Pauza saqlanadi (Azimjon, 2026-11-25: «Bot Pauzadaham ishlayabdi»): filtr/sozlamani saqlash pauzani bekor qilmaydi —
     // faqat «▶️ Davom etish». Birinchi marta ro'yxatdan o'tsa (profil yo'q edi) — yoqiladi
-    res.json(meOf(store.saveDriver(req.driver.chatId, { role, profile, draft: null, ...(before ? {} : { active: true }) })));
+    const saved = store.saveDriver(req.driver.chatId, { role, profile, draft: null, ...(before ? {} : { active: true }) });
+    store.clearHold?.(req.driver.chatId);
+    res.json(meOf(saved));
   });
 
   // «📌 Mening guruhlarim» ro'yxati (store feed.js feedSources): ochiq va yopiq guruhlar (yopig'ini Pro tanlaydi — boshqalarga
@@ -764,13 +871,25 @@ export function createPublicApp({ store, env = process.env, sessions, calls = nu
     const feed = req.driver.profile?.feed;
     const plan = planOf(req.driver);
     res.json({
-      sources: store.feedSources(req.driver.chatId, { plan }),
+      sources: store.feedSources(req.driver.chatId, { plan, maxAgeMs: 60_000 }),
       chosen: feed?.sources ?? [],
       max: maxFeedSources(req.driver),
+      maxAll: maxFeedSources(req.driver, "guruh_hammasi"), // «📣 hamma xabarlar» rejimida
       plan,
       pro: plan !== "free", // eski ilova/sahifa uchun
+      hasAccount: (store.tgAccountsOf?.(req.driver.chatId) ?? []).length > 0, // o'z Telegram akkauntini ulaganmi («👤 Akkauntimdagi»)
       hiddenClosed: store.hiddenClosedCount?.(req.driver.chatId, { plan }) ?? 0, // faqat Max'ga ko'rinadigan yopiq guruhlar soni
     });
+  });
+
+  // «➕ Guruh qo'shish» (ilova/web): foydalanuvchi o'zi qo'shgan guruh/kanallar ro'yxati va yangi havola yuborish
+  pub.get("/me/sources", (req, res) => {
+    res.json(sourceIntake?.list ? sourceIntake.list(req.driver.chatId) : listUserSources(store, req.driver.chatId));
+  });
+  pub.post("/me/sources", async (req, res) => {
+    if (!sourceIntake) throw httpError(503, "Guruh qo'shish hozircha sozlanmagan (.env BOT_TOKEN)");
+    const result = await sourceIntake.submit(req.driver.chatId, req.body?.link);
+    res.status(result.kind === "probe" || result.kind === "queued" ? 201 : 200).json(result);
   });
 
   // { active } — bot pauzasi (Mini App, ilova Sozlamalari); { appActive } — ilova pauzasi (ilovadagi «⏸ Pauza» tugmasi).
@@ -822,6 +941,13 @@ export function createPublicApp({ store, env = process.env, sessions, calls = nu
     store.savePushToken(req.driver.chatId, token, platform);
     res.json({ ok: true });
   });
+  // Ilova Sozlamalaridan bildirishnoma o'chirilsa — shu qurilma (yoki barcha qurilmalar) tokeni o'chiriladi
+  pub.delete("/me/push", (req, res) => {
+    const token = typeof req.body?.token === "string" ? req.body.token.trim() : "";
+    if (token) store.dropPushTokenOf?.(req.driver.chatId, token);
+    else store.dropPushTokensOf?.(req.driver.chatId);
+    res.json({ ok: true });
+  });
 
   // Sozlamalardagi «🗑 Raqamni o'chirish» (Azimjon, 2026-11-10). Botdagi /ochirish → «Faqat raqamni o'chirish» bilan
   // bir xil: raqam o'chadi, phoneAskedAt qoladi (bot o'zi boshqa so'ramaydi), tarixda «raqamini o'chirdi».
@@ -838,6 +964,7 @@ export function createPublicApp({ store, env = process.env, sessions, calls = nu
   // yuborish to'xtaydi, tokenlar ishlamaydi (deletedAt → 401). Ma'lumot boshqaruv markazida «🗑 Hisobini o'chirgan» bilan qoladi.
   // Keyin botga yozsa yoki ilovaga qayta kirsa — qaytdi (comeBack), rol tanlashdan boshlaydi.
   pub.delete("/me", (req, res) => {
+    if (req.fromApp) throw httpError(403, "Hisobni faqat botdagi Mini App sozlamalaridan o'chirish mumkin", "forbidden");
     const { chatId } = req.driver;
     store.deleteDriver(chatId, { via: "web" });
     store.revokeAppDevicesOf(chatId);
@@ -859,7 +986,7 @@ export function createPublicApp({ store, env = process.env, sessions, calls = nu
   };
 
   // Tugmalardagi son — tanlangan muddatda (6/24/72 soat) mashinasiga sig'adigan yuklar, doiradan tashqaridagilarsiz
-  pub.get("/me/route", (req, res) => {
+  pub.get("/me/route", limited("heavy"), (req, res) => {
     const profile = driverProfile(req.driver);
     const hours = clamp(Number(req.query.hours) || 24, 1, MAX_HOURS);
     const from = text(req.query.from);
@@ -950,7 +1077,7 @@ export function createPublicApp({ store, env = process.env, sessions, calls = nu
       })),
     });
   };
-  pub.get("/loads", listing("yuk"));
+  pub.get("/loads", limited("heavy"), listing("yuk"));
 
   // Ilova lentasi — botdagidek asl e'lonlar (feedList.js)
   const feedList = createFeedList({ store, now });
@@ -959,14 +1086,14 @@ export function createPublicApp({ store, env = process.env, sessions, calls = nu
     if (!role) throw httpError(409, NEED_ROLE, "no_role");
     if (role !== "haydovchi") throw httpError(409, "Lenta — haydovchilar uchun", "role");
     if (!req.driver.profile) throw httpError(409, NEED_PROFILE.haydovchi, "no_profile");
-    const minutes = clamp(Number(req.query.minutes) || 10, 1, 60);
+    const minutes = clamp(Number(req.query.minutes) || 10, 1, 24 * 60);
     const limit = clamp(Number(req.query.limit) || 200, 1, MAX_LIMIT);
     // A'zo emas — e'lonlar yo'q, sababi member da (ilova «a'zo bo'ling» ekranini ko'rsatadi; eski ilova — bo'sh ro'yxat)
     const member = membershipOf(req.botDriver ?? req.driver);
     if (!member.ok) return res.json({ minutes, active: req.driver.appActive !== false, total: 0, items: [], member });
     res.json({ ...feedList.list(req.driver, { minutes, limit }), member });
   });
-  pub.get("/trucks", listing("mashina"));
+  pub.get("/trucks", limited("heavy"), listing("mashina"));
 
   // --- «📦 Yuk berish» ---
   // Yuk beruvchi sozlamalarini to'ldirmagan bo'lsa ham yuk bera oladi (Azimjon, 2026-11-10: «Shart emas» — sozlamalar
@@ -1063,7 +1190,7 @@ export function createPublicApp({ store, env = process.env, sessions, calls = nu
     const after = Number(req.query.after) || 0;
     res.json({ intro: CHAT_TEXT.intro, messages: chatView(chatId, store.chatMessages(chatId, 100)).filter((m) => m.id > after), ...quota(chatId), member: membershipOf(req.botDriver ?? req.driver) });
   });
-  pub.post("/me/load-chat", async (req, res) => {
+  pub.post("/me/load-chat", limited("parse", "parseDay"), async (req, res) => {
     const { chatId } = req.driver;
     const text = typeof req.body?.text === "string" ? req.body.text.trim() : "";
     if (!text) throw httpError(400, "Matn bo'sh");
@@ -1074,7 +1201,8 @@ export function createPublicApp({ store, env = process.env, sessions, calls = nu
   });
   // Ovozli e'lon: ilova yozib olgan audio (AAC) saqlanadi (keyin o'zi ham, boshqa telefondan ham eshitadi) → Gemini matnga
   // o'giradi (server.js transcribeVoice) → matn kabi davom etadi. Sarlavha X-Duration-Ms — necha ms
-  pub.post("/me/load-chat/voice", express.raw({ type: ["audio/*", "application/octet-stream"], limit: "8mb" }), async (req, res) => {
+  // Hajm: ilova 2 daqiqagacha, 32 kbit/s yozadi (~0,5 MB) — 2 MB yetarli; kuniga 40 ta (fayl diskda qoladi, har biri Gemini so'rovi)
+  pub.post("/me/load-chat/voice", limited("voiceDay"), express.raw({ type: ["audio/*", "application/octet-stream"], limit: "2mb" }), async (req, res) => {
     const { chatId } = req.driver;
     const data = Buffer.isBuffer(req.body) ? req.body : null;
     if (!data?.length) throw httpError(400, "Ovoz yozuvi bo'sh");
@@ -1141,6 +1269,132 @@ export function createPublicApp({ store, env = process.env, sessions, calls = nu
     const me = fromMe(chatId, "❌ Bekor qilish");
     say(chatId, CHAT_TEXT.cancelled);
     res.json({ messages: chatView(chatId, store.chatMessages(chatId, 100)).filter((m) => m.id >= me.id), ...quota(chatId) });
+  });
+
+  // --- Shaxsiy chatlar (Telegramdan tashqari, @username orqali qidiruv va yozishma) ---
+  const AGENT_INFO = "So'rovlar bo'lsa agentga murojaat qiling";
+  const DAY_MS = 24 * HOUR;
+  const tashkentDayStart = (ms) => Math.floor((ms + 5 * HOUR) / DAY_MS) * DAY_MS - 5 * HOUR;
+  const supportUsername = (env.SUPPORT_USERNAME ?? "YukExperti").replace(/^@/, "").trim() || null;
+  const supportAgent = () => (supportUsername ? store.findLoginDriver?.({ username: supportUsername }) : null);
+  const agentQuota = (viewer, agent) => {
+    const plan = planOf(viewer);
+    const limit = agentDailyLimit(viewer) ?? AGENT_DAILY_LIMIT.free;
+    const used = store.directSentCountSince?.(viewer.chatId, agent.chatId, tashkentDayStart(now())) ?? 0;
+    return { plan, used, limit, remaining: Math.max(0, limit - used) };
+  };
+  const pinnedAgentView = (req, allChats) => {
+    const agent = supportAgent();
+    if (!agent || agent.chatId === req.driver.chatId) return null;
+    const existing = allChats.find((c) => Number(c.peer?.chatId) === Number(agent.chatId)) ?? null;
+    return {
+      peer: { chatId: agent.chatId, name: "Sarvar", username: agent.username ?? supportUsername },
+      subtitle: "Agent",
+      info: AGENT_INFO,
+      pinned: true,
+      last: existing?.last ?? null,
+      unread: existing?.unread ?? 0,
+      quota: agentQuota(req.botDriver ?? req.driver, agent),
+    };
+  };
+  const parsePeerId = (raw) => {
+    const id = Number(raw);
+    return Number.isSafeInteger(id) && id > 0 ? id : null;
+  };
+  // Kamida 3 belgi: 1–2 harf bilan aylanib chiqib, hamma foydalanuvchilar ro'yxatini (id, ism, username) yig'ib bo'lmasin
+  pub.get("/me/chats/search", limited("search"), (req, res) => {
+    const query = String(req.query.q ?? "").trim().replace(/^@+/, "").slice(0, 40);
+    const items = query.length >= 3 ? (store.searchChatUsers?.(req.driver.chatId, query) ?? []) : [];
+    res.json({ items });
+  });
+  // Faqat bizda bor foydalanuvchining rasmi: ixtiyoriy Telegram id uchun so'rab, bot tokeni bilan Telegram'ni va diskni
+  // (har id ga belgi fayl) to'ldirib bo'lmasin
+  pub.get("/me/chats/avatar/:peerId", limited("avatar"), async (req, res) => {
+    const peerId = parsePeerId(req.params.peerId);
+    const known = peerId && (peerId === req.driver.chatId || store.getChatPeer?.(req.driver.chatId, peerId));
+    const data = known && avatars ? await avatars.user(peerId) : null;
+    if (!data) return res.status(404).set("cache-control", "private, max-age=3600").end();
+    res.set({ "content-type": "image/jpeg", "cache-control": "private, max-age=86400" }).send(data);
+  });
+  pub.get("/me/chats", (req, res) => {
+    const rawChats = store.listDirectChats?.(req.driver.chatId) ?? [];
+    const pinned = pinnedAgentView(req, rawChats);
+    const chats = pinned ? rawChats.filter((c) => Number(c.peer?.chatId) !== Number(pinned.peer.chatId)) : rawChats;
+    const unreadTotal = store.unreadDirectCount?.(req.driver.chatId) ?? 0;
+    res.json({ pinned, chats, unreadTotal });
+  });
+  pub.get("/me/chats/audio/:id", (req, res) => {
+    const audio = store.directAudioOf?.(req.driver.chatId, req.params.id);
+    const file = audio ? path.join(chatAudioDir, "direct", path.basename(audio)) : null;
+    if (!file || !existsSync(file)) throw httpError(404, "Ovoz topilmadi");
+    res.set("cache-control", "private, max-age=31536000, immutable");
+    res.type("audio/aac").sendFile(file);
+  });
+  pub.post("/me/chats/:peerId/voice", limited("dm", "voiceDay"), express.raw({ type: ["audio/*", "application/octet-stream"], limit: "2mb" }), async (req, res) => {
+    const peerId = parsePeerId(req.params.peerId);
+    const peer = peerId ? store.getChatPeer?.(req.driver.chatId, peerId) : null;
+    if (!peer) throw httpError(404, "Foydalanuvchi topilmadi", "not_found");
+    if (!peer.canSend) throw httpError(403, "Bu foydalanuvchiga yozib bo'lmaydi", "forbidden");
+    const viewer = req.botDriver ?? req.driver;
+    if (!canSendVoiceChat(viewer)) throw httpError(403, VOICE_CHAT_PLAN_ERROR, "plan");
+    const agent = supportAgent();
+    const isAgent = Boolean(agent && Number(agent.chatId) === peerId);
+    let quota = null;
+    if (isAgent) {
+      const q = agentQuota(viewer, agent);
+      if (q.used >= q.limit) throw httpError(429, agentLimitText(q.plan), "limit", { quota: { ...q, remaining: 0 } });
+      quota = { ...q, used: q.used + 1, remaining: Math.max(0, q.limit - q.used - 1) };
+    }
+    const data = Buffer.isBuffer(req.body) ? req.body : null;
+    if (!data?.length) throw httpError(400, "Ovoz yozuvi bo'sh");
+    const durationMs = clamp(Number(req.get("x-duration-ms")) || 0, 0, 10 * 60_000) || null;
+    const mime = String(req.get("content-type") ?? "audio/aac").split(";")[0];
+    const file = `${now()}-${randomBytes(4).toString("hex")}.aac`;
+    const dir = path.join(chatAudioDir, "direct");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(path.join(dir, file), data);
+    const heard = isAgent && transcribeVoice ? await transcribeVoice(data, mime).catch(() => null) : null;
+    const message = store.sendDirectMessage(req.driver.chatId, peerId, heard || "", { audio: file, durationMs });
+    onDirectMessage?.({ from: viewer, to: peer, message });
+    res.status(201).json({ message, ...(quota ? { quota } : {}) });
+  });
+  pub.get("/me/chats/:peerId", (req, res) => {
+    const peerId = parsePeerId(req.params.peerId);
+    const peer = peerId ? store.getChatPeer?.(req.driver.chatId, peerId) : null;
+    if (!peer) throw httpError(404, "Foydalanuvchi topilmadi", "not_found");
+    store.markDirectRead?.(req.driver.chatId, peerId);
+    const after = Math.max(0, Number(req.query.after) || 0);
+    const messages = store.directMessages?.(req.driver.chatId, peerId, { after, limit: 100 }) ?? [];
+    const peerReadId = store.directReadCursor?.(req.driver.chatId, peerId) ?? 0;
+    const agent = supportAgent();
+    const isAgent = Boolean(agent && Number(agent.chatId) === peerId);
+    res.json({
+      peer: isAgent ? { ...peer, name: "Sarvar · Agent" } : peer,
+      messages,
+      peerReadId,
+      ...(isAgent ? { isAgent: true, agentInfo: AGENT_INFO, quota: agentQuota(req.botDriver ?? req.driver, agent) } : {}),
+    });
+  });
+  pub.post("/me/chats/:peerId", limited("dm", "dmDay"), (req, res) => {
+    const peerId = parsePeerId(req.params.peerId);
+    const peer = peerId ? store.getChatPeer?.(req.driver.chatId, peerId) : null;
+    if (!peer) throw httpError(404, "Foydalanuvchi topilmadi", "not_found");
+    if (!peer.canSend) throw httpError(403, "Bu foydalanuvchiga yozib bo'lmaydi", "forbidden");
+    const body = typeof req.body?.text === "string" ? req.body.text.trim() : "";
+    if (!body) throw httpError(400, "Xabar bo'sh");
+    if (body.length > 2000) throw httpError(400, "Xabar juda uzun — 2000 belgigacha yozing");
+    const viewer = req.botDriver ?? req.driver;
+    const agent = supportAgent();
+    const isAgent = Boolean(agent && Number(agent.chatId) === peerId);
+    let quota = null;
+    if (isAgent) {
+      const q = agentQuota(viewer, agent);
+      if (q.used >= q.limit) throw httpError(429, agentLimitText(q.plan), "limit", { quota: { ...q, remaining: 0 } });
+      quota = { ...q, used: q.used + 1, remaining: Math.max(0, q.limit - q.used - 1) };
+    }
+    const message = store.sendDirectMessage(req.driver.chatId, peerId, body);
+    onDirectMessage?.({ from: viewer, to: peer, message });
+    res.status(201).json({ message, ...(quota ? { quota } : {}) });
   });
 
   // --- Admin ---
@@ -1399,7 +1653,33 @@ export function createPublicApp({ store, env = process.env, sessions, calls = nu
       errors?.add({ source: "web", level: "error", kind: "server", text: `${req.method} ${req.originalUrl.split("?")[0]}: ${error.message}`, details: error.stack });
     }
     // code — web nima qilishini biladi: auth → qayta kirish, no_profile → sozlamalarga, no_role → rol tanlash
-    const code = ["auth", "no_profile", "no_role", "role", "forbidden", "blocked", "limit", "feed", "update", "stale", "phone", "not_found", "bot_blocked", "expired", "devices"].includes(error.code) ? { code: error.code } : {};
+    const code = [
+      "auth",
+      "no_profile",
+      "no_role",
+      "role",
+      "forbidden",
+      "blocked",
+      "limit",
+      "feed",
+      "update",
+      "stale",
+      "phone",
+      "not_found",
+      "bot_blocked",
+      "expired",
+      "devices",
+      "invalid",
+      "bot",
+      "ours",
+      "person",
+      "private",
+      "not_member",
+      "rejected",
+      "plan",
+    ].includes(error.code)
+      ? { code: error.code }
+      : {};
     // data — mijozga kerakli qo'shimcha (devices → ticket va qurilmalar ro'yxati)
     res.status(status).json({ error: status >= 500 ? "Server xatosi" : error.message, ...(status < 500 && error.data ? error.data : {}), ...code });
   });

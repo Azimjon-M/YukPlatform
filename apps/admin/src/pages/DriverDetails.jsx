@@ -73,7 +73,7 @@ function ProfileBlock({ role, note, profile, now }) {
 }
 
 // Haydovchilar web'ini shu foydalanuvchi nomidan ochish (Telegram'siz sinash uchun; havola 12 soat)
-function OpenWebButton({ driver }) {
+export function OpenWebButton({ driver, children, className = "" }) {
   const notify = useToast();
   const [busy, setBusy] = useState(false);
   async function open() {
@@ -94,8 +94,8 @@ function OpenWebButton({ driver }) {
     }
   }
   return (
-    <Button onClick={open} busy={busy} title={`Haydovchilar web'ini ${driver.name || "shu foydalanuvchi"} nomidan ochish`}>
-      Web'da ochish
+    <Button onClick={open} busy={busy} className={className} title={`Haydovchilar web'ini ${driver.name || "shu foydalanuvchi"} nomidan ochish`}>
+      {children ?? "Web'da ochish"}
     </Button>
   );
 }
@@ -197,7 +197,7 @@ function Feeds({ data, driver }) {
   );
 }
 
-export function DriverDetails({ driver, now, onPurged, idleSince = null }) {
+export function DriverDetails({ driver, now, onPurged, idleSince = null, hideOpenWeb = false }) {
   // sources — «🔎 Auto scan» jarayoni (dialog_scans, tg_accounts) ham jonli ko'rinsin
   const state = useApi(() => get(`/api/drivers/${driver.chatId}`), [driver.chatId], { live: ["drivers", "sources"], liveGapMs: 2000 });
   const shown = driverShown(driver);
@@ -302,7 +302,7 @@ export function DriverDetails({ driver, now, onPurged, idleSince = null }) {
             )}
           </dl>
           <div className="detail-actions">
-            {!shown.deleted && <OpenWebButton driver={driver} />}
+            {!hideOpenWeb && !shown.deleted && <OpenWebButton driver={driver} />}
             <PurgeButton driver={driver} onPurged={onPurged} />
           </div>
         </div>

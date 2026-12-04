@@ -23,11 +23,12 @@ import { isAdmin, parseAdminIds } from "@yuk/shared";
 import { chatParser } from "./loadChat.js";
 import { createFeedList } from "./feedList.js";
 import { FCM_KEY_FILE, createFcm, loadFcmKey } from "./fcm.js";
-import { createPusher, createReleaseNotifier } from "./push.js";
+import { createPusher, createReleaseNotifier, directChatPushMessage } from "./push.js";
 import { createBotMessenger, createMemberCheck, readChats } from "./botMessage.js";
 import { findCloudflared, findNginx, findTailscale } from "./edge/tools.js";
 import { createSessions } from "./telegramAuth.js";
 import { createTgLogin } from "./tgLogin.js";
+import { createBotChatApi, createPublicSourceIntake } from "./userSources.js";
 
 const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 const PORT = Number(process.env.API_PORT) || 3000;
@@ -152,11 +153,21 @@ const parseLoad = chatParser({ rules: parseByRules, ai: aiParse });
 // avval faqat o'girish modellari, keyin boshqaruv markazidagi Gemini ulanishlari; xato bergani dam oladi. → matn | null
 const transcribeVoice = createVoiceTranscriber({ connections: () => store.aiConnections({ secret, env: process.env }), log, label: "Ilova ovozli e'loni" });
 
+const botToken = process.env.BOT_TOKEN?.trim();
+const sourceIntake = createPublicSourceIntake({
+  chatApi: createBotChatApi(botToken),
+  store,
+  log,
+  ours: [process.env.CHANNEL_ID?.trim(), ...store.requiredChatRefs(readChats(process.env.REQUIRED_CHATS))],
+});
+
+let sendDirectPush = null;
 const publicApp = createPublicApp({
   store,
   avatars,
   sessions,
   tgLogin,
+  sourceIntake,
   calls: createCallLinks(secret), // «📞 Telefon qilish» sahifasi (/pub/call) — bot bilan bir kalit
   scope: routeScopeFrom(),
   webDist: path.join(ROOT, "apps/web/dist"),
@@ -164,8 +175,19 @@ const publicApp = createPublicApp({
   parseLoad, // ilova «📝 E'lon berish» chati
   transcribeVoice, // … va uning ovozli xabari
   // Ilovaga kod yuborishdan oldin a'zolik — Telegram'dan hozir (bazadagi eskirgan bo'lishi mumkin)
-  memberCheck: createMemberCheck(process.env.BOT_TOKEN?.trim(), () => store.requiredChatRefs(readChats(process.env.REQUIRED_CHATS))),
-  notify: createBotMessenger(process.env.BOT_TOKEN?.trim()), // web'dan hisob o'chirilsa — chatdagi menyuni olib tashlash
+  memberCheck: createMemberCheck(botToken, () => store.requiredChatRefs(readChats(process.env.REQUIRED_CHATS))),
+  notify: createBotMessenger(botToken), // web'dan hisob o'chirilsa — chatdagi menyuni olib tashlash
+  onDirectMessage: ({ from, to, message }) => {
+    if (!sendDirectPush) return;
+    const payload = directChatPushMessage({ from, text: message.text, audio: message.audio });
+    for (const token of store.pushTokensOf?.(to.chatId) ?? []) {
+      void sendDirectPush(token, payload)
+        .then((result) => {
+          if (result === "gone") store.dropPushToken?.(token);
+        })
+        .catch(() => {});
+    }
+  },
   errors,
 });
 
@@ -185,6 +207,7 @@ function startPush() {
     const pushAdmins = parseAdminIds(process.env.ADMIN_IDS);
     const memberOk = (driver) =>
       driver.subOk !== false || isAdmin(driver, pushAdmins) || !store.requiredChatRefs(readChats(process.env.REQUIRED_CHATS)).length;
+    sendDirectPush = send;
     pusher = createPusher({ store, feedList: createFeedList({ store }), send, log, memberOk });
     pusher.start();
     createReleaseNotifier({ store, readRelease: () => readRelease(APK_DIR), send, log }).start(); // yangi APK → «yangilang»
@@ -198,6 +221,26 @@ function startPush() {
 const pushWatch = setInterval(startPush, 60_000);
 pushWatch.unref();
 startPush();
+
+// Kutilmagan xato (hodisa ishlovchisi ichidagi throw, ushlanmagan va'da) butun serverni yiqitmasin: bu jarayon sayt, ilova
+// API si, bot, collector va tunnelning «onasi» — yiqilsa hammasi 1–2 daqiqa ishlamaydi. Xato «Xatolar» bo'limiga yoziladi va
+// ish davom etadi; bir daqiqada 5 tadan ko'p bo'lsa (chindan buzilgan) — to'xtaydi, supervisor qayta ishga tushiradi
+const crashes = [];
+function survive(kind, error) {
+  const text = `${kind}: ${error?.stack ?? error}`;
+  console.error(text);
+  try {
+    errors.add({ source: "api", level: "error", kind: "crash", text: text.slice(0, 2000) });
+  } catch {
+    // jurnalning o'zi ishlamasa — konsolga yozildi
+  }
+  const minuteAgo = Date.now() - 60_000;
+  crashes.push(Date.now());
+  while (crashes.length && crashes[0] < minuteAgo) crashes.shift();
+  if (crashes.length > 5) process.exit(1);
+}
+process.on("uncaughtException", (error) => survive("Kutilmagan xato", error));
+process.on("unhandledRejection", (error) => survive("Ushlanmagan va'da xatosi", error));
 
 function failed(port, name) {
   return (error) => {

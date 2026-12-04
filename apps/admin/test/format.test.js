@@ -303,6 +303,7 @@ test("tarix voqealari matni", () => {
   assert.match(eventView({ type: "idle_warned", detail: null }).text, /24 soat kirmagani uchun ogohlantirildi/);
   assert.equal(eventView({ type: "phone", detail: { phone: "+998901234567" } }).icon, "📱");
   assert.match(eventView({ type: "route", detail: { fromAreas: ["samarqand"], toAreas: [] } }).text, /^Yo'nalish tanladi: Samarqand/);
+  assert.match(eventView({ type: "banned", detail: { reason: "Soxta chek" } }).text, /sabab: «Soxta chek»/);
   assert.deepEqual(eventView({ type: "nimadir", detail: null }), { icon: "•", text: "nimadir" });
 });
 
@@ -403,6 +404,9 @@ test("foydalanuvchilar ro'yxati: holat belgisi, filtr, qidiruv, bosh harflar", a
   assert.equal(isProDriver({ plan: "free" }), false);
   const pro = DRIVER_FILTERS.find((f) => f.id === "pro");
   assert.equal(pro.test({ ...base, plan: "pro" }, now), true);
+  const banned = DRIVER_FILTERS.find((f) => f.id === "banned");
+  assert.equal(banned.test({ ...base, banned: { at: now } }, now), true);
+  assert.equal(banned.test(base, now), false);
   assert.equal(driverMatches(base, "sanjar"), true);
   assert.equal(driverMatches(base, "@sanjar_test"), true);
   assert.equal(driverMatches(base, "90 000 00"), true, "raqam bo'shliq bilan ham");

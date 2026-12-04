@@ -137,11 +137,11 @@ export function createAdminQueries(db, now) {
     listDrivers() {
       const time = now();
       // Blok ro'yxati (bans): id, username yoki raqamdan biri mos kelsa — bloklangan. by — qaysi biri bo'yicha
-      const bans = new Map(db.prepare("SELECT kind, value, chat_id, created_at FROM bans").all().map((b) => [`${b.kind}:${b.value}`, b]));
+      const bans = new Map(db.prepare("SELECT kind, value, chat_id, reason, created_at FROM bans").all().map((b) => [`${b.kind}:${b.value}`, b]));
       const banned = (row) => {
         const keys = [`id:${row.chat_id}`, row.username ? `username:${row.username.toLowerCase()}` : null, row.phone ? `phone:${row.phone}` : null];
         const hit = keys.filter(Boolean).map((k) => bans.get(k)).find(Boolean);
-        return hit ? { by: hit.kind, value: hit.value, at: hit.created_at, chatId: hit.chat_id } : null;
+        return hit ? { by: hit.kind, value: hit.value, at: hit.created_at, chatId: hit.chat_id, reason: hit.reason ?? null } : null;
       };
       const sent = new Map(
         db

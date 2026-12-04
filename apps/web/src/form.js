@@ -96,14 +96,26 @@ export function formFromProfile(profile) {
 // Rejim tanlandi. Guruhlar tanlovi qoladi (rejim yana guruhlisiga qaytsa — qayta belgilash shart emas)
 export const selectFeed = (form, mode) => ({ ...form, feed: mode });
 
+// Shu rejimda nechta guruh tanlash mumkin: «📣 hamma xabarlar» — Free 3, Pro 10, Max 20; boshqasida — 30 / 100 / 300
+export const feedSourcesLimit = (mode, plan = null) => {
+  const key = FEED_MODES[mode]?.all ? "maxAllSources" : "maxSources";
+  return plan && PLANS[plan] ? PLANS[plan][key] : (FEED_MODES[mode]?.all ? PLANS.max.maxAllSources : FEED_SOURCES_MAX);
+};
+// Rejim almashganda tanlangan guruhlar yangi chegaradan ko'p bo'lsa — boshidagilari qoladi. → { form, cut } (cut — nechta olib tashlandi)
+export function fitFeedSources(form, plan = null) {
+  const max = feedSourcesLimit(form.feed, plan);
+  const cut = Math.max(0, form.feedSources.length - max);
+  return { form: cut ? { ...form, feedSources: form.feedSources.slice(0, max) } : form, cut, max };
+}
+
 // Guruhni belgilash / olib tashlash → { form } yoki { error }. plan — obuna (free | pro | max): Free 30, Pro 100, Max 300 ta
 // (roles.js; noma'lum bo'lsa — eng kattasi, server baribir tekshiradi)
 export function toggleFeedSource(form, name, plan = null) {
-  const max = plan ? (PLANS[plan]?.maxSources ?? FEED_SOURCES_MAX) : FEED_SOURCES_MAX;
+  const max = feedSourcesLimit(form.feed, plan);
   const key = name.toLowerCase();
   const has = form.feedSources.some((n) => n.toLowerCase() === key);
   if (has) return { form: { ...form, feedSources: form.feedSources.filter((n) => n.toLowerCase() !== key) } };
-  if (form.feedSources.length >= max) return { error: plan ? sourcesLimitText(plan) : `Ko'pi bilan ${max} ta guruh tanlash mumkin` };
+  if (form.feedSources.length >= max) return { error: plan ? sourcesLimitText(plan, form.feed) : `Ko'pi bilan ${max} ta guruh tanlash mumkin` };
   return { form: { ...form, feedSources: [...form.feedSources, name] } };
 }
 
@@ -111,7 +123,8 @@ export function toggleFeedSource(form, name, plan = null) {
 export const formNeedsVehicle = (form) => FEED_MODES[form.feed]?.vehicle ?? true;
 export const formUsesGroups = (form) => Boolean(FEED_MODES[form.feed]?.groups);
 // Filtrlar (qayerdan, transport turi) — mashinasiz (tezkor) rejimlarda
-export const formUsesFilters = (form) => !formNeedsVehicle(form);
+// («📣 hamma xabarlar» rejimida filtr yo'q — guruhda nima yozilsa, hammasi keladi)
+export const formUsesFilters = (form) => !formNeedsVehicle(form) && !FEED_MODES[form.feed]?.all;
 export const formUsesRegions = formUsesFilters;
 const toggled = (list = [], id) => (list.includes(id) ? list.filter((x) => x !== id) : [...list, id]);
 // Viloyat / transport turini belgilash / olib tashlash

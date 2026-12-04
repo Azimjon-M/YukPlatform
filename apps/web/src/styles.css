@@ -137,7 +137,34 @@ main {
   color: var(--header);
 }
 
-.section h2 + .hint {
+.section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0 0 10px;
+}
+
+.section-head h2 {
+  margin: 0;
+}
+
+.section-info {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.section h2 + .hint,
+.section-head + .hint {
   margin: -6px 0 10px;
 }
 
@@ -472,6 +499,20 @@ main {
 .seg button.on {
   background: var(--accent);
   color: var(--accent-text);
+}
+
+.seg button.locked {
+  opacity: 0.65;
+}
+
+.feed-account-notice p {
+  margin: 0 0 8px;
+}
+
+.feed-account-notice .notice-btn {
+  min-height: 38px;
+  padding: 6px 12px;
+  font-size: 13px;
 }
 
 .seg-count {

@@ -558,13 +558,19 @@ test("blok: id, username va raqamga; boshqa akkaunt o'sha username / raqam bilan
   assert.equal(store.banOf({ chatId: 1 }), null);
   assert.equal(store.banDriver(99), null, "yo'q foydalanuvchi");
 
-  assert.deepEqual(store.banDriver(1), { kind: "id", value: "1", chatId: 1, at: store.banOf({ chatId: 1 }).at });
+  assert.deepEqual(store.banDriver(1), { kind: "id", value: "1", chatId: 1, at: store.banOf({ chatId: 1 }).at, reason: null });
   assert.equal(store.banOf({ chatId: 2, username: "ALI_haydovchi" }).kind, "username", "username katta-kichik harfsiz");
   assert.equal(store.banOf({ chatId: 3, phone: "+998901112233" }).kind, "phone");
   assert.equal(store.banOf({ chatId: 4, username: "@begona" }), null);
   assert.deepEqual(store.activeUsers("haydovchi").map((u) => u.chatId), [4], "bloklanganlarga yuk va ogohlantirish bormaydi");
   const rows = Object.fromEntries(store.listDrivers().map((d) => [d.chatId, d.banned?.by ?? null]));
   assert.deepEqual(rows, { 1: "id", 2: "username", 3: "phone", 4: null });
+
+  // Sabab bilan bloklash (2026-11-27): listDrivers, banOf va tarixda saqlanadi
+  const withReason = store.banDriver(1, { reason: "Qoidabuzarlik" });
+  assert.equal(withReason.reason, "Qoidabuzarlik");
+  assert.equal(store.banOf({ chatId: 2, username: "ali_haydovchi" }).reason, "Qoidabuzarlik");
+  assert.equal(store.listDrivers().find((d) => d.chatId === 1).banned.reason, "Qoidabuzarlik");
 
   // 2-akkauntni blokdan chiqarish — faqat uni bloklab turgan username yozuvi o'chadi, 1 bloklangan qoladi
   assert.equal(store.unbanDriver(2), 1);
@@ -575,7 +581,11 @@ test("blok: id, username va raqamga; boshqa akkaunt o'sha username / raqam bilan
   assert.equal(store.unbanDriver(1), 0);
   assert.deepEqual(
     store.driverDetails(1).events.filter((e) => /banned/.test(e.type)).map((e) => [e.type, e.detail]),
-    [["unbanned", null], ["banned", { username: "Ali_Haydovchi", phone: "+998901112233" }]],
+    [
+      ["unbanned", null],
+      ["banned", { username: "Ali_Haydovchi", phone: "+998901112233", reason: "Qoidabuzarlik" }],
+      ["banned", { username: "Ali_Haydovchi", phone: "+998901112233" }],
+    ],
   );
   const before = store.changeMarks().drivers;
   store.banDriver(4);

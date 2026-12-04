@@ -158,7 +158,7 @@ function PaymentRow({ payment, onChanged }) {
   );
 }
 
-export function PlansCard({ onChanged }) {
+export function PlansCard({ onChanged, collapsible = true }) {
   const settings = useApi(() => get("/api/plan-settings"), []);
   const payments = useApi(() => get("/api/payments"), [], { live: ["drivers"] });
   const items = payments.data?.items ?? [];
@@ -171,12 +171,14 @@ export function PlansCard({ onChanged }) {
     payments.reload();
     onChanged?.();
   };
+  const hint = waiting ? `${waiting} ta to'lov tasdiq kutmoqda` : unset ? "narx va rekvizitlarni kiriting" : `${formatNumber(items.length)} ta to'lov`;
   return (
     <Card
       title="💳 Obuna va to'lovlar"
-      collapsible
-      defaultOpen={waiting > 0 || Boolean(unset)}
-      hint={waiting ? `${waiting} ta to'lov tasdiq kutmoqda` : unset ? "narx va rekvizitlarni kiriting" : `${formatNumber(items.length)} ta to'lov`}
+      collapsible={collapsible}
+      {...(collapsible
+        ? { defaultOpen: waiting > 0 || Boolean(unset), hint }
+        : { actions: <span className="muted small">{hint}</span> })}
     >
       <p className="muted small">
         Foydalanuvchi yordamchi akkauntga (Sarvar) yozib, obunani tanlaydi, to'laydi va chek rasmini yuboradi. Chek ishonchli ko'rinsa — obuna darhol

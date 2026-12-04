@@ -1,6 +1,7 @@
 // Boshqaruv markazi API'si (Express). Faqat shu kompyuterdan ochiladi (127.0.0.1).
 // Ma'lumot @yuk/store dan (bot va collector bilan bitta baza), jarayonlar processes.js dan.
 // Javoblarda kalit va tokenlar hech qachon bo'lmaydi — faqat "yozilganmi" (true/false).
+import { clientIp } from "./clientIp.js";
 import { REQUIRED_MAX, resolveRequiredChat } from "./requiredChats.js";
 import { readChats } from "./botMessage.js";
 import { existsSync } from "node:fs";
@@ -59,7 +60,7 @@ const httpError = (status, message) => Object.assign(new Error(message), { statu
 
 // Tunnel / nginx orqali kelgan so'rovda haqiqiy manzil sarlavhada boladi (Cloudflare — cf-connecting-ip, nginx — x-forwarded-for).
 // Login urinishlarini shu manzil bo'yicha sanaymiz.
-const clientIp = (req) => req.get("cf-connecting-ip") || req.get("x-forwarded-for")?.split(",")[0].trim() || req.socket?.remoteAddress || "?";
+// (clientIp.js: cf-connecting-ip ga faqat so'rov tunneldan kelganda ishoniladi)
 
 // HTTPS orqali keldimi (nginx/tunnel sarlavhasi yoki shu serverning o'zi) — cookie'ga Secure shunday qo'shiladi
 const isHttps = (req) => req.secure || (req.get("x-forwarded-proto") ?? "").split(",")[0].trim() === "https";
@@ -191,10 +192,29 @@ export function createApp({
       res.json({ ok: true });
     });
 
+    // Qolgan barcha /api so'rovi — sessiya bilan. /live (SSE) ham: EventSource cookie yuboradi, sarlavha qo'sha olmaydi.
+    // Parol HALI qo'yilmagan bo'lsa (yangi o'rnatish, sinov) — eshik ochiq qoladi: birinchi parolni qo'yish
+    // uchun sahifa ochilishi kerak. Parol qo'yilishi bilan hamma so'rov sessiyaga bog'lanadi.
+    api.use((req, res, next) => {
+      if (!guard.status().configured) return next();
+      const token = requestToken(req, guard.cookieName);
+      if (token && guard.verify(token)) return next();
+      return next(httpError(401, "Kirish muddati tugagan — qaytadan kiring"));
+    });
+
+    // Parol almashsa eski tokenlar yaroqsiz bo'ladi (boshqa joyda ochiq qolgan yoki o'g'irlangan sessiya uziladi) —
+    // almashtirgan odamning o'ziga yangi cookie beriladi, u kirgan holda qoladi
+    const keepSignedIn = (req, res) => {
+      const fresh = guard.renew(requestToken(req, guard.cookieName));
+      if (fresh) adminCookie(res, req, fresh.token, Math.round((fresh.expiresAt - Date.now()) / 1000));
+    };
+    // Quyidagi ikkitasi 2026-12-04 gacha sessiya tekshiruvidan OLDIN turardi: kirmagan odam ham «eski parol» ni cheksiz
+    // sinab, topsa — login va parolni almashtirib, panelni egallab olishi mumkin edi. Endi faqat kirgan odam uchun
     // Parolni almashtirish — faqat kirgan odam (eski parolni bilgan holda)
     api.post("/password", (req, res) => {
       const answer = guard.change({ oldPassword: req.body?.oldPassword, password: req.body?.password, repeat: req.body?.repeat, ip: clientIp(req) });
       if (answer.error) return res.status(answer.status).json({ error: answer.error });
+      keepSignedIn(req, res);
       res.json({ ok: true });
     });
 
@@ -210,18 +230,10 @@ export function createApp({
         ip: clientIp(req),
       });
       if (answer.error) return res.status(answer.status).json({ error: answer.error });
+      keepSignedIn(req, res);
       res.json({ ok: true, login: answer.login });
     });
 
-    // Qolgan barcha /api so'rovi — sessiya bilan. /live (SSE) ham: EventSource cookie yuboradi, sarlavha qo'sha olmaydi.
-    // Parol HALI qo'yilmagan bo'lsa (yangi o'rnatish, sinov) — eshik ochiq qoladi: birinchi parolni qo'yish
-    // uchun sahifa ochilishi kerak. Parol qo'yilishi bilan hamma so'rov sessiyaga bog'lanadi.
-    api.use((req, res, next) => {
-      if (!guard.status().configured) return next();
-      const token = requestToken(req, guard.cookieName);
-      if (token && guard.verify(token)) return next();
-      return next(httpError(401, "Kirish muddati tugagan — qaytadan kiring"));
-    });
   }
 
   // Jonli yangilanish: ochiq sahifaga «drivers o'zgardi» kabi xabarlar (SSE, live.js). Ma'lumotning o'zi — oddiy GET'larda
@@ -318,8 +330,14 @@ export function createApp({
     if ("blocked" in body) {
       const blocked = bool(body.blocked, "blocked");
       if (blocked && isAdmin(driver, parseAdminIds(env.ADMIN_IDS))) throw httpError(409, "Adminni bloklab bo'lmaydi — avval admin huquqini oling");
-      if (blocked) store.banDriver(chatId);
-      else store.unbanDriver(chatId);
+      const reason = typeof body.reason === "string" ? body.reason.trim().slice(0, 500) || null : null;
+      if (blocked) {
+        store.banDriver(chatId, { reason });
+        store.addBotNotice?.(chatId, "banned");
+      } else {
+        store.unbanDriver(chatId);
+        store.addBotNotice?.(chatId, "unbanned");
+      }
       res.json({ ...store.getDriver(chatId), banned: store.banOf(store.getDriver(chatId)) });
       return;
     }
@@ -328,7 +346,7 @@ export function createApp({
       if (!PLAN_IDS.includes(body.plan)) throw httpError(400, `plan: ${PLAN_IDS.join(" | ")}`);
       // days — necha kunga (berilmasa yoki 0 — muddatsiz)
       const days = Number(body.days) > 0 ? Math.min(3660, Math.round(Number(body.days))) : null;
-      res.json(store.saveDriver(chatId, { plan: body.plan, planUntil: days ? Date.now() + days * 86_400_000 : null, why: "admin" }));
+      res.json(store.saveDriver(chatId, { plan: body.plan, planUntil: days ? Date.now() + days * 86_400_000 : null, planDays: days, why: "admin" }));
       return;
     }
     if (!("isAdmin" in body)) throw httpError(400, "isAdmin, plan yoki blocked kerak");
@@ -374,7 +392,7 @@ export function createApp({
       for (const other of store.listPayments({ status: "open", chatId: before.chatId })) store.decidePayment(other.id, false, reason);
       if (user && user.plan !== "free") store.saveDriver(before.chatId, { plan: "free", why: "admin" });
       if (user && !isAdmin(user, parseAdminIds(env.ADMIN_IDS))) {
-        store.banDriver(before.chatId);
+        store.banDriver(before.chatId, { reason });
         banned = true;
       }
       // Avval tasdiqlangan to'lov — yordamchi foydalanuvchiga qayta yozishi uchun holat «rad etilgan» ga o'tadi

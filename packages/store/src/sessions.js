@@ -43,6 +43,11 @@ export function createSessions(secret, { now = () => Date.now(), ttlS = SESSION_
     },
     // → uid yoki null (buzilgan, boshqa kalit bilan imzolangan yoki muddati o'tgan)
     verify(token) {
+      return this.read(token)?.uid ?? null;
+    },
+    // → { uid, sid } yoki null. sid — ilova qurilmasiga berilgan token belgisi (bo'lmasa null): qurilma chiqarilganini
+    // tekshirish uchun (public.js) — so'rovda X-App-Version bor-yo'qligiga qaramay
+    read(token) {
       if (typeof token !== "string" || token.length > 512) return null;
       const [body, signature, extra] = token.split(".");
       if (!body || !signature || extra !== undefined) return null;
@@ -50,9 +55,9 @@ export function createSessions(secret, { now = () => Date.now(), ttlS = SESSION_
       const given = Buffer.from(signature);
       if (expected.length !== given.length || !timingSafeEqual(expected, given)) return null;
       try {
-        const { uid, exp } = JSON.parse(Buffer.from(body, "base64url").toString("utf8"));
+        const { uid, exp, sid } = JSON.parse(Buffer.from(body, "base64url").toString("utf8"));
         if (!Number.isSafeInteger(uid) || !(exp > now() / 1000)) return null;
-        return uid;
+        return { uid, sid: typeof sid === "string" ? sid : null };
       } catch {
         return null;
       }

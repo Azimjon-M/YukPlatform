@@ -14,11 +14,12 @@ import { createAiQueries } from "./ai.js";
 import { AUTO_PRO_SQL, createTgAccountQueries, hashPhone } from "./tgAccounts.js";
 import { createFeedQueries, migrateFeed } from "./feed.js";
 import { createPlanQueries, effectivePlan, migratePlans } from "./plans.js";
-import { createReferralQueries } from "./referrals.js";
 import { createAppLoginQueries } from "./appLogins.js";
 import { createAppDeviceQueries } from "./appDevices.js";
 import { createPushQueries } from "./push.js";
 import { createLoadChatQueries } from "./loadChatLog.js";
+import { createDirectChatQueries } from "./directChats.js";
+import { createReferralQueries } from "./referrals.js";
 
 export { acquireRunLock, BEAT_MS, isAlive, readRunLock, removeRunLock, RUN_DIR } from "./lock.js";
 export { decryptText, encryptText, keyHint, loadSecret, SECRET_FILE } from "./secrets.js";
@@ -165,6 +166,7 @@ CREATE TABLE IF NOT EXISTS bans (
   kind TEXT NOT NULL,
   value TEXT NOT NULL,
   chat_id INTEGER,
+  reason TEXT,
   created_at INTEGER NOT NULL,
   PRIMARY KEY (kind, value)
 );
@@ -443,10 +445,22 @@ function migrate(db) {
   // control — boshqaruv markazining buyruqlari (JSON): { wakeAt, healthResetAt }. Bot faqat o'qiydi, data ni esa bot yozadi
   const slots = db.prepare("PRAGMA table_info(ai_slots)").all().map((c) => c.name);
   if (!slots.includes("control")) db.exec("ALTER TABLE ai_slots ADD COLUMN control TEXT");
+
+  // bans.reason (2026-11-27): bloklash tavfsifi (sababi) — foydalanuvchiga botda va ilovada ko'rsatiladi
+  const bans = db.prepare("PRAGMA table_info(bans)").all().map((c) => c.name);
+  if (!bans.includes("reason")) db.exec("ALTER TABLE bans ADD COLUMN reason TEXT");
 }
 
 const json = (value) => (value == null ? null : JSON.stringify(value));
-const parse = (text) => (text == null ? null : JSON.parse(text));
+// Buzuq qiymat (yarim yozilgan, qo'lda tahrirlangan) — null: bitta buzuq qator hamma foydalanuvchini o'qishni yiqitmasin
+const parse = (text) => {
+  if (text == null) return null;
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+};
 
 // Ustunlar qo'shilishidan oldin (2026-11-07 kunduzi) hisobdan chiqqanlar: rol va profil bo'sh, `profiles` da esa
 // sozlamalari bor — bunga faqat signOut olib keladi (rol almashtirish rolni doim qo'yadi). Vaqti — yozuvning oxirgi
@@ -482,6 +496,7 @@ function driverRow(row, time = Date.now()) {
     active: row.active === 1,
     plan: effectivePlan(row, time),
     planUntil: effectivePlan(row, time) === "free" ? null : (row.plan_until ?? null), // obuna qachongacha (NULL — muddatsiz)
+    planDays: effectivePlan(row, time) === "free" || row.plan_until == null ? null : (row.plan_days ?? null),
     autoPro: row.auto_pro === 1, // o'z Telegram akkauntini ulagan (AUTO_PRO_SQL; nomi eskidan — 2026-11-27 dan Pro bermaydi)
     isAdmin: row.is_admin === 1,
     phone: row.phone ?? null,
@@ -642,8 +657,6 @@ export function openStore({ file = DEFAULT_DB_FILE, now = () => Date.now() } = {
     // Haydovchining tezkor rejimi: asl matn bilan kimga ketgani, «Mening guruhlarim» ro'yxati (feed.js)
     ...createFeedQueries(db, now),
     ...createPlanQueries(db, now),
-    // Do'stlarni taklif qilish: havola, a'zolik hisobi, Pro mukofoti (referrals.js)
-    ...createReferralQueries(db, now),
     // Ilovaga bot orqali kirish kodlari (appLogins.js)
     ...createAppLoginQueries(db, now),
     // Ilova qurilmalari — ko'pi bilan 2 ta (appDevices.js)
@@ -651,6 +664,10 @@ export function openStore({ file = DEFAULT_DB_FILE, now = () => Date.now() } = {
     // Ilova bildirishnomalari: telefon tokenlari (push.js)
     ...createPushQueries(db, now),
     ...createLoadChatQueries(db, now),
+    // Ilova ichidagi @username orqali shaxsiy chatlar (directChats.js)
+    ...createDirectChatQueries(db, now, NOT_BANNED),
+    // Do'stlarni taklif qilish: havola, a'zolik hisobi, Pro mukofoti (referrals.js)
+    ...createReferralQueries(db, now),
 
     // --- E'lonlar navbati ---
     // Yangi e'lonni navbatga qo'yadi. Shu matn dedupeWindowMs ichida bo'lgan bo'lsa — "duplicate", AI'ga bormaydi.
@@ -888,7 +905,10 @@ export function openStore({ file = DEFAULT_DB_FILE, now = () => Date.now() } = {
       q.insertDriver.run(chatId, fields.name ?? null, fields.username ?? null, time, time);
       const columns = { name: fields.name, username: fields.username, active: fields.active, role: fields.role, plan: fields.plan };
       // Obuna qo'lda berilsa (boshqaruv markazi) — muddat: planUntil (ms) yoki muddatsiz (plans.js)
-      if (fields.plan !== undefined) columns.plan_until = fields.plan === "free" ? null : (fields.planUntil ?? null);
+      if (fields.plan !== undefined) {
+        columns.plan_until = fields.plan === "free" ? null : (fields.planUntil ?? null);
+        columns.plan_days = fields.plan === "free" || columns.plan_until == null ? null : (fields.planDays ?? null);
+      }
       if ("profile" in fields) columns.profile = json(fields.profile);
       if ("profiles" in fields) columns.profiles = json(fields.profiles);
       if ("draft" in fields) columns.draft = json(fields.draft);
@@ -1044,27 +1064,32 @@ export function openStore({ file = DEFAULT_DB_FILE, now = () => Date.now() } = {
       return true;
     },
 
-    // --- Blok (boshqaruv markazidan; bot va web bloklanganga «Uzr, sizga xizmat ko'rsata olmaymiz!» deydi) ---
-    // Bloklanganmi: id, username yoki raqamdan biri ro'yxatda bo'lsa → { kind, value, chatId, at } (birinchi mos), yo'q — null.
+    // --- Blok (boshqaruv markazidan; bot va web bloklanganga sababini ko'rsatadi) ---
+    // Bloklanganmi: id, username yoki raqamdan biri ro'yxatda bo'lsa → { kind, value, chatId, at, reason } (birinchi mos), yo'q — null.
     // username — Telegram'dan kelgan hozirgisi (bazadagi eskirgan bo'lishi mumkin), phone — bazadagi (o'zi ulashgan)
     banOf({ chatId = null, username = null, phone = null } = {}) {
       const order = { id: 0, username: 1, phone: 2 };
       const found = banKeys({ chatId, username, phone })
-        .map((key) => db.prepare("SELECT kind, value, chat_id, created_at FROM bans WHERE kind = ? AND value = ?").get(key.kind, key.value))
+        .map((key) => db.prepare("SELECT kind, value, chat_id, reason, created_at FROM bans WHERE kind = ? AND value = ?").get(key.kind, key.value))
         .filter(Boolean)
         .sort((a, b) => order[a.kind] - order[b.kind])[0];
-      return found ? { kind: found.kind, value: found.value, chatId: found.chat_id, at: found.created_at } : null;
+      return found ? { kind: found.kind, value: found.value, chatId: found.chat_id, at: found.created_at, reason: found.reason ?? null } : null;
     },
 
-    // Bloklash: shu foydalanuvchining id, username va raqami ro'yxatga. → banOf natijasi (yo'q foydalanuvchi — null)
-    banDriver(chatId) {
+    // Bloklash: shu foydalanuvchining id, username va raqami ro'yxatga (reason — ixtiyoriy tavfsif). → banOf natijasi (yo'q — null)
+    banDriver(chatId, opts = {}) {
       const user = this.getDriver(chatId);
       if (!user) return null;
+      const raw = typeof opts === "string" ? opts : opts?.reason;
+      const reason = typeof raw === "string" ? raw.trim().slice(0, 500) || null : null;
       const keys = banKeys(user);
-      const add = db.prepare("INSERT OR IGNORE INTO bans (kind, value, chat_id, created_at) VALUES (?, ?, ?, ?)");
+      const add = db.prepare(
+        `INSERT INTO bans (kind, value, chat_id, reason, created_at) VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT (kind, value) DO UPDATE SET chat_id = excluded.chat_id, reason = excluded.reason, created_at = excluded.created_at`,
+      );
       const time = now();
-      for (const key of keys) add.run(key.kind, key.value, chatId, time);
-      this.logEvent(chatId, "banned", { username: user.username ?? null, phone: user.phone ?? null });
+      for (const key of keys) add.run(key.kind, key.value, chatId, reason, time);
+      this.logEvent(chatId, "banned", { username: user.username ?? null, phone: user.phone ?? null, ...(reason ? { reason } : {}) });
       return this.banOf(user);
     },
 

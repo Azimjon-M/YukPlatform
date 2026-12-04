@@ -288,7 +288,13 @@ async function main() {
   log(requiredNow.length
     ? `A'zolik: bot faqat ${requiredNow.join(" va ")} a'zolariga ishlaydi (boshqaruv markazi → «🔒 A'zolik»)`
     : "A'zolik: tekshirilmaydi, bot hammaga ishlaydi (yoqish: boshqaruv markazi → «🔒 A'zolik»)");
-  worker.start();
+  // Ishchi kutilmagan xato bilan to'xtasa — jarayon yiqilmaydi, qayta ishga tushadi
+  const runWorker = () =>
+    Promise.resolve(worker.start()).catch((error) => {
+      console.error(`Ishchi to'xtadi: ${error?.stack ?? error} — 5 soniyadan keyin qayta ishga tushadi`);
+      setTimeout(runWorker, 5000);
+    });
+  runWorker();
   idle.start();
   // «Menu» tugmasi faqat rol tanlaganlarda (commands.js): fonda — bot javob berishini kutib turmasin
   commands.start();

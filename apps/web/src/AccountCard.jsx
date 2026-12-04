@@ -5,8 +5,7 @@
 // O'chirish — serverda hamma ma'lumot (DELETE /pub/me, botdagi /ochirish bilan bir xil).
 import { useState } from "react";
 import { deleteMe, signOut } from "./api.js";
-import { confirmAction, haptic, openLink, showAlert } from "./telegram.js";
-import { PLAN_ABOUT, SITE_URL, buyUrl } from "./feedGroups.js";
+import { confirmAction, haptic, showAlert } from "./telegram.js";
 import { Section } from "./ui.jsx";
 
 const LOGOUT_QUESTION =
@@ -36,23 +35,6 @@ export function AccountCard({ me, onSignedOut, onDeleted }) {
   return (
     <Section title="👤 Hisob">
       {who && <p className="account-who">Telegram: {who}</p>}
-      {/* Obuna (2026-11-27: Free / Pro / Max) — admin beradi */}
-      {me.role !== "yuk_beruvchi" && (
-        <>
-          <p className="hint">Obuna: {PLAN_ABOUT[me.plan] ?? PLAN_ABOUT.free}</p>
-          {me.plan !== "max" && (
-            <p className="hint">
-              <a href={buyUrl(me.plan === "pro" ? "max" : "pro")} onClick={(e) => openLink(buyUrl(me.plan === "pro" ? "max" : "pro"), e)}>
-                {me.plan === "pro" ? "💎 Max'ga o'tish" : "⭐ Obuna olish"} — yordamchiga yozing
-              </a>
-              {" · "}
-              <a href={SITE_URL} onClick={(e) => openLink(SITE_URL, e)}>
-                narxlar
-              </a>
-            </p>
-          )}
-        </>
-      )}
       <div className="account-actions">
         <button type="button" className="secondary" disabled={Boolean(busy)} onClick={() => run("logout", LOGOUT_QUESTION, signOut, onSignedOut)}>
           {busy === "logout" ? "Chiqilyapti..." : "🚪 Chiqish"}
@@ -64,7 +46,7 @@ export function AccountCard({ me, onSignedOut, onDeleted }) {
       <p className="hint">
         Chiqish — bot yuk yubormaydi, qayta kirganingizda «Ro'yxatdan o'tish» dan boshlanadi, sozlamalaringiz esa saqlanib
         qoladi. O'chirish — hammasi butunlay o'chadi.{" "}
-        {me.profile && "Vaqtincha kerak bo'lmasa — tepadagi «⏸ Pauza» yetarli."}
+        {me.profile && "Vaqtincha kerak bo'lmasa — yuklar lentasi tepasidagi yoki botdagi «⏸ Pauza» yetarli."}
       </p>
     </Section>
   );

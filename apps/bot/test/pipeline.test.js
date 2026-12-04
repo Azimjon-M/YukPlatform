@@ -803,6 +803,23 @@ test("tezkor: yuk e'loni AI'siz, asl matn bilan — tezkorga hamma guruhdan, gur
   assert.ok(logs.some((m) => /#\d+ @yuk_guruh2: ⚡ 3 ta haydovchiga asl matn bilan/.test(m)));
 });
 
+test("«📣 hamma xabarlar» (2026-12-04): tanlangan guruhdagi quruq gap va aloqasiz xabar ham boradi, boshqa guruhdan — yo'q", async () => {
+  for (const sortingOff of [false, true]) {
+    const { store, deps, raw, post } = rawSetup();
+    deps.pool = noAi;
+    deps.sortingOff = sortingOff;
+    store.saveDriver(10, { role: "haydovchi", profile: { ...RAW_BASE, feed: { mode: "guruh_hammasi", sources: ["@yuk_guruh2"], regions: ["andijon"] } }, active: true });
+    post("@yuk_guruh2", 1, CHAT_TEXT);
+    post("@yuk_guruh2", 2, "Bugun yo'l yopiq ekan"); // telefon ham, yuk ham yo'q
+    post("@g", 3, CHAT_TEXT.replace("0003", "0009"));
+    post("@g", 4, LOAD_TEXT);
+    await createWorker(deps, { log: () => {} }).runOnce();
+    const mine = raw.filter(([c]) => c === 10).map(([, id]) => id).sort();
+    assert.deepEqual(mine, [1, 2], `faqat tanlangan guruh, hammasi (sortingOff=${sortingOff})`);
+    assert.equal(raw.some(([c, id]) => c !== 10 && (id === 1 || id === 2)), false, "boshqa rejimdagilarga quruq gap bormaydi");
+  }
+});
+
 test("tezkor: o'zi tanlagan guruhdan chet el yuki ham keladi", async () => {
   const { deps, raw, post } = rawSetup();
   deps.pool = noAi;

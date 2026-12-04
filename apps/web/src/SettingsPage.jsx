@@ -41,6 +41,8 @@ import {
   manyClassesPicked,
   profileFromForm,
   selectFeed,
+  fitFeedSources,
+  feedSourcesLimit,
   toggleFeedSource,
   toggleClass,
   showSides,
@@ -108,7 +110,7 @@ function SizeInput({ label, value, onChange }) {
 
 // me — serverdagi foydalanuvchi (null — server bilan aloqa yo'q); initialProfile — bot manzilda bergan (?p=)
 // scope — yo'nalish doirasi; onSaved(me) — server saqlagach; roleLine — «Siz: haydovchi · Rolni almashtirish» qatori
-export function SettingsPage({ me, initialProfile, scope, onSaved, roleLine = null }) {
+export function SettingsPage({ me, initialProfile, scope, onSaved, roleLine = null, onConnectTg = null }) {
   const online = Boolean(me);
   const profile = me?.profile ?? initialProfile ?? null;
   const [registering] = useState(() => !profile); // ochilganda profil yo'q edi — qadamlar
@@ -252,14 +254,17 @@ export function SettingsPage({ me, initialProfile, scope, onSaved, roleLine = nu
       {!online && inTelegram && !canSendData && <div className="notice">{OPEN_FROM_MENU}</div>}
 
       {show("feed") && (
-        <Section id="feed" title="🎛 Qaysi e'lonlar kelsin?" hint="Yuk e'lonlari guruhda chiqishi bilan keladi, quruq gap tashlanadi." error={errorFor("feed")}>
+        <Section id="feed" title="🎛 Qaysi e'lonlar kelsin?" hint={FEED_MODES[form.feed]?.all ? "Tanlangan guruhlarda nima yozilsa — hammasi keladi: yuk e'loni bo'lmasa ham." : "Yuk e'lonlari guruhda chiqishi bilan keladi, quruq gap tashlanadi."} error={errorFor("feed")}>
           <Chips
             layout="list"
             options={FEED_OPTIONS}
             selected={(id) => form.feed === id}
             onPick={(id) => {
               setProblem(null);
-              setForm((f) => selectFeed(f, id));
+              // «📣 hamma xabarlar» rejimida guruhlar soni kichik (Free 3, Pro 10, Max 20) — ortiqchasi olib tashlanadi
+              const fitted = fitFeedSources(selectFeed(form, id), me?.plan ?? null);
+              setForm(fitted.form);
+              if (fitted.cut) showAlert(`Bu rejimda ko'pi bilan ${fitted.max} ta guruh tanlash mumkin — birinchi ${fitted.max} tasi qoldirildi.`);
               // Bir sahifali filtrda: guruh rejimi tanlansa — ro'yxat chizilgach unga silliq suriladi
               if (!registering && FEED_MODES[id]?.groups) scrollToGroups();
             }}
@@ -270,7 +275,7 @@ export function SettingsPage({ me, initialProfile, scope, onSaved, roleLine = nu
       {/* Guruhlar — rejim ostida (2026-11-27, Azimjon: «Faqat mening guruhlarimdan» tanlansa guruh tanlash pastda qolib
           topilmasdi); rejim tanlanganda shu bo'limga silliq suriladi */}
       {show("groups") && (
-        <FeedGroups online={online} chosen={form.feedSources} onToggle={pickGroup} error={errorFor("groups")} onList={setGroupList} />
+        <FeedGroups online={online} chosen={form.feedSources} limit={feedSourcesLimit(form.feed, me?.plan ?? null)} onToggle={pickGroup} error={errorFor("groups")} onList={setGroupList} onConnectTg={onConnectTg} />
       )}
 
       {show("trucks") && (

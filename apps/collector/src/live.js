@@ -14,7 +14,7 @@
 //   Bir xabar bir necha yo'ldan kelsa ham bazaga bir marta yoziladi (posts: UNIQUE source + message_id).
 // Kim a'zo — har membershipMs (10 daq) da bitta so'rov bilan tekshiriladi.
 import { setTimeout as wait } from "node:timers/promises";
-import { extractPhones } from "@yuk/parser";
+import { extractPhones, fastLook } from "@yuk/parser";
 import { DEFAULT_DEDUPE_WINDOW_MS, telegramUsername } from "@yuk/shared";
 import { MAIN_TG_ACCOUNT } from "@yuk/store";
 import { CLOSED_PROBE, MISSING_ERROR, PROBE, judgeClosed, judgeProbe } from "./probe.js";
@@ -50,7 +50,16 @@ export async function pollSource(source, reader, store, { minLength = 20, backfi
   const messages = await reader.since(source, cursor);
   for (const message of messages) {
     cursor = Math.max(cursor, message.id);
-    const result = addMessage(source, message, store, { minLength, dedupeWindowMs, via: "poll", media: reader.media });
+    // Bitta g'alati xabar (tahlil yoki yozishda xato) guruhni to'xtatib qo'ymasin: u tashlab ketiladi, kursor davom etadi —
+    // aks holda har safar yana o'sha xabarga urilib, guruh umuman o'qilmay qolardi
+    let result = null;
+    try {
+      result = addMessage(source, message, store, { minLength, dedupeWindowMs, via: "poll", media: reader.media });
+    } catch (error) {
+      counts.failed = (counts.failed ?? 0) + 1;
+      console.error(`${label} #${message.id}: xabar tashlab ketildi — ${error.message}`);
+      continue;
+    }
     if (result === "short") counts.short++;
     else if (result === "media") counts.media = (counts.media ?? 0) + 1;
     else if (result) counts[result.status === "duplicate" ? "duplicate" : "added"]++;
@@ -70,7 +79,8 @@ export function addMessage(source, message, store, { minLength = 20, dedupeWindo
   const link = source.kind === "username" ? `https://t.me/${source.value}/${message.id}` : null;
   if (text.length < minLength) {
     if (message.media && media) return media.push({ source, label: sourceLabel(source), link, message, via, dedupeWindowMs }) ? "media" : "short";
-    return "short";
+    // Qisqa, lekin aniq yuk e'loni («Mebel bor», «Gilam bor 10 dona») — agar matn >= 7 belgi bo'lsa o'tkaziladi
+    if (text.length < 7 || fastLook(text).chatter) return "short";
   }
   const sender = telegramUsername(message.sender);
   // Yopiq guruh (2026-11-20, Azimjon: bog'lanish yo'li — raqam, username, Telegram ID, forward; bo'lmasa haydovchiga

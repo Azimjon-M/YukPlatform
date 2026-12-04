@@ -1191,6 +1191,70 @@ circle.truck-near {
   cursor: pointer;
 }
 
+/* Sozlamalar tepasidagi «⭐ Obuna» (PlanCard.jsx) */
+.plan-box {
+  padding: 10px 12px;
+  margin-bottom: 10px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--bg) 55%, var(--card));
+}
+
+.plan-box.is-paid {
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  background: color-mix(in srgb, var(--accent) 8%, var(--card));
+}
+
+.plan-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.plan-name {
+  font-size: 15px;
+}
+
+.plan-badge {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.plan-badge.is-free {
+  background: color-mix(in srgb, var(--hint) 15%, transparent);
+  color: var(--hint);
+}
+
+.plan-box .hint + .hint {
+  margin-top: 4px;
+}
+
+.plan-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  color: var(--accent);
+}
+
+.link-inline {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
 .danger {
   border-color: color-mix(in srgb, var(--error) 50%, transparent);
   color: var(--error);

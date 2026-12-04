@@ -14,6 +14,7 @@ CREATE INDEX IF NOT EXISTS push_tokens_chat ON push_tokens (chat_id);
 `;
 
 export const PUSH_TOKEN = /^[\w:.\-]{20,4096}$/;
+export const PUSH_TOKENS_MAX = 5; // bir odamning telefonlari (2 ta qurilma + qayta o'rnatishlar zaxirasi)
 
 export function createPushQueries(db, now) {
   db.exec(PUSH_SQL);
@@ -25,19 +26,29 @@ export function createPushQueries(db, now) {
          chat_id = excluded.chat_id, platform = excluded.platform, updated_at = excluded.updated_at`,
     ),
     all: db.prepare("SELECT token, chat_id, last_post_id FROM push_tokens ORDER BY chat_id"),
+    byChat: db.prepare("SELECT token FROM push_tokens WHERE chat_id = ?"),
+    // Bir odamda ko'pi bilan PUSH_TOKENS_MAX ta token (eng yangilari): kimdir minglab soxta token yozib, har 5 soniyada
+    // aylanadigan yuborish tsiklini og'irlashtirmasin
+    trim: db.prepare(
+      "DELETE FROM push_tokens WHERE chat_id = ? AND token NOT IN (SELECT token FROM push_tokens WHERE chat_id = ? ORDER BY updated_at DESC, rowid DESC LIMIT ?)",
+    ),
     cursor: db.prepare("UPDATE push_tokens SET last_post_id = ? WHERE token = ?"),
     drop: db.prepare("DELETE FROM push_tokens WHERE token = ?"),
+    dropForChat: db.prepare("DELETE FROM push_tokens WHERE token = ? AND chat_id = ?"),
     dropOf: db.prepare("DELETE FROM push_tokens WHERE chat_id = ?"),
   };
   return {
     savePushToken(chatId, token, platform = "android") {
       if (!PUSH_TOKEN.test(String(token))) throw new Error("Token noto'g'ri");
       q.save.run(String(token), Number(chatId), String(platform).slice(0, 16), now(), now());
+      q.trim.run(Number(chatId), Number(chatId), PUSH_TOKENS_MAX);
     },
     // → [{ token, chatId, lastPostId }]
     pushTokens: () => q.all.all().map((row) => ({ token: row.token, chatId: row.chat_id, lastPostId: row.last_post_id })),
+    pushTokensOf: (chatId) => q.byChat.all(Number(chatId)).map((row) => row.token),
     setPushCursor: (token, postId) => void q.cursor.run(Number(postId), token),
     dropPushToken: (token) => void q.drop.run(token),
+    dropPushTokenOf: (chatId, token) => void q.dropForChat.run(String(token), Number(chatId)),
     dropPushTokensOf: (chatId) => void q.dropOf.run(Number(chatId)),
   };
 }

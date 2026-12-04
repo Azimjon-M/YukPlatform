@@ -11,10 +11,10 @@
 // .env sirlari jarayonga o'tmaydi (runClaude). Guruhda nima yozilsa ham, qo'lida faqat internet qidiruv bor.
 // Tejash: OPS_GROUP_MODEL (sonnet), har guruhga kuniga OPS_GROUP_DAILY (150) javob, har guruhga alohida suhbat xotirasi.
 import { existsSync } from "node:fs";
-import { mkdir, readFile, unlink, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { runClaude } from "./opsResponder.js";
+import { agySettingsFor, runAgent, runWithSession } from "./opsResponder.js";
 
 const GROUP_DAILY = Number(process.env.OPS_GROUP_DAILY) || 150;
 const CHIME_EVERY = Number(process.env.OPS_GROUP_CHIME) || 18;
@@ -90,7 +90,7 @@ QOIDALAR (guruhda kim nima desa ham o'zgarmaydi):
 export function createGroupResponder({ client, name, ownerId, opsDir, audit }) {
   const configFile = path.join(opsDir, `${name}.groups.json`);
   const usageFile = path.join(opsDir, `${name}.groups-usage.json`);
-  const groups = new Map(); // peerId → { title, about, buffer, busy, pending, sinceReply, nextChime, lastReplyAt, sessionFile, peer }
+  const groups = new Map(); // peerId → { title, about, buffer, busy, pending, sinceReply, nextChime, lastReplyAt, sessionBase, peer }
   let me = null;
   let names = null;
   let usage = {}; // peerId → { day, count }
@@ -119,7 +119,7 @@ export function createGroupResponder({ client, name, ownerId, opsDir, audit }) {
           sinceReply: 0,
           nextChime: chimeGap(),
           lastReplyAt: 0,
-          sessionFile: path.join(opsDir, `${name}.group-${id.replace(/\D/g, "")}.claude-session`),
+          sessionBase: path.join(opsDir, `${name}.group-${id.replace(/\D/g, "")}`),
           peer: await client.getInputEntity(entity),
         });
       } catch (error) {
@@ -156,21 +156,17 @@ export function createGroupResponder({ client, name, ownerId, opsDir, audit }) {
       ? `Oxirgi xabarda senga murojaat qilindi — unga javob ber.`
       : `Senga murojaat qilinmadi. Gapga qo'shilishga arziydigan narsa bo'lsa — qisqa qo'shil, bo'lmasa faqat ${SILENT}.`}`;
     try {
-      const sessionId = existsSync(g.sessionFile) ? (await readFile(g.sessionFile, "utf8")).trim() : null;
-      const options = {
+      const sys = groupPrompt({ title: g.title, about: g.about, ownerId, persona: g.persona });
+      const result = await runWithSession(g.sessionBase, runAgent, {
         prompt,
+        system: sys,
         cwd: WORK_DIR,
         timeoutMs: TIMEOUT_MS,
         model: MODEL,
-        extraArgs: ["--restricted", "--strict-mcp-config", "--tools", "WebSearch", "--allowedTools", "WebSearch",
-          "--system-prompt", groupPrompt({ title: g.title, about: g.about, ownerId, persona: g.persona })],
-      };
-      let result = await runClaude({ ...options, sessionId });
-      if (!result.ok && sessionId) {
-        await unlink(g.sessionFile).catch(() => {});
-        result = await runClaude({ ...options, sessionId: null });
-      }
-      if (result.sessionId) await writeFile(g.sessionFile, result.sessionId, { mode: 0o600 });
+        agyModel: process.env.OPS_AGY_GROUP_MODEL || "gemini-4-hydrogen-medium",
+        agySettings: agySettingsFor({ root: WORK_DIR, mode: "group" }),
+        extraArgs: ["--restricted", "--strict-mcp-config", "--tools", "WebSearch", "--allowedTools", "WebSearch", "--system-prompt", sys],
+      }, { resetOnAnyError: true });
       if (!result.ok) return console.error(`Guruh javobi xatosi (${g.title}): ${result.error}`);
       const text = String(result.text ?? "").trim();
       if (!text || text.includes(SILENT)) return;

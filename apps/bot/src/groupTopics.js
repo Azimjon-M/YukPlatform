@@ -135,7 +135,9 @@ export function createGroupPoster({
 
   async function send(item) {
     const id = item.raw ? topicForTrucks(item.trucks) : topicFor(item.load);
-    const { text, keyboard } = message(item);
+    const built = message(item);
+    const keyboard = built.keyboard;
+    const text = String(built.text ?? "").toWellFormed(); // yarim emoji — Telegram butun xabarni rad etardi
     const options = { parse_mode: "HTML", link_preview_options: { is_disabled: true }, reply_markup: keyboard };
     await refreshChat();
     if (!forum) return await api.sendMessage(chat, text, options);

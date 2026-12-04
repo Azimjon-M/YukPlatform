@@ -510,3 +510,13 @@ test("pollParallel: sekin javob beradigan Telegram'da guruhlar parallel o'qiladi
   for (let i = 1; i < starts.length; i++) assert.ok(starts[i] - starts[i - 1] >= 15, "so'rovlar orasi gapMs dan kam emas");
   assert.equal(active, 0, "to'xtaganda hamma so'rov tugadi");
 });
+
+test("qisqa lekin aniq yuk e'loni («Mebel bor», «Gilam bor 10 dona») tushib qolmaydi; oddiy qisqa gap — short", () => {
+  const store = openStore({ file: ":memory:" });
+  assert.equal(addMessage(SOURCE, { id: 1, text: "Salom hammaga", date: 1, sender: "u1" }, store), "short");
+  const added = addMessage(SOURCE, { id: 2, text: "Mebel bor", date: 2, sender: "u2" }, store);
+  assert.equal(added.status, "new");
+  const added2 = addMessage(SOURCE, { id: 3, text: "Gilam bor 10 dona", date: 3, sender: "u3" }, store);
+  assert.equal(added2.status, "new");
+  assert.equal(store.takeNewPosts().length, 2);
+});

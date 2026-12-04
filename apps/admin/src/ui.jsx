@@ -337,10 +337,11 @@ export function ExpandRow({ lead = null, title, sub = null, side = null, childre
 
 // Kichik dumaloq rasm (haydovchi profili, guruh/kanal — /api/avatar/..., apps/api avatars.js). Rasm kelguncha va
 // umuman yo'q bo'lsa (404) — bosh harflar. badge — burchakdagi kichik belgi (🔒 yopiq guruh), online — yashil nuqta
-export function Avatar({ src, text, online = false, badge = null, className = "" }) {
+export function Avatar({ src, text, online = false, badge = null, tone = null, className = "" }) {
   const [state, setState] = useState("loading"); // loading | ok | none
+  const toneClass = tone != null ? `avatar-tone-${tone}` : "";
   return (
-    <span className={`avatar ${className}`} aria-hidden="true">
+    <span className={`avatar ${toneClass} ${className}`.trim()} aria-hidden="true">
       {state !== "ok" && <span className="avatar-text">{text}</span>}
       {src && state !== "none" && (
         <img src={src} alt="" loading="lazy" decoding="async" className={state === "ok" ? "is-loaded" : ""} onLoad={() => setState("ok")} onError={() => setState("none")} />

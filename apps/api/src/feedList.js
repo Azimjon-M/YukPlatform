@@ -12,7 +12,7 @@
 // natijani o'qiydi; tayyor bo'lmaganiga ko'pi bilan BUDGET_MS sarflaydi va shu yergacha (eng yangilari) bilan javob
 // beradi (partial: true) — qolganini fon tahlili bir necha soniyada yetkazadi.
 import { extractPhones, fastLook } from "@yuk/parser";
-import { appProfileOf, feedMode, filtersWanted, isClosedSource, planAllows, rawWanted } from "@yuk/shared";
+import { allWanted, appProfileOf, feedMode, feedTakesAll, filtersWanted, isClosedSource, maxAllSources, planAllows, rawWanted } from "@yuk/shared";
 
 const CACHE_MAX = 12_000;
 const SCAN_LONG = 5000; // 1 soatdan uzun oyna (ilova: 24 soat) — shuncha eng yangi e'lon
@@ -89,6 +89,10 @@ export function createFeedList({ store, now = Date.now, warm = true, clock = () 
     if (!active) return { minutes, active, total: 0, items: [] };
     const profile = appProfileOf(driver); // ilova filtri — botning rolidan mustaqil (roles.js)
     const guruhlarim = feedMode(profile) === "guruhlarim";
+    // «📣 Tanlangan guruhlardagi hamma xabarlar» (2026-12-04): o'sha guruhlarda nima yozilgan bo'lsa — hammasi; «yuk e'lonimi»,
+    // aloqa va filtr tekshiruvlari yo'q (bot pipeline.js fast bilan bir qoida). Guruhlar soni — obuna bo'yicha
+    const takesAll = feedTakesAll(profile);
+    const allLimit = maxAllSources(driver);
     const owners = new Map();
     const ownerOf = (source) => {
       if (!owners.has(source)) owners.set(source, store.sourceOwners?.(source) ?? []);
@@ -101,8 +105,9 @@ export function createFeedList({ store, now = Date.now, warm = true, clock = () 
     let partial = false;
     for (const post of store.recentPostsSince(now() - minutes * 60_000, scanLimit)) {
       if (guruhlarim && !rawWanted(profile, post.source)) continue;
+      if (takesAll && !allWanted(profile, post.source, allLimit)) continue;
       const closed = isClosedSource(post.source);
-      if (closed && !closedContact(post)) continue;
+      if (!takesAll && closed && !closedContact(post)) continue;
       // Obuna (roles.js): yopiq guruh — Max (hammasi) yoki Pro (o'ziniki); ovozli e'lon — faqat Pro/Max
       if (!planAllows(driver, { kind: "yuk", source: post.source, owners: closed ? ownerOf(post.source) : null, media: post.media })) continue;
       if (!cache.has(post.id)) {
@@ -117,7 +122,7 @@ export function createFeedList({ store, now = Date.now, warm = true, clock = () 
         freshCount++;
       }
       const { look, load } = lookOf(post);
-      if (look.chatter || !filtersWanted(profile, look)) continue;
+      if (!takesAll && (look.chatter || !filtersWanted(profile, look))) continue;
       const phones = extractPhones(post.text ?? "");
       if (!phones.length && closed && post.senderPhone) phones.push(post.senderPhone);
       items.push({

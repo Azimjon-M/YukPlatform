@@ -120,7 +120,21 @@ export function createReferralQueries(db, now) {
     db.prepare("SELECT invitee_id FROM referrals WHERE inviter_id = ? AND joined_at IS NOT NULL AND left_at IS NULL AND counted_at IS NULL ORDER BY joined_at, invitee_id").all(inviterId);
 
   // Hisobdagilar `per` taga yetgan bo'lsa — mukofot (bir nechta bo'lishi mumkin). → berilgan mukofotlar
+  // Bitta tranzaksiyada (BEGIN IMMEDIATE): bot va API — ikki alohida jarayon; ikkalasi bir vaqtda hisoblasa, o'sha
+  // do'stlar uchun mukofot ikki marta berilishi mumkin edi. Ichma-ich chaqirilsa (tashqi tranzaksiya ochiq) — o'zi ochmaydi
   function settle(inviterId) {
+    if (db.isTransaction) return settleNow(inviterId);
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      const given = settleNow(inviterId);
+      db.exec("COMMIT");
+      return given;
+    } catch (error) {
+      db.exec("ROLLBACK");
+      throw error;
+    }
+  }
+  function settleNow(inviterId) {
     const { enabled, per, days, monthLimit } = settings();
     const given = [];
     if (!enabled) return given;

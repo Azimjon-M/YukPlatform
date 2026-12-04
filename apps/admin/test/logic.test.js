@@ -32,6 +32,7 @@ test("router: /admin ostidagi sahifalar", () => {
   assert.equal(pathInApp("/%E0%A4%A"), null);
   assert.equal(routeFor("/admin/navbat").id, "queue", "eski manzil");
   assert.equal(routeFor("/admin/elonlar").id, "queue");
+  assert.equal(routeFor("/admin/obuna").id, "plans");
   assert.equal(routeFor("/admin/").id, "overview");
   assert.equal(routeFor("/admin/yoq"), null);
   assert.equal(hrefFor("/"), "/admin/");

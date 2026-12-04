@@ -43,8 +43,17 @@ export const GROUP_SCOPES = [
   { id: "own", label: "👤 Akkauntimdagi" },
 ];
 export const scopeOptions = (options, scope) => (scope === "own" ? options.filter((o) => o.own) : options);
+export const OWN_NO_ACCOUNT_HINT = "Ushbu rejim Telegram akkauntingizni ulaganingizdan so'ng ochiladi.";
 export const OWN_EMPTY_HINT =
   "Bu yerda o'zingiz ulagan Telegram akkauntingiz a'zo bo'lgan guruh va kanallar chiqadi. Akkauntni «⚙️ Sozlamalar» → «📡 Telegram akkaunt ulash» da ulang.";
+
+// «👤 Akkauntimdagi» bosilganda: Telegram akkaunti ulanmagan bo'lsa — rejimga o'tmaydi, ogohlantirish chiqadi
+export function selectGroupScope(nextScope, hasAccount) {
+  if (nextScope === "own" && hasAccount === false) {
+    return { scope: "all", needsAccount: true, message: OWN_NO_ACCOUNT_HINT };
+  }
+  return { scope: nextScope, needsAccount: false, message: null };
+}
 
 // «👤 Akkauntimdagi» → «🔒 Yopiq» bo'sh (2026-11-27, Azimjon: «Akkauntimdagi ni tanlasa ham Ochiq/Yopiq chiqarilishi kerak»)
 export const OWN_CLOSED_EMPTY_HINT =
@@ -66,11 +75,28 @@ export function pageOf(items, page, size = GROUPS_PAGE_SIZE) {
 // Obunalar (2026-11-27, @yuk/shared roles.js): Free — ochiq guruhlarning matnli e'lonlari, 30 ta guruh; Pro — + ovozli
 // e'lonlar va O'Z yopiq guruhlari, 100 ta; Max — hamma yopiq guruhlar, 300 ta. Obuna — yordamchi akkaunt orqali (SUPPORT: to'lov cheki), narxlar — yuk.gtpro.uz
 export const CLOSED_PRO_HINT =
-  "🔒 Yopiq guruhlaringizdagi e'lonlar ⭐ Pro obunada keladi (ovozli e'lonlar ham). Obuna olish: «⚙️ Sozlamalar» → «👤 Hisob».";
+  "🔒 Yopiq guruhlaringizdagi e'lonlar ⭐ Pro obunada keladi (ovozli e'lonlar ham). Obuna olish: «⚙️ Sozlamalar» → «⭐ Obuna».";
 // Obuna olish: yordamchi akkauntga yoziladi (to'laydi, chek yuboradi — apps/collector opsResponder.js); narxlar saytda
 export const SUPPORT = "YukExperti";
 export const SITE_URL = "https://yuk.gtpro.uz";
+export const PLANS_SITE_URL = `${SITE_URL}/#obunalar`;
 export const buyUrl = (plan = "pro") => `https://t.me/${SUPPORT}?text=${encodeURIComponent(`Assalomu alaykum! ${plan === "max" ? "Max" : "Pro"} obunasini olmoqchiman.`)}`;
+
+// Obuna amal qilish muddati ko'rinishi: ms > 0 → "27.12.2026 gacha", null → "Muddatsiz", undefined (eski API) → null
+export function formatPlanUntil(planUntil) {
+  if (typeof planUntil === "number" && Number.isFinite(planUntil) && planUntil > 0) {
+    const day = new Intl.DateTimeFormat("ru-RU", {
+      day: "2-digit",
+      month: "2-digit",
+      year: "numeric",
+      timeZone: "Asia/Tashkent",
+    }).format(planUntil);
+    return `${day} gacha`;
+  }
+  if (planUntil === null) return "Muddatsiz";
+  return null;
+}
+
 export const PLAN_ABOUT = {
   free: "Free — ochiq guruhlarning matnli e'lonlari, 30 tagacha guruh tanlash. ⭐ Pro: ovozli e'lonlar va o'z yopiq guruhlaringiz (100 ta guruh). 💎 Max: hamma yopiq guruhlar (300 ta), e'lon birinchi bo'lib sizga. Ikkalasida 24/7 yordamchi.",
   pro: "⭐ Pro — ovozli e'lonlar va o'z akkauntingizdagi yopiq guruhlar, 100 tagacha guruh tanlash. 💎 Max: boshqa yopiq guruhlar ham (300 ta), e'lon birinchi bo'lib sizga.",

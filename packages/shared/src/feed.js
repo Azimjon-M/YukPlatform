@@ -17,7 +17,7 @@
 import { REGIONS, REGION_IDS } from "./regions.js";
 import { truckFamily } from "./vehicles.js";
 
-export const FEED_MODE_IDS = ["saralangan", "tezkor", "hududim", "guruhlarim", "guruhlarim_plus"];
+export const FEED_MODE_IDS = ["saralangan", "tezkor", "hududim", "guruhlarim", "guruhlarim_plus", "guruh_hammasi"];
 // Tanlab bo'ladigan rejimlar (2026-11-19, Azimjon: «hamma tezkor rejimda! saralashni olib tashlamoqdamiz!») — bot va ilova
 // faqat shularni ko'rsatadi; yangi haydovchi darhol tezkorda. Saralangan / «+ saralangan» — faqat eski profillar uchun ichkarida
 // 2026-11-19 (keyinroq, Azimjon: «Rejimda Hamma e'lonlar, Men turgan joydan ketadigan e'lonlar, faqat mening guruhlarimdan
@@ -26,7 +26,9 @@ export const FEED_MODE_IDS = ["saralangan", "tezkor", "hududim", "guruhlarim", "
 // foydalanuvchi tanlay olsin, tanlamasa filtrsiz; transporti yoki joyi yo'q e'lon hammasiga tushadi»): rejim endi faqat
 // MANBA (hamma guruhlar / faqat mening guruhlarim). «Qayerdan» (regions) va «transport» (trucks) — har ikki rejimda ishlaydigan
 // ixtiyoriy filtr. Eski «hududim» profil — tezkor + o'sha viloyatlar (feedOf shunday o'qiydi)
-export const FEED_MODE_CHOICES = ["tezkor", "guruhlarim"];
+// 2026-12-04 (Azimjon: «3–4 ta guruhimni tanladim va o'sha guruhda nima yozilsa kelaversin … Faqat men tanlagan guruhlar
+// pastiga qo'shilsin»): uchinchi tanlov «guruh_hammasi» — tanlangan guruhlardagi HAMMA xabar (yuk bo'lmasa ham), filtrsiz
+export const FEED_MODE_CHOICES = ["tezkor", "guruhlarim", "guruh_hammasi"];
 export const NEW_DRIVER_FEED_MODE = "tezkor";
 // Eski rejim (saralangan / + saralangan) tanlov ro'yxatida yo'q — ekranda tezkor deb ko'rsatiladi
 export const choiceMode = (mode) => (FEED_MODE_CHOICES.includes(mode) ? mode : NEW_DRIVER_FEED_MODE);
@@ -68,6 +70,17 @@ export const FEED_MODES = {
     groups: true,
     sorted: false,
   },
+  // Tanlangan guruhlarda nima yozilsa — hammasi: «yuk e'lonimi», aloqa, transport va joy tekshiruvlari yo'q (all: true).
+  // Guruhlar soni obunaga qarab kichik (roles.js maxAllSources: Free 3, Pro 10, Max 20) — gavjum guruh kuniga minglab xabar yozadi
+  guruh_hammasi: {
+    icon: "📣",
+    name: "Tanlangan guruhlardagi hamma xabarlar",
+    about: "Siz tanlagan guruhlarda nima yozilsa — hammasi keladi (yuk e'loni bo'lmasa ham)",
+    vehicle: false,
+    groups: true,
+    sorted: false,
+    all: true,
+  },
   guruhlarim_plus: {
     icon: "📌",
     name: "Guruhlarim + saralangan",
@@ -98,7 +111,21 @@ export function feedOf(profile) {
   let mode = validFeedMode(feed?.mode) ?? DEFAULT_FEED_MODE;
   if (mode === "hududim") mode = "tezkor";
   const sources = FEED_MODES[mode].groups && Array.isArray(feed?.sources) ? feed.sources.filter(validSourceName) : [];
-  return { mode, sources, regions: validRegions(feed?.regions), trucks: validTrucks(feed?.trucks) };
+  // «Hamma xabarlar» rejimida filtr yo'q (transport va joy tekshirilmaydi) — saqlangan bo'lsa ham ishlatilmaydi
+  const all = FEED_MODES[mode].all === true;
+  return { mode, sources, regions: all ? [] : validRegions(feed?.regions), trucks: all ? [] : validTrucks(feed?.trucks) };
+}
+
+// Rejim «tanlangan guruhlardagi hamma xabar»mi (rejim nomi yoki profil)
+export const feedTakesAll = (modeOrProfile) =>
+  FEED_MODES[typeof modeOrProfile === "string" ? (validFeedMode(modeOrProfile) ?? DEFAULT_FEED_MODE) : feedOf(modeOrProfile).mode].all === true;
+// Shu manbadagi HAR QANDAY xabar bu haydovchiga boradimi. limit — obuna bo'yicha guruhlar soni (roles.js maxAllSources):
+// obunasi tushib qolgan bo'lsa, ro'yxatining faqat boshidagi shunchasi ishlaydi
+export function allWanted(profile, source, limit = Infinity) {
+  const { mode, sources } = feedOf(profile);
+  if (FEED_MODES[mode].all !== true) return false;
+  const key = sourceKey(source);
+  return sources.slice(0, limit).some((name) => sourceKey(name) === key);
 }
 
 // Viloyat kodlari (regions.js) — takrorsiz, ro'yxat tartibida
@@ -165,7 +192,7 @@ export function sanitizeFeed(input) {
   // (bo'sh filtr profilga yozilmaydi — feedOf baribir [] qaytaradi)
   const regions = validRegions(input.regions);
   const trucks = validTrucks(input.trucks);
-  const filters = { ...(regions.length ? { regions } : {}), ...(trucks.length ? { trucks } : {}) };
+  const filters = FEED_MODES[mode].all ? {} : { ...(regions.length ? { regions } : {}), ...(trucks.length ? { trucks } : {}) };
   if (!FEED_MODES[mode].groups) return { feed: { mode, sources: [], ...filters } };
   const seen = new Set();
   const sources = [];

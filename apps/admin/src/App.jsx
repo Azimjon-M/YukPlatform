@@ -17,6 +17,7 @@ import { DriversPage } from "./pages/DriversPage.jsx";
 import { ErrorsPage } from "./pages/ErrorsPage.jsx";
 import { LoadsPage } from "./pages/LoadsPage.jsx";
 import { OverviewPage } from "./pages/OverviewPage.jsx";
+import { PlansPage } from "./pages/PlansPage.jsx";
 import { ProcessesPage } from "./pages/ProcessesPage.jsx";
 import { QueuePage } from "./pages/QueuePage.jsx";
 import { SourcesPage } from "./pages/SourcesPage.jsx";
@@ -29,6 +30,7 @@ const PAGES = {
   loads: LoadsPage,
   queue: QueuePage,
   drivers: DriversPage,
+  plans: PlansPage,
   sources: SourcesPage,
   required: RequiredChatsPage,
   processes: ProcessesPage,
