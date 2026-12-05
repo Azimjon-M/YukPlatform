@@ -97,7 +97,7 @@ export function cleanShareSettings(input = {}, prev = DEFAULT_SHARE_SETTINGS) {
     delaySec: int(input.delaySec ?? d.delaySec, 0, 3600, d.delaySec),
     times: int(input.times ?? d.times, 1, 20, d.times ?? 3),
     groupLink: input.groupLink === undefined ? Boolean(d.groupLink) : Boolean(input.groupLink),
-    maxAgeMin: int(input.maxAgeMin ?? d.maxAgeMin, 5, 24 * 60, d.maxAgeMin),
+    maxAgeMin: int(input.maxAgeMin ?? d.maxAgeMin, 120, 24 * 60, 120), // sozlamalarda ko'rinmaydi — kamida 2 soat
     gapSec: int(input.gapSec ?? d.gapSec, 5, 600, d.gapSec),
     perDay: int(input.perDay ?? d.perDay, 1, 2000, d.perDay),
     defaultGapMin: int(input.defaultGapMin ?? d.defaultGapMin, 1, 24 * 60, d.defaultGapMin),
@@ -170,6 +170,11 @@ export function createShareQueries(db, now) {
     lastSentAt: r.last_sent_at ?? null,
     waitUntil: r.wait_until ?? null,
   });
+  // Guruhga ikki xabar orasidagi haqiqiy vaqt (ms): admin qo'ygan oraliq yoki Telegram'dagi «sekin rejim» — qaysi biri katta.
+  // Sekin rejimga 5 soniya zaxira: soat farqi tufayli bir zum erta yuborib, Telegram'dan «kuting» olmaslik uchun
+  const SLOW_MARGIN_S = 5;
+  const EFFECTIVE_GAP = `MAX(t.gap_s, CASE WHEN COALESCE(t.slow_s, 0) > 0 THEN t.slow_s + ${SLOW_MARGIN_S} ELSE 0 END) * 1000`;
+  const effectiveGapMs = (target) => Math.max(target?.gap_s ?? 900, target?.slow_s ? target.slow_s + SLOW_MARGIN_S : 0) * 1000;
   const getTarget = (account, name) => db.prepare("SELECT * FROM share_targets WHERE account = ? AND lower(name) = lower(?)").get(account, name);
 
   return {
@@ -180,6 +185,10 @@ export function createShareQueries(db, now) {
       const prev = settings();
       const next = cleanShareSettings({ ...input, accounts: prev.accounts }, prev);
       saveSettings(next);
+      // «Qayta jo'natish orasi» o'zgarsa — HAMMA guruhga qo'llanadi (2026-12-05: sozlamani 3 daqiqa qilgan, guruhlarda esa
+      // eski 15 daqiqa qolib ketgan edi). Keyin biror guruhda alohida o'zgartirsa bo'ladi. Telegram'dagi «sekin rejim»
+      // (slow_s) bundan katta bo'lsa — baribir o'sha ishlaydi (EFFECTIVE_GAP)
+      if (next.defaultGapMin !== prev.defaultGapMin) db.prepare("UPDATE share_targets SET gap_s = ?").run(next.defaultGapMin * 60);
       return next;
     },
     // «Shu akkauntdan foydalanish» — yoqish / o'chirish. Yoqilganda uning guruhlari qayta tekshiriladi
@@ -272,7 +281,13 @@ export function createShareQueries(db, now) {
       const s = settings();
       if (!s.enabled || !s.accounts.includes(account)) return null;
       const time = now();
-      db.prepare("UPDATE share_queue SET state = CASE WHEN sent_count > 0 THEN 'sent' ELSE 'skipped' END, error = CASE WHEN sent_count > 0 THEN error ELSE 'eskirdi (navbatda qoldi)' END WHERE state = 'queued' AND due_at < ?").run(time - s.maxAgeMin * MINUTE);
+      // Eskirgan deb faqat UZOQ kutgani tashlanadi: vaqti kelganiga maxAgeMin + shu guruhning ikki oralig'i o'tgan bo'lsa.
+      // Guruhning cheklovi (sekin rejim, «kuting») tugashini kutib turgan e'lon tashlanmaydi — cheklov tugashi bilan ketadi
+      db.prepare(
+        `UPDATE share_queue SET state = CASE WHEN sent_count > 0 THEN 'sent' ELSE 'skipped' END,
+           error = CASE WHEN sent_count > 0 THEN error ELSE 'eskirdi (navbatda qoldi)' END
+         WHERE state = 'queued' AND due_at + COALESCE((SELECT 2 * ${EFFECTIVE_GAP} FROM share_targets t WHERE t.account = share_queue.account AND t.name = share_queue.target), 0) < ?`,
+      ).run(time - s.maxAgeMin * MINUTE);
       const lastSent = db.prepare("SELECT MAX(at) AS at FROM share_sends WHERE account = ?").get(account).at ?? 0;
       if (time - lastSent < s.gapSec * 1000) return null;
       if (db.prepare("SELECT COUNT(*) AS n FROM share_sends WHERE account = ? AND at > ?").get(account, time - DAY).n >= s.perDay) return null;
@@ -281,7 +296,7 @@ export function createShareQueries(db, now) {
           `SELECT q.id, q.target, q.text, q.post_id FROM share_queue q JOIN share_targets t ON t.account = q.account AND t.name = q.target
             WHERE q.account = ? AND q.state = 'queued' AND q.due_at <= ? AND t.enabled = 1 AND COALESCE(t.can_send, 1) = 1
               AND COALESCE(t.wait_until, 0) <= ?
-              AND COALESCE(t.last_sent_at, 0) + MAX(t.gap_s, COALESCE(t.slow_s, 0)) * 1000 <= ?
+              AND COALESCE(t.last_sent_at, 0) + ${EFFECTIVE_GAP} <= ?
             ORDER BY q.sent_count, q.created_at DESC, q.id DESC LIMIT 1`,
         )
         .get(account, time, time, time);
@@ -299,7 +314,7 @@ export function createShareQueries(db, now) {
         // Yana ketishi kerak bo'lsa (times) — navbatda qoladi, keyingisi shu guruhning oralig'idan keyin
         const done = row.sent_count + 1 >= row.times;
         const target = db.prepare("SELECT gap_s, slow_s FROM share_targets WHERE account = ? AND name = ?").get(...at);
-        const again = time + Math.max(target?.gap_s ?? 900, target?.slow_s ?? 0) * 1000;
+        const again = time + effectiveGapMs(target);
         db.prepare("UPDATE share_queue SET state = ?, sent_count = sent_count + 1, sent_at = ?, message_id = ?, due_at = ?, error = NULL WHERE id = ?").run(done ? "sent" : "queued", time, messageId, done ? time : again, id);
         db.prepare("INSERT INTO share_sends (queue_id, account, target, message_id, at) VALUES (?, ?, ?, ?, ?)").run(id, row.account, row.target, messageId, time);
         db.prepare("UPDATE share_targets SET last_sent_at = ?, wait_until = NULL, can_send = 1 WHERE account = ? AND name = ?").run(time, ...at);

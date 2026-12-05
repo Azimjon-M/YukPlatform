@@ -105,7 +105,7 @@ function SettingsForm({ settings: s, ourGroup, bot, onSaved }) {
         />
         <Row
           label="Qayta jo'natish orasi (bir guruhga)"
-          note="Bir guruhga ikki xabar orasidagi eng kam vaqt — e'lon ham shu oraliqda qayta yoziladi. Yangi belgilangan guruh uchun; har guruhda alohida o'zgartirsa bo'ladi"
+          note="Bir guruhga ikki xabar orasidagi eng kam vaqt — e'lon ham shu oraliqda qayta yoziladi. O'zgartirilsa hamma guruhga qo'llanadi (keyin biror guruhda alohida o'zgartirsa bo'ladi). Guruhning o'zida Telegram cheklovi (sekin rejim) bo'lsa — o'sha ustun: e'lon cheklov tugashi bilan ketadi"
           value={form.defaultGapMin}
           onChange={set("defaultGapMin")}
           unit="daqiqa"

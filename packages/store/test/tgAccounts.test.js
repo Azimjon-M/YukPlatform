@@ -291,3 +291,57 @@ test("tarqatish: har guruhga necha marta (times) — qayta jo'natish guruh orali
   assert.equal(store.shareStatus(once.id).mode, "once");
   store.close();
 });
+
+test("tarqatish: guruh cheklovi (sekin rejim) — e'lon tashlanmaydi, cheklov tugashi bilan ketadi; umumiy oraliq hamma guruhga qo'llanadi", () => {
+  let now = 1_800_000_000_000;
+  const store = openStore({ file: ":memory:", now: () => now });
+  const A = "tarqatuvchi";
+  store.saveTgAccount(A, { userId: "777", status: "ok" });
+  store.setTgDialogs(A, [
+    { id: "-1001", title: "Sekin", username: "sekin_guruh", type: "guruh", members: 100 },
+    { id: "-1002", title: "Tez", username: "tez_guruh", type: "guruh", members: 50 },
+  ]);
+  store.setShareSettings({ enabled: true, delaySec: 60, gapSec: 5, times: 1, defaultGapMin: 15 });
+  store.setShareAccount(A, true);
+  store.saveShareTarget(A, "@sekin_guruh", { enabled: true });
+  store.saveShareTarget(A, "@tez_guruh", { enabled: true });
+  store.saveShareScan(A, "@sekin_guruh", { canSend: true, slowSec: 3600 }); // Telegram: soatiga 1 ta xabar
+  store.saveShareScan(A, "@tez_guruh", { canSend: true });
+  // Umumiy oraliq 3 daqiqaga tushirildi — hamma guruhga qo'llanadi (sekin rejim baribir ustun)
+  store.setShareSettings({ defaultGapMin: 3 });
+  assert.deepEqual(store.shareGroups(A).map((g) => [g.name, g.gapSec, g.slowSec]), [["@sekin_guruh", 180, 3600], ["@tez_guruh", 180, null]]);
+  const sendAll = () => {
+    const out = [];
+    for (let job; (job = store.nextShare(A)); now += 6_000) {
+      store.finishShare(job.id, { ok: true, messageId: out.length + 1 });
+      out.push(`${job.postId}→${job.target}`);
+    }
+    return out;
+  };
+  const p1 = store.addDirectPost({ chatId: 5, text: "Toshkent → Samarqand · 5 t", loads: [{}] }).id;
+  now += 61_000;
+  assert.deepEqual(sendAll().sort(), [`${p1}→@sekin_guruh`, `${p1}→@tez_guruh`]);
+  // 10 daqiqadan keyin yangi e'lon: tez guruhga darhol, sekin guruh esa hali cheklovda
+  now += 10 * 60_000;
+  const p2 = store.addDirectPost({ chatId: 5, text: "Andijon → Toshkent · 3 t", loads: [{}] }).id;
+  now += 61_000;
+  assert.deepEqual(sendAll(), [`${p2}→@tez_guruh`]);
+  // 45 daqiqa o'tdi — cheklov hali tugamagan; e'lon navbatda turibdi, tashlanmagan
+  now += 45 * 60_000;
+  assert.equal(store.nextShare(A), null);
+  assert.equal(store.shareGroups(A).find((g) => g.name === "@sekin_guruh").queued, 1);
+  // Cheklov (1 soat + 5 s zaxira) tugashi bilan — ketadi
+  now += 5 * 60_000;
+  assert.deepEqual(sendAll(), [`${p2}→@sekin_guruh`]);
+  // Telegram baribir «yana 30 s kuting» desa — navbatda qoladi va keyin ketadi
+  const p3 = store.addDirectPost({ chatId: 5, text: "Buxoro → Navoiy · 8 t", loads: [{}] }).id;
+  now += 61_000;
+  const tez = store.nextShare(A);
+  store.finishShare(tez.id, { retryAfterSec: 30, error: "sekin rejim: 30 s kutish" });
+  now += 10_000;
+  assert.equal(store.nextShare(A), null);
+  now += 25_000;
+  assert.equal(store.nextShare(A).id, tez.id, "kutish tugadi — o'sha e'lon");
+  assert.ok(p3 > p2);
+  store.close();
+});
