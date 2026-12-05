@@ -70,7 +70,7 @@ export const DEFAULT_SHARE_SETTINGS = {
   perDay: 150, // sutkada jami nechta xabar
   defaultGapMin: 15, // yangi qo'shilgan guruhning oralig'i
   footer: true, // oxirida «Yuk Ekspert orqali berildi»
-  group: "", // xabar oxiriga qo'shiladigan guruhimiz (@nomi) — bo'sh bo'lsa yozilmaydi
+  groupLink: true, // oxirida guruhimiz ham yozilsin (nomi o'zgarmas — OUR_GROUP; bot imzosi kabi belgi bilan yoqiladi)
 };
 
 const int = (value, min, max, fallback) => {
@@ -86,7 +86,7 @@ export function cleanShareSettings(input = {}, prev = DEFAULT_SHARE_SETTINGS) {
     accounts: [...new Set(accounts.filter((a) => typeof a === "string" && /^[\w-]{1,40}$/.test(a)))],
     delaySec: int(input.delaySec ?? d.delaySec, 0, 3600, d.delaySec),
     times: int(input.times ?? d.times, 1, 10, d.times ?? 1),
-    group: cleanGroup(input.group === undefined ? d.group : input.group),
+    groupLink: input.groupLink === undefined ? Boolean(d.groupLink) : Boolean(input.groupLink),
     maxAgeMin: int(input.maxAgeMin ?? d.maxAgeMin, 5, 24 * 60, d.maxAgeMin),
     gapSec: int(input.gapSec ?? d.gapSec, 5, 600, d.gapSec),
     perDay: int(input.perDay ?? d.perDay, 1, 2000, d.perDay),
@@ -95,11 +95,9 @@ export function cleanShareSettings(input = {}, prev = DEFAULT_SHARE_SETTINGS) {
   };
 }
 
-// «@Yuk_Ekspert_chat», «t.me/Yuk_Ekspert_chat», «Yuk_Ekspert_chat» → "@Yuk_Ekspert_chat"; noto'g'ri — ""
-function cleanGroup(value) {
-  const name = String(value ?? "").trim().replace(/^https?:\/\/t\.me\//i, "").replace(/^t\.me\//i, "").replace(/^@/, "");
-  return /^[A-Za-z][A-Za-z0-9_]{3,31}$/.test(name) ? `@${name}` : "";
-}
+// Bizning ochiq guruhimiz — xabar oxiridagi havola uchun (o'zgarmas; bot bo'limlarga e'lon chiqaradigan guruh —
+// settings.group_topics.chat — boshqa bo'lsa, o'sha olinadi)
+export const OUR_GROUP = "@Yuk_Ekspert_chat";
 
 // Guruh nomi: "@nomi" yoki "-100123…" (collector normalizeSource bilan bir ko'rinish)
 const TARGET_RE = /^(@[A-Za-z][A-Za-z0-9_]{3,31}|-\d{5,20})$/;
@@ -113,7 +111,7 @@ export function shareText(postText, { footer = true, bot = null, group = "" } = 
   const lines = [`📦 ${parts[0]}`, ...parts.slice(1)];
   if (footer || group) lines.push("");
   if (footer) lines.push(`✅ Yuk Ekspert orqali berildi${bot ? ` — @${String(bot).replace(/^@/, "")}` : ""}`);
-  if (group) lines.push(`👥 Guruhimiz: ${group}`);
+  if (group) lines.push(`👥 Guruhimiz — ${group}`);
   return lines.join("\n").slice(0, 3500);
 }
 
@@ -132,6 +130,15 @@ export function createShareQueries(db, now) {
       return cleanShareSettings(JSON.parse(setting("share_settings") ?? "{}"));
     } catch {
       return { ...DEFAULT_SHARE_SETTINGS };
+    }
+  };
+  // Guruhimiz nomi: bot bo'limlarga e'lon chiqaradigan guruh (@nomi bo'lsa), aks holda OUR_GROUP
+  const ourGroup = () => {
+    try {
+      const chat = JSON.parse(setting("group_topics") ?? "null")?.chat;
+      return typeof chat === "string" && /^@[A-Za-z][A-Za-z0-9_]{3,31}$/.test(chat) ? chat : OUR_GROUP;
+    } catch {
+      return OUR_GROUP;
     }
   };
   const saveSettings = (next) => db.prepare("INSERT INTO settings (key, value) VALUES ('share_settings', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value").run(JSON.stringify(next));
@@ -154,6 +161,7 @@ export function createShareQueries(db, now) {
 
   return {
     shareSettings: settings,
+    shareOurGroup: ourGroup,
     // accounts bu yerda o'zgarmaydi (setShareAccount) — forma faqat umumiy sozlamalarni yuboradi
     setShareSettings(input) {
       const prev = settings();
@@ -224,7 +232,7 @@ export function createShareQueries(db, now) {
     enqueueShare(postId, postText) {
       const s = settings();
       if (!s.enabled || !s.accounts.length) return 0;
-      const text = shareText(postText, { footer: s.footer, bot: setting("bot_username"), group: s.group });
+      const text = shareText(postText, { footer: s.footer, bot: setting("bot_username"), group: s.groupLink ? ourGroup() : "" });
       if (!text) return 0;
       const insert = db.prepare("INSERT OR IGNORE INTO share_queue (post_id, account, target, text, due_at, created_at, times) VALUES (?, ?, ?, ?, ?, ?, ?)");
       let count = 0;

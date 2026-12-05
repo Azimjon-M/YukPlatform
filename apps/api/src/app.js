@@ -381,6 +381,8 @@ export function createApp({
     const settings = store.shareSettings();
     return {
       settings,
+      ourGroup: store.shareOurGroup?.() ?? null, // xabar oxiridagi guruhimiz (o'zgarmas) — belgining yonida ko'rsatiladi
+      bot: store.getSetting?.("bot_username") ?? null,
       accounts: (store.listTgAccounts?.() ?? []).map((a) => {
         const use = settings.accounts.includes(a.name);
         return { name: a.name, username: a.username ?? null, firstName: a.firstName ?? null, status: a.status ?? null, use, groups: use ? store.shareGroups(a.name) : [] };

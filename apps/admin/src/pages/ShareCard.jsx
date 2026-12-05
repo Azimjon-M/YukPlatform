@@ -56,7 +56,7 @@ function MasterSwitch({ settings: s, summary, onSaved }) {
   );
 }
 
-function SettingsForm({ settings: s, onSaved }) {
+function SettingsForm({ settings: s, ourGroup, bot, onSaved }) {
   const notify = useToast();
   const [form, setForm] = useState({ ...s, delayMin: Math.round(s.delaySec / 60) });
   const [busy, setBusy] = useState(false);
@@ -68,7 +68,7 @@ function SettingsForm({ settings: s, onSaved }) {
     Number(form.perDay) !== s.perDay ||
     Number(form.defaultGapMin) !== s.defaultGapMin ||
     form.footer !== s.footer ||
-    (form.group ?? "").trim() !== (s.group ?? "");
+    Boolean(form.groupLink) !== Boolean(s.groupLink);
   async function save(event) {
     event.preventDefault();
     setBusy(true);
@@ -76,7 +76,7 @@ function SettingsForm({ settings: s, onSaved }) {
       const saved = await put("/api/share/settings", {
         delaySec: Number(form.delayMin) * 60,
         times: Number(form.times),
-        group: (form.group ?? "").trim(),
+        groupLink: Boolean(form.groupLink),
         gapSec: Number(form.gapSec),
         perDay: Number(form.perDay),
         defaultGapMin: Number(form.defaultGapMin),
@@ -113,14 +113,10 @@ function SettingsForm({ settings: s, onSaved }) {
       <section>
         <h5>✍️ Xabar matni</h5>
         <label className="check">
-          <input type="checkbox" checked={form.footer} onChange={(e) => setForm((f) => ({ ...f, footer: e.target.checked }))} /> Oxirida «✅ Yuk Ekspert orqali berildi — @bot» yozilsin
+          <input type="checkbox" checked={form.footer} onChange={(e) => setForm((f) => ({ ...f, footer: e.target.checked }))} /> Oxirida «✅ Yuk Ekspert orqali berildi — {bot ? `@${bot}` : "@bot"}» yozilsin
         </label>
-        <label className="share-set">
-          <span className="share-set-text">
-            <b>Guruhimiz havolasi</b>
-            <span className="muted small">Xabar oxiriga «👥 Guruhimiz: @…» qo'shiladi. Bo'sh qoldirilsa — yozilmaydi</span>
-          </span>
-          <input type="text" placeholder="@Yuk_Ekspert_chat" value={form.group ?? ""} onChange={set("group")} style={{ width: 200 }} />
+        <label className="check">
+          <input type="checkbox" checked={Boolean(form.groupLink)} onChange={(e) => setForm((f) => ({ ...f, groupLink: e.target.checked }))} /> Oxirida «👥 Guruhimiz — {ourGroup ?? "@Yuk_Ekspert_chat"}» yozilsin
         </label>
       </section>
       <div>
@@ -310,7 +306,7 @@ export function ShareCard() {
 
       <details className="share-more">
         <summary>⚙️ Sozlamalar (vaqt, chegaralar, matn)</summary>
-        <SettingsForm key={JSON.stringify(s)} settings={s} onSaved={update} />
+        <SettingsForm key={JSON.stringify(s)} settings={s} ourGroup={data.ourGroup} bot={data.bot} onSaved={update} />
       </details>
 
       {(data.history ?? []).length > 0 && (

@@ -243,24 +243,24 @@ test("e'lonlarni tarqatish (2026-12-05): akkaunt va guruh tugmalari, navbat, gur
 
 test("tarqatish: har guruhga necha marta (times) — qayta jo'natish guruh oralig'i bilan; guruhimiz havolasi; kunlik chegara yuborishlar bo'yicha", async () => {
   const { shareText } = await import("../src/shares.js");
-  assert.equal(shareText("A → B · 5 t", { footer: true, bot: "bot_x", group: "@bizning_guruh" }), "📦 A → B\n5 t\n\n✅ Yuk Ekspert orqali berildi — @bot_x\n👥 Guruhimiz: @bizning_guruh");
-  assert.equal(shareText("A → B", { footer: false, group: "@bizning_guruh" }), "📦 A → B\n\n👥 Guruhimiz: @bizning_guruh");
+  assert.equal(shareText("A → B · 5 t", { footer: true, bot: "bot_x", group: "@bizning_guruh" }), "📦 A → B\n5 t\n\n✅ Yuk Ekspert orqali berildi — @bot_x\n👥 Guruhimiz — @bizning_guruh");
+  assert.equal(shareText("A → B", { footer: false, group: "@bizning_guruh" }), "📦 A → B\n\n👥 Guruhimiz — @bizning_guruh");
   let now = 1_800_000_000_000;
   const store = openStore({ file: ":memory:", now: () => now });
   const A = "tarqatuvchi";
   store.saveTgAccount(A, { userId: "777", status: "ok" });
   store.setTgDialogs(A, [{ id: "-1001", title: "G", username: "guruh_bir", type: "guruh", members: 100 }]);
-  const saved = store.setShareSettings({ enabled: true, delaySec: 60, gapSec: 5, times: 3, perDay: 2, group: "https://t.me/Bizning_Guruh" });
-  assert.deepEqual([saved.times, saved.group], [3, "@Bizning_Guruh"]);
-  assert.equal(store.setShareSettings({ group: "noto'g'ri nom" }).group, "");
-  store.setShareSettings({ group: "@Bizning_Guruh" });
+  const saved = store.setShareSettings({ enabled: true, delaySec: 60, gapSec: 5, times: 3, perDay: 2 });
+  assert.deepEqual([saved.times, saved.groupLink], [3, true], "guruh havolasi — belgi, standart yoqiq");
+  assert.equal(store.shareOurGroup(), "@Yuk_Ekspert_chat");
   store.setShareAccount(A, true);
   store.saveShareTarget(A, "@guruh_bir", { enabled: true, gapMin: 10 });
   store.saveShareScan(A, "@guruh_bir", { canSend: true });
   store.addDirectPost({ chatId: 5, text: "Toshkent → Samarqand · 5 t", loads: [{}] });
   now += 61_000;
   const first = store.nextShare(A);
-  assert.match(first.text, /👥 Guruhimiz: @Bizning_Guruh$/);
+  assert.match(first.text, /👥 Guruhimiz — @Yuk_Ekspert_chat$/);
+  assert.equal(store.setShareSettings({ groupLink: false }).groupLink, false);
   store.finishShare(first.id, { ok: true, messageId: 1 });
   assert.deepEqual(store.shareHistory().map((h) => [h.state, h.sentCount, h.times]), [["queued", 1, 3]], "yana 2 marta ketadi");
   now += 5 * 60_000;
