@@ -386,6 +386,35 @@ export function createTgAccountQueries(db, now) {
     },
 
     // Band qilingan, lekin qo'shilmagan (FLOOD_WAIT) — keyin yana olinadi
+    // Guruhlar faolligi: oxirgi `hours` soatda har manbadan nechta xabar kelgan (takrorlari bilan — o'qish yuki shuncha).
+    // → Map(nomi kichik harfda → soatiga). Yig'uvchi guruhlarni o'quvchi akkauntlarga TENG taqsimlash uchun (accounts.js)
+    sourceHourlyRates(hours = 6) {
+      const rows = db
+        .prepare("SELECT lower(source) AS s, COUNT(*) AS n FROM posts INDEXED BY posts_created WHERE created_at > ? AND shipper IS NULL GROUP BY lower(source)")
+        .all(now() - hours * 60 * 60 * 1000);
+      return new Map(rows.map((r) => [r.s, r.n / hours]));
+    },
+
+    // Yukni bo'lishish uchun qo'shilish (2026-12-05, tezlik): eng gavjum guruhlarni bitta akkaunt o'qiydi va ularga har ~26
+    // soniyada navbat yetadi. Shu akkaunt hali a'zo bo'lmagan ENG GAVJUM ochiq guruhga qo'shiladi (soatiga kamida minPerHour
+    // xabar) — keyin guruh a'zo o'quvchilar orasida teng taqsimlanadi. Har guruhga bir marta urinadi. → { name } | null
+    claimBalanceJoin(account, { minPerHour = 100, hours = 6 } = {}) {
+      const since = now() - hours * 60 * 60 * 1000;
+      const busy = db
+        .prepare("SELECT source AS name, COUNT(*) AS n FROM posts INDEXED BY posts_created WHERE created_at > ? AND shipper IS NULL AND source LIKE '@%' GROUP BY lower(source) HAVING n >= ? ORDER BY n DESC")
+        .all(since, minPerHour * hours);
+      const member = new Set(db.prepare("SELECT lower(username) AS u FROM tg_dialogs WHERE account = ? AND username IS NOT NULL").all(account).map((r) => `@${r.u}`));
+      const tried = new Set(db.prepare("SELECT lower(name) AS n FROM reader_joins WHERE account = ? AND NOT (state = 'claimed' AND at < ?)").all(account, now() - 60 * 60 * 1000).map((r) => r.n));
+      const enabled = new Set(db.prepare("SELECT lower(name) AS n FROM sources WHERE enabled = 1 AND account IS NULL").all().map((r) => r.n));
+      const row = busy.find((r) => enabled.has(r.name.toLowerCase()) && !member.has(r.name.toLowerCase()) && !tried.has(r.name.toLowerCase()));
+      if (!row) return null;
+      db.prepare(
+        `INSERT INTO reader_joins (name, account, state, at) VALUES (?, ?, 'claimed', ?)
+         ON CONFLICT (name, account) DO UPDATE SET state = 'claimed', error = NULL, at = excluded.at`,
+      ).run(row.name, account, now());
+      return { name: row.name, title: null, perHour: Math.round(row.n / hours) };
+    },
+
     releaseReaderJoin(name, account) {
       db.prepare("DELETE FROM reader_joins WHERE name = ? AND account = ? AND state = 'claimed'").run(name, account);
     },

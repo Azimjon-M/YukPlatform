@@ -147,3 +147,22 @@ test("obunalar ko'chirish (2026-11-27): akkaunt ulagani uchun avtomatik Pro bo'l
   assert.equal(store.getDriver(20).plan, "free");
   store.db.close();
 });
+
+test("yukni bo'lishish (2026-12-05): sourceHourlyRates va claimBalanceJoin — a'zo bo'lmagan eng gavjum guruh, har guruhga bir marta", () => {
+  let now = 1_800_000_000_000;
+  const store = openStore({ file: ":memory:", now: () => now });
+  for (const name of ["@gavjum", "@ortacha", "@jimjit"]) store.addSource(name);
+  store.addSource("-1005", { account: "b" });
+  let id = 0;
+  const fill = (source, n) => { for (let i = 0; i < n; i++) store.addPost({ source, messageId: ++id, text: `Toshkentdan Samarqandga yuk bor ${id} +998900000001`, postedAt: now }); };
+  fill("@gavjum", 900);
+  fill("@ortacha", 700);
+  fill("@jimjit", 10);
+  assert.equal(Math.round(store.sourceHourlyRates(6).get("@gavjum")), 150);
+  store.setTgDialogs("b", [{ id: "-1001", title: "G", username: "Gavjum", type: "guruh" }]);
+  // b — @gavjum a'zosi: keyingi gavjum guruh (@ortacha, soatiga 117); @jimjit chegaradan past
+  assert.deepEqual(store.claimBalanceJoin("b", { minPerHour: 100 }), { name: "@ortacha", title: null, perHour: 117 });
+  assert.equal(store.claimBalanceJoin("b", { minPerHour: 100 }), null, "ikkinchi marta urinilmaydi");
+  assert.equal(store.claimBalanceJoin("c", { minPerHour: 100 }).name, "@gavjum", "boshqa akkaunt — o'zi a'zo bo'lmagan eng gavjumiga");
+  store.close();
+});

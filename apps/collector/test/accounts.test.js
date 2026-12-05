@@ -270,6 +270,29 @@ test("supervisor: sessiya fayli o'chirilsa — akkaunt to'xtaydi; collector o'ch
 });
 
 // --- O'quvchi akkauntlar (2026-11-20): ochiq guruhni a'zo akkaunt o'qiydi, tasdiqlangan guruhga qo'shiladi ---
+test("teng taqsimot (2026-12-05): gavjum guruhlar a'zo o'quvchilar orasida bo'linadi; har guruh aynan bitta akkauntda", async () => {
+  const { balanceOpenSources } = await import("../src/accounts.js");
+  const readers = ["asosiy", "b", "c"];
+  const members = new Map([
+    ["@katta1", new Set(["asosiy", "b", "c"])],
+    ["@katta2", new Set(["asosiy", "b", "c"])],
+    ["@katta3", new Set(["asosiy", "b", "c"])],
+    ["@faqat_a", new Set(["asosiy"])],
+    ["@jim", new Set(["asosiy", "b"])],
+  ]);
+  const rates = new Map([["@katta1", 1500], ["@katta2", 1400], ["@katta3", 1450], ["@faqat_a", 900], ["@jim", 3]]);
+  const names = ["@Katta1", "@katta2", "@katta3", "@faqat_a", "@jim", "@hechkim"];
+  const out = balanceOpenSources(names, { members, readers, working: () => true, rates });
+  assert.equal(out.size, 6, "har guruh bir marta");
+  assert.equal(new Set(["@katta1", "@katta2", "@katta3"].map((n) => out.get(n))).size, 3, "uchta gavjum guruh uch akkauntga");
+  assert.equal(out.get("@faqat_a"), "asosiy", "faqat a'zo bo'lgan o'qiydi");
+  assert.equal(out.get("@hechkim"), "asosiy", "hech kim a'zo emas — asosiy");
+  assert.deepEqual([...balanceOpenSources(names, { members, readers, working: () => true, rates })], [...out], "bir xil kirish — bir xil natija");
+  // ishlamayotgan akkauntga hech narsa berilmaydi
+  const down = balanceOpenSources(names, { members, readers, working: (r) => r !== "b", rates });
+  assert.equal([...down.values()].includes("b"), false);
+});
+
 test("TG_READERS: asosiy doim birinchi; ochiq guruhni birinchi a'zo va ishlab turgan o'quvchi o'qiydi, hech kim a'zo emas — asosiy", () => {
   assert.deepEqual(readerAccounts({ TG_READERS: "sarvar" }), ["asosiy", "sarvar"]);
   assert.deepEqual(readerAccounts({}), ["asosiy"]);
@@ -288,8 +311,9 @@ test("TG_READERS: asosiy doim birinchi; ochiq guruhni birinchi a'zo va ishlab tu
   store.setTgDialogs("boshqa", [{ id: "-1004", title: "D", username: "uchinchida", type: "guruh" }]);
   const readers = ["asosiy", "sarvar"];
   const names = (account) => accountSources(store, account, { readers })().map((s) => s.value);
-  assert.deepEqual(names("asosiy").sort(), ["Hechkim", "Ikkalasi", "Uchinchida"]);
-  assert.deepEqual(names("sarvar").sort(), ["-1009", "Sarvarda"]);
+  // 2026-12-05: teng taqsimot — ikkalasi ham a'zo bo'lgan guruh kam yuklangan o'quvchiga (asosiyda a'zosiz 2 ta guruh bor)
+  assert.deepEqual(names("asosiy").sort(), ["Hechkim", "Uchinchida"]);
+  assert.deepEqual(names("sarvar").sort(), ["-1009", "Ikkalasi", "Sarvarda"]);
   assert.deepEqual(names("boshqa"), []);
   // Sarvar ishlamay qolsa — uning ochiq guruhi asosiyga qaytadi (yopig'i — o'zida, boshqa hech kim o'qiy olmaydi)
   store.saveTgAccount("sarvar", { userId: "2", status: "error" });

@@ -253,6 +253,7 @@ export async function runLive({
   let pauseUntil = -Infinity; // FLOOD_WAIT: Telegram aytgan vaqtgacha hech narsa so'ralmaydi
   let slowUntil = -Infinity; // FLOOD_WAIT'dan keyin 1 soat so'rovlar ikki barobar kam
   let requests = 0;
+  const timings = { poll: [], tops: [] }; // so'rovlarga javob vaqti (ms) — hisobot qatorida (report)
   // Navbatli: parallel o'qishda ham (pollParallel) so'rovlar orasida kamida gapMs
   let paceChain = Promise.resolve();
   function pace() {
@@ -471,7 +472,11 @@ export async function runLive({
     }
     // Avval tasdiqlangan yangi guruh (hamma o'quvchi qo'shiladi), keyin — hech kim a'zo bo'lmagan guruh (bittasi qo'shiladi)
     const [approved] = store.readerJoinCandidates(readerJoins, { limit: 1 });
-    const row = approved ?? (coverJoins && store.claimUncoveredJoin ? store.claimUncoveredJoin(readerJoins, readers) : null);
+    let row = approved ?? (coverJoins && store.claimUncoveredJoin ? store.claimUncoveredJoin(readerJoins, readers) : null);
+    // Keyin — yukni bo'lishish: shu akkaunt hali a'zo bo'lmagan eng gavjum guruh (store claimBalanceJoin). Asosiy akkaunt
+    // qo'shilmaydi (u 500 guruh chegarasiga yaqin — coverJoins bilan bir qoida)
+    const balance = !row && coverJoins && store.claimBalanceJoin ? store.claimBalanceJoin(readerJoins) : null;
+    row ??= balance;
     if (!row) return;
     const source = { kind: "username", value: row.name.replace(/^@/, "") };
     await pace();
@@ -482,7 +487,7 @@ export async function runLive({
       store.finishReaderJoin(row.name, readerJoins, { state: result === "requested" ? "requested" : "joined" });
       store.requestDialogsRefresh?.(); // a'zolik tg_dialogs ga tushsin — guruh shu akkauntga o'tadi
       const muted = result === "requested" ? false : await mute(source);
-      log(`${row.name}: ${approved ? "tasdiqlangan guruh" : "hech bir o'quvchi a'zo emas edi"} — akkaunt ${result === "requested" ? "a'zolik so'rovini yubordi (admin tasdiqlaydi)" : `qo'shildi${muted ? ", bildirishnomasi o'chirildi" : ""}`}`);
+      log(`${row.name}: ${approved ? "tasdiqlangan guruh" : balance ? `gavjum guruh (soatiga ~${balance.perHour} xabar) — yukni bo'lishish uchun` : "hech bir o'quvchi a'zo emas edi"} — akkaunt ${result === "requested" ? "a'zolik so'rovini yubordi (admin tasdiqlaydi)" : `qo'shildi${muted ? ", bildirishnomasi o'chirildi" : ""}`}`);
     } catch (error) {
       const seconds = floodSeconds(error);
       if (seconds != null) {
@@ -701,7 +706,9 @@ export async function runLive({
     if (!candidates.length) return;
     await pace();
     try {
+      const startedAt = now();
       const answer = await call(reader.tops(candidates));
+      timings.tops.push(now() - startedAt);
       ok();
       for (const source of candidates) {
         const top = answer.get(source.value);
@@ -757,7 +764,9 @@ export async function runLive({
     await pace();
     if (signal?.aborted) return;
     try {
+      const startedAt = now();
       const c = await call(pollSource(source, reader, store, { backfill }));
+      timings.poll.push(now() - startedAt);
       s.lastPoll = now();
       s.errors = 0;
       ok();
@@ -815,6 +824,14 @@ export async function runLive({
     }
     const live = reader.liveStats?.();
     if (live) parts.push(`Telegram o'zi yuborgan xabarlar: ${live.matched} ta`);
+    // Tashxis (2026-12-05, tezlik): so'rovlarga javob qancha vaqtda kelyapti va Telegram qanday update'lar yuboryapti
+    // (katta guruhlarda UpdateChannelTooLong kelsa — «bu guruhda yangilik bor» degan tekin signal)
+    const timeText = (list) => (list.length ? `${(list.reduce((a, b) => a + b, 0) / list.length / 1000).toFixed(1)} s (eng sekini ${(Math.max(...list) / 1000).toFixed(1)} s)` : "—");
+    if (timings.poll.length || timings.tops.length) parts.push(`javob vaqti: o'qish ${timeText(timings.poll)}, «yangisi bormi» ${timeText(timings.tops)}`);
+    timings.poll.length = 0;
+    timings.tops.length = 0;
+    const types = Object.entries(live?.types ?? {}).sort((a, b) => b[1] - a[1]).slice(0, 5);
+    if (types.length) parts.push(`update turlari: ${types.map(([k, v]) => `${k.replace(/^Update/, "")} ${v}`).join(", ")}`);
     // Ovozli xabar / dumaloq video (media.js): jami — ishga tushgandan beri
     const media = reader.media?.stats();
     if (media && media.telegram + media.gemini + media.empty + media.failed > 0) {

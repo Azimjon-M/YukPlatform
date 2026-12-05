@@ -222,7 +222,9 @@ async function cmdLive() {
     budgetPerMin,
     // 2026-11-19 (Azimjon: «Bizga tezlik kerak»): faol guruh yangisi bo'lsa 10 s dan tez emas (20 s edi), Telegram'ga
     // so'rovlar orasi 1,2 s (2 s edi; .env COLLECTOR_GAP_MS). FLOOD_WAIT bo'lsa live.js o'zi to'xtab, 1 soat sekinlashadi
-    minMs: 10_000,
+    // Yangi xabari bor guruh shundan tez qayta o'qilmaydi. 10 s edi; yuk akkauntlar orasida teng bo'lingach (accounts.js
+    // balanceOpenSources) har akkauntda bo'sh navbat ko'payadi — gavjum guruhlar tezroq aylanadi (.env COLLECTOR_MIN_MS)
+    minMs: Math.max(Number(process.env.COLLECTOR_MIN_MS) || 6_000, 3_000),
     gapMs: Math.max(Number(process.env.COLLECTOR_GAP_MS) || 1_200, 500),
     fastNew: true,
     pollParallel: Math.min(Math.max(Number(process.env.COLLECTOR_PARALLEL) || 4, 1), 8),

@@ -42,6 +42,49 @@ export function openSourceReader(name, { members, readers, working }) {
   return MAIN_TG_ACCOUNT;
 }
 
+// Yukni TENG taqsimlash (2026-12-05, Azimjon: «tezlik ~10 s — tezlashtir»). O'lchov: Telegram katta guruhlar xabarini o'zi
+// yubormaydi — guruhlar navbat bilan so'rab o'qiladi, har akkaunt daqiqasiga ~20 ta guruhni o'qiy oladi. «Birinchi a'zo
+// o'quvchi» qoidasi bilan ikki akkaunt soatiga 6 500 tadan xabarni ko'tarib, eng gavjum guruhlarga har ~26 soniyada navbat
+// yetardi, uchinchi akkaunt esa bo'sh turardi (soatiga 142 ta). Endi: eng gavjum guruhdan boshlab har guruh — unga a'zo
+// (va ishlayotgan) o'quvchilardan hozircha ENG KAM yuklanganiga. Hech kim a'zo emas — asosiy (avvalgidek).
+// rates — Map(nomi → soatiga xabar). → Map(nomi kichik harfda → akkaunt). Natija bir xil kirishda doim bir xil
+export function balanceOpenSources(names, { members, readers, working, rates = new Map() }) {
+  const load = new Map(readers.map((r) => [r, 0]));
+  const out = new Map();
+  // Faollik pog'onalarga yaxlitlanadi (2 barobar farq — bitta pog'ona): mayda o'zgarish guruhlarni akkauntdan akkauntga
+  // ko'chirib yurmasin; pog'ona ichida — nom bo'yicha
+  const step = (name) => Math.round(Math.log2(1 + (rates.get(name) ?? 0)));
+  const sorted = [...new Set(names.map((n) => String(n).toLowerCase()))].sort((a, b) => step(b) - step(a) || (a < b ? -1 : 1));
+  for (const name of sorted) {
+    const options = readers.filter((r) => members.get(name)?.has(r) && working(r));
+    const pick = options.length ? options.reduce((best, r) => (load.get(r) < load.get(best) ? r : best)) : MAIN_TG_ACCOUNT;
+    out.set(name, pick);
+    load.set(pick, (load.get(pick) ?? 0) + 2 ** step(name));
+  }
+  return out;
+}
+
+// Taqsimot hamma akkaunt uchun BIR XIL bo'lishi shart (aks holda guruhni ikki akkaunt o'qiydi yoki hech kim o'qimaydi):
+// bitta jarayonda bitta nusxa, BALANCE_EVERY_MS da bir qayta hisoblanadi (yoki guruhlar / a'zolik o'zgarsa)
+const BALANCE_EVERY_MS = 10 * 60_000;
+let balanceCache = { key: "", at: 0, map: new Map() };
+function balancedReader(store, names, { members, readers, working, now }) {
+  // Arzon «holat izi» (har aylanishda chaqiriladi): guruhlar soni, ishlayotgan o'quvchilar, a'zoliklar soni
+  let memberships = 0;
+  for (const set of members.values()) memberships += set.size;
+  const state = `${names.length}|${readers.map((r) => `${r}:${working(r) ? 1 : 0}`).join(",")}|${members.size}:${memberships}`;
+  if (state !== balanceCache.key || now() - balanceCache.at > BALANCE_EVERY_MS) {
+    let rates = new Map();
+    try {
+      rates = store.sourceHourlyRates?.() ?? new Map();
+    } catch {
+      // sanab bo'lmadi — faolliksiz (nom bo'yicha) taqsimlanadi
+    }
+    balanceCache = { key: state, at: now(), map: balanceOpenSources(names, { members, readers, working, rates }) };
+  }
+  return balanceCache.map;
+}
+
 // Shu akkaunt o'qiydigan yoqilgan manbalar: o'ziga biriktirilganlari (yopiq guruh — sources.account) va ochiq guruhlardan
 // openSourceReader shu akkauntga berganlari. Har aylanishda qayta o'qiladi (a'zolik tg_dialogs dan, 30 daqiqada yangilanadi)
 export function accountSources(store, account, { readers = readerAccounts() } = {}) {
@@ -50,12 +93,14 @@ export function accountSources(store, account, { readers = readerAccounts() } = 
     const members = readers.length > 1 && store.openSourceMembers ? store.openSourceMembers() : new Map();
     const status = new Map((store.listTgAccounts?.() ?? []).map((a) => [a.name, a.status]));
     const working = (name) => name === MAIN_TG_ACCOUNT || status.get(name) === "ok";
-    return store
-      .listSources()
+    const all = store.listSources().filter((s) => s.enabled);
+    // Bir nechta o'quvchi bo'lsa — teng taqsimot (balanceOpenSources); bitta bo'lsa — hammasi asosiyga
+    const open = all.filter((s) => (s.account ?? null) === null).map((s) => s.name.toLowerCase());
+    const assigned = readers.length > 1 ? balancedReader(store, open, { members, readers, working, now: Date.now }) : null;
+    return all
       .filter((s) => {
-        if (!s.enabled) return false;
         if ((s.account ?? null) !== null) return s.account === own;
-        return openSourceReader(s.name, { members, readers, working }) === account;
+        return (assigned?.get(s.name.toLowerCase()) ?? openSourceReader(s.name, { members, readers, working })) === account;
       })
       .flatMap((s) => {
         try {
