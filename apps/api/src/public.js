@@ -340,6 +340,7 @@ export function createPublicApp({ store, env = process.env, sessions, calls = nu
   // Ilova uchun foydalanuvchi doim haydovchi, profili — haydovchi filtri (roles.js appProfileOf); ilovadagi amallar botning
   // rolini, pauzasini (active) va hisobini o'zgartirmaydi. bot — ilova Sozlamalaridagi «🤖 Bot» qatori uchun
   const fromApp = (req) => Number(req.get("x-app-version")) > 0;
+  const appVersion = (req) => Number(req.get("x-app-version")) || null; // ilovaning versionCode'i («Ilova» bo'limida ko'rinadi)
   const appView = (driver) => ({
     ...driver,
     role: "haydovchi",
@@ -524,7 +525,7 @@ export function createPublicApp({ store, env = process.env, sessions, calls = nu
   const issueAppToken = (chatId, req) => {
     const id = randomBytes(9).toString("base64url");
     const token = sessions.issue(chatId, { sid: id });
-    store.addAppDevice({ id, chatId, tokenHash: tokenHash(token), name: deviceName(req) });
+    store.addAppDevice({ id, chatId, tokenHash: tokenHash(token), name: deviceName(req), version: appVersion(req) });
     return token;
   };
   const appTokenFor = (chatId, req) => {
@@ -728,7 +729,7 @@ export function createPublicApp({ store, env = process.env, sessions, calls = nu
     const deviceId = String(req.body?.deviceId ?? "");
     if (!activeDevices(entry.chatId).some((d) => d.id === deviceId)) throw httpError(400, "Bu qurilma ro'yxatda yo'q — qaytadan tanlang");
     deviceTickets.delete(ticket);
-    store.revokeAppDevice(entry.chatId, deviceId);
+    store.revokeAppDevice(entry.chatId, deviceId, { by: "replaced" });
     const known = store.getDriver(entry.chatId) ?? {};
     res.json(signIn(entry.chatId, { name: known.name ?? null, username: known.username ?? null }, "app", req));
   });
@@ -786,8 +787,8 @@ export function createPublicApp({ store, env = process.env, sessions, calls = nu
       const hash = tokenHash((req.get("authorization") ?? "").replace(/^Bearer\s+/i, ""));
       let device = store.appDeviceByToken(hash);
       if (device?.revokedAt != null) return next(httpError(401, "Hisobingizga boshqa qurilmadan kirildi — bu qurilma chiqarildi", "auth"));
-      if (!device) device = store.addAppDevice({ id: randomBytes(9).toString("base64url"), chatId: driver.chatId, tokenHash: hash, name: deviceName(req) });
-      else if (now() - device.seenAt > 5 * 60_000) store.touchAppDevice(device.id);
+      if (!device) device = store.addAppDevice({ id: randomBytes(9).toString("base64url"), chatId: driver.chatId, tokenHash: hash, name: deviceName(req), version: appVersion(req) });
+      else if (now() - device.seenAt > 5 * 60_000 || (appVersion(req) && device.version !== appVersion(req))) store.touchAppDevice(device.id, appVersion(req));
       req.device = device;
     }
     req.botDriver = driver;
@@ -913,7 +914,11 @@ export function createPublicApp({ store, env = process.env, sessions, calls = nu
     // bilan ham yuborish yoqiladi; haydovchiga mos yuklar profil bo'lmasa hisoblanmaydi
     if (fields.active === true && !bot.profile && role === "haydovchi") throw httpError(409, NEED_PROFILE[role], "no_profile");
     if (!req.fromApp && fields.appActive === true && !role) throw httpError(409, NEED_ROLE, "no_role");
-    res.json(meFor(req, store.saveDriver(req.driver.chatId, fields)));
+    // Ilova pauzasi o'zgarsa — jurnalga (boshqaruv markazi «Ilova» bo'limi)
+    const before = store.getDriver(req.driver.chatId)?.appActive !== false;
+    const saved = store.saveDriver(req.driver.chatId, fields);
+    if (typeof fields.appActive === "boolean" && fields.appActive !== before) store.logEvent?.(req.driver.chatId, fields.appActive ? "app_resumed" : "app_paused", { by: "user" });
+    res.json(meFor(req, saved));
   });
 
   // Hisobdan chiqish. Faqat tokenni o'chirish yetmaydi: Telegram'da bot odamni baribir taniydi va Mini App o'zi kiradi
@@ -966,8 +971,8 @@ export function createPublicApp({ store, env = process.env, sessions, calls = nu
   pub.delete("/me", (req, res) => {
     if (req.fromApp) throw httpError(403, "Hisobni faqat botdagi Mini App sozlamalaridan o'chirish mumkin", "forbidden");
     const { chatId } = req.driver;
+    store.revokeAppDevicesOf(chatId, { by: "deleted" }); // (avval — tarixda oxirgi yozuv «hisob o'chirildi» bo'lib qolsin)
     store.deleteDriver(chatId, { via: "web" });
-    store.revokeAppDevicesOf(chatId);
     store.dropPushTokensOf?.(chatId);
     // Javobni kutmaymiz: chatdagi pastki menyu eskirdi — bot nomidan «o'chirildi» deb yozib, menyuni olib tashlaymiz
     void notify?.(chatId, DELETED_TEXT, { reply_markup: { remove_keyboard: true } }); // xatoni o'zi yutadi

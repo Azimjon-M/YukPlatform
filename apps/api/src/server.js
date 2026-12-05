@@ -116,6 +116,9 @@ const app = createApp({
   sessions,
   publicUrl: PUBLIC_LOCAL_URL,
   errors,
+  // «📱 Ilova» bo'limi: joylangan versiya va bildirishnoma yuboruvchi (Firebase keyinroq ulanadi — har safar hozirgisi olinadi)
+  appRelease: () => readRelease(APK_DIR),
+  pushSender: () => sendDirectPush,
 });
 // Collector uchun Telegram akkaunt qo'shish — Mini App «🛠 Boshqaruv» dan (raqam → kod → 2FA; alohida jarayonda)
 const tgLogin = createTgLogin({ store, log });

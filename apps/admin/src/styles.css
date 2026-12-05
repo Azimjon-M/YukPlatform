@@ -4645,3 +4645,12 @@ form.list-toolbar {
 .share-set { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 6px 0; border-bottom: 1px solid var(--border); }
 .share-set-text { display: grid; gap: 2px; flex: 1 1 240px; }
 .share-set .with-unit input { width: 76px; }
+
+/* «📱 Ilova» sahifasi (AppPage.jsx) */
+.app-side { display: inline-flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+.app-user { display: grid; gap: 10px; }
+.app-user h5 { margin: 0; font-size: 14px; }
+.app-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.app-filters { display: grid; gap: 8px; margin-bottom: 10px; }
+.app-notice { display: grid; gap: 8px; margin-top: 8px; max-width: 520px; }
+.app-notice textarea { width: 100%; }

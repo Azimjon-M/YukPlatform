@@ -686,3 +686,30 @@ test("ilova kirish kodi: 10 daqiqadan keyin eskiradi, tasdiqsiz token yo'q", () 
   assert.equal(store.appLoginState(second), "used");
   store.close();
 });
+
+test("«Ilova» bo'limi (2026-12-05): appUsers — qurilmalar, versiya, pauza, bildirishnoma; appEvents — kirdi / chiqdi jurnali", () => {
+  let now = 1_800_000_000_000;
+  const store = openStore({ file: ":memory:", now: () => now });
+  store.saveDriver(7, { name: "Ali", username: "ali", role: "haydovchi", profile: { feed: { mode: "tezkor", sources: [] } }, active: true });
+  store.saveDriver(8, { name: "Vali", role: "haydovchi", active: true });
+  store.addAppDevice({ id: "d1", chatId: 7, tokenHash: "h1", name: "Galaxy A52", version: 50 });
+  now += 60_000;
+  store.addAppDevice({ id: "d2", chatId: 7, tokenHash: "h2", name: "Redmi 9", version: 51 });
+  store.savePushToken(7, "fcm-token-aaaaaaaaaaaaaaaaaaaaaaaa:bbb");
+  store.savePushToken(8, "fcm-token-cccccccccccccccccccccccc:ddd"); // qurilma yozuvisiz, faqat token
+  store.touchAppDevice("d1", 51);
+  const users = store.appUsers();
+  const ali = users.find((u) => u.chatId === 7);
+  assert.deepEqual([ali.activeDevices, ali.online, ali.version, ali.pushTokens, ali.appActive, ali.hasFilter], [2, true, 51, 1, true, true]);
+  assert.equal(users.find((u) => u.chatId === 8).activeDevices, 0);
+  // boshqaruv markazidan chiqarish — jurnalga «admin»
+  assert.equal(store.revokeAppDevice(7, "d2", { by: "admin" }), true);
+  assert.equal(store.appUsers().find((u) => u.chatId === 7).activeDevices, 1);
+  const events = store.appEvents();
+  assert.deepEqual(events.map((e) => [e.type, e.detail.by ?? e.detail.device]), [["app_logout", "admin"], ["app_login", "Redmi 9"], ["app_login", "Galaxy A52"]]);
+  assert.equal(events[0].name, "Ali");
+  // 6 daqiqadan keyin — onlayn emas
+  now += 6 * 60_000;
+  assert.equal(store.appUsers().find((u) => u.chatId === 7).online, false);
+  store.close();
+});

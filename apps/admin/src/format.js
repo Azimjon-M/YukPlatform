@@ -329,6 +329,21 @@ export function eventView({ type, detail }) {
     }
     case "unbanned":
       return { icon: "✅", text: "Blokdan chiqarildi" };
+    // --- Ilova (Android) hodisalari — «Ilova» bo'limi jurnali va foydalanuvchi tarixi ---
+    case "app_login":
+      return { icon: "📱", text: `Ilovaga kirdi${d.device ? ` — ${d.device}` : ""}${d.version ? ` (versiya kodi ${d.version})` : ""}` };
+    case "app_logout": {
+      const who = { admin: "boshqaruv markazidan chiqarildi", replaced: "boshqa qurilmadan kirilgani uchun chiqarildi", deleted: "hisob o'chirilgani uchun", user: "o'zi chiqdi" }[d.by] ?? "chiqdi";
+      return { icon: "🚪", text: `Ilovadan ${d.devices ? `hamma qurilmada (${d.devices} ta) ` : ""}${who}${d.device ? ` — ${d.device}` : ""}` };
+    }
+    case "app_paused":
+      return { icon: "⏸", text: `Ilova pauzaga qo'yildi${d.by === "admin" ? " (boshqaruv markazidan)" : ""}` };
+    case "app_resumed":
+      return { icon: "▶️", text: `Ilova pauzadan chiqarildi${d.by === "admin" ? " (boshqaruv markazidan)" : ""}` };
+    case "app_push_off":
+      return { icon: "🔕", text: "Ilova bildirishnomasi o'chirildi (boshqaruv markazidan)" };
+    case "app_notice":
+      return { icon: "📣", text: `Ilovaga xabar yuborildi${d.title ? `: «${d.title}»` : ""}` };
     default:
       return { icon: "•", text: type };
   }

@@ -108,6 +108,8 @@ export function createApp({
   slowMs = SLOW_MS,
   avatars = createAvatars({ token: env.BOT_TOKEN?.trim() }),
   telegramFetch = (...args) => fetch(...args), // majburiy a'zolik: getChat / getChatMember (sinovda soxtasi)
+  appRelease = () => null, // joylangan Android ilova: { version, versionCode, size, builtAt } | null (server.js: readRelease)
+  pushSender = () => null, // () → send(token, data) | null — Firebase ulangan bo'lsa (server.js); «Ilova» bo'limidan xabar yuborish
 }) {
   const app = express();
   // Kirish: secret (data/secret.key) bo'lsa — parol bilan himoyalangan (.env ADMIN_PASS yoki panel orqali qo'yiladi).
@@ -396,6 +398,104 @@ export function createApp({
     return name;
   };
   api.get("/share", (req, res) => res.json(shareView()));
+
+  // --- «📱 Ilova» bo'limi (2026-12-05, Azimjon: «ilovalar uchun alohida boshqaruv … holatlarini yozib borsin, boshqarsin») ---
+  // Kim ilovada, qaysi qurilma va versiyada, pauzadami, bildirishnoma oladimi; amallar: qurilmani chiqarish, pauza,
+  // bildirishnomani o'chirish, xabar yuborish. Hodisalar (kirdi / chiqdi / pauza …) — user_events (app_*)
+  const DAY_MS = 24 * 60 * 60 * 1000;
+  const appView = () => {
+    const users = store.appUsers();
+    const release = appRelease();
+    const versions = {};
+    for (const u of users) for (const d of u.devices) if (d.active) versions[d.version ?? 0] = (versions[d.version ?? 0] ?? 0) + 1;
+    const withDevice = users.filter((u) => u.activeDevices > 0);
+    return {
+      release: release ? { version: release.version, versionCode: release.versionCode, size: release.size ?? null, builtAt: release.builtAt ?? null } : null,
+      pushReady: Boolean(pushSender()),
+      stats: {
+        users: withDevice.length,
+        online: withDevice.filter((u) => u.online).length,
+        today: withDevice.filter((u) => u.seenAt && Date.now() - u.seenAt < DAY_MS).length,
+        devices: withDevice.reduce((n, u) => n + u.activeDevices, 0),
+        push: withDevice.filter((u) => u.pushTokens > 0).length,
+        paused: withDevice.filter((u) => !u.appActive).length,
+        outdated: release ? withDevice.filter((u) => u.version && u.version < release.versionCode).length : 0,
+        versions,
+      },
+      users,
+      events: store.appEvents({ limit: 80 }),
+    };
+  };
+  const appUser = (req) => {
+    const chatId = Number(req.params.chatId);
+    if (!store.getDriver(chatId)) throw httpError(404, "Foydalanuvchi topilmadi");
+    return chatId;
+  };
+  // { title, message } → FCM xabari (ilova «yuklar» kanalida ko'rsatadi; bosilsa ilova ochiladi)
+  const noticeOf = (body) => {
+    const title = String(body?.title ?? "").trim().slice(0, 80);
+    const message = String(body?.message ?? "").trim().slice(0, 300);
+    if (!title || !message) throw httpError(400, "Sarlavha va matnni yozing");
+    return { title, message, channelId: "yuklar", categoryId: "", body: JSON.stringify({ type: "notice" }) };
+  };
+  async function pushToUser(chatId, data) {
+    const send = pushSender();
+    if (!send) throw httpError(503, "Bildirishnoma xizmati ulanmagan (Firebase kaliti yo'q)");
+    let sent = 0;
+    for (const token of store.pushTokensOf?.(chatId) ?? []) {
+      const result = await send(token, data).catch(() => "error");
+      if (result === "gone") store.dropPushToken?.(token);
+      else if (result !== "error") sent++;
+    }
+    return sent;
+  }
+  api.get("/app", (req, res) => res.json(appView()));
+  // Ilova pauzasi (lenta va bildirishnoma) — bot pauzasidan alohida
+  api.patch("/app/users/:chatId", (req, res) => {
+    const chatId = appUser(req);
+    const appActive = bool(req.body?.appActive, "appActive");
+    store.saveDriver(chatId, { appActive });
+    store.logEvent(chatId, appActive ? "app_resumed" : "app_paused", { by: "admin" });
+    res.json(appView());
+  });
+  // Bitta qurilmani chiqarish (o'sha telefondagi ilova kirish ekraniga qaytadi)
+  api.delete("/app/users/:chatId/devices/:id", (req, res) => {
+    const chatId = appUser(req);
+    if (!store.revokeAppDevice(chatId, String(req.params.id), { by: "admin" })) throw httpError(404, "Qurilma topilmadi yoki allaqachon chiqarilgan");
+    res.json(appView());
+  });
+  // Hamma qurilmadan chiqarish + bildirishnoma tokenlari
+  api.delete("/app/users/:chatId/devices", (req, res) => {
+    const chatId = appUser(req);
+    store.revokeAppDevicesOf(chatId, { by: "admin" });
+    store.dropPushTokensOf?.(chatId);
+    res.json(appView());
+  });
+  // Faqat bildirishnomani o'chirish (telefon tokenlari o'chadi; ilova qayta ochilganda yana ulanadi)
+  api.delete("/app/users/:chatId/push", (req, res) => {
+    const chatId = appUser(req);
+    store.dropPushTokensOf?.(chatId);
+    store.logEvent(chatId, "app_push_off", { by: "admin" });
+    res.json(appView());
+  });
+  // Bitta foydalanuvchiga xabar (bildirishnoma)
+  api.post("/app/users/:chatId/push", async (req, res) => {
+    const chatId = appUser(req);
+    const sent = await pushToUser(chatId, noticeOf(req.body));
+    if (!sent) throw httpError(409, "Bu foydalanuvchida bildirishnoma yoqilmagan (telefon tokeni yo'q)");
+    store.logEvent(chatId, "app_notice", { title: String(req.body?.title ?? "").slice(0, 80), by: "admin" });
+    res.json({ ...appView(), sent });
+  });
+  // Hamma ilova foydalanuvchilariga xabar (faol qurilmasi va tokeni borlar)
+  api.post("/app/push", async (req, res) => {
+    const data = noticeOf(req.body);
+    let users = 0;
+    for (const u of store.appUsers()) {
+      if (!u.activeDevices || !u.pushTokens || u.deleted) continue;
+      if (await pushToUser(u.chatId, data)) users++;
+    }
+    res.json({ ...appView(), sentUsers: users });
+  });
   api.put("/share/settings", (req, res) => {
     store.setShareSettings(req.body ?? {});
     res.json(shareView());

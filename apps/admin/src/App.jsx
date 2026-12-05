@@ -22,6 +22,7 @@ import { ProcessesPage } from "./pages/ProcessesPage.jsx";
 import { QueuePage } from "./pages/QueuePage.jsx";
 import { SourcesPage } from "./pages/SourcesPage.jsx";
 import { RequiredChatsPage } from "./pages/RequiredChatsPage.jsx";
+import { AppPage } from "./pages/AppPage.jsx";
 import { ROUTES, routeFor } from "./router.js";
 import { ToastProvider, useTitle, useToast } from "./ui.jsx";
 
@@ -30,6 +31,7 @@ const PAGES = {
   loads: LoadsPage,
   queue: QueuePage,
   drivers: DriversPage,
+  app: AppPage,
   plans: PlansPage,
   sources: SourcesPage,
   required: RequiredChatsPage,

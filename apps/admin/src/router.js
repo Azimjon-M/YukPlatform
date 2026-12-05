@@ -7,6 +7,7 @@ export const ROUTES = [
   { path: "/yuklar", id: "loads", title: "Yuklar" },
   { path: "/elonlar", id: "queue", title: "E'lonlar" }, // 2026-11-20 gacha «Navbat» (/navbat)
   { path: "/haydovchilar", id: "drivers", title: "Haydovchilar" },
+  { path: "/ilova", id: "app", title: "Ilova" }, // Android ilova foydalanuvchilari va qurilmalari (2026-12-05)
   { path: "/obuna", id: "plans", title: "Obuna sozlamalari" },
   { path: "/manbalar", id: "sources", title: "Manbalar" },
   { path: "/azolik", id: "required", title: "A'zolik" },
