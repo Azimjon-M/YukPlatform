@@ -47,9 +47,13 @@ export const KIND_ROLE = { yuk: "haydovchi", mashina: "yuk_beruvchi" };
 // ulagan odamning guruhlaridan «🔎 Auto scan» yangi ochiq manbalar topadi — bu bizga foyda; yopig'ini olish — Pro)
 export const PLANS = {
   // maxAllSources — «📣 Tanlangan guruhlardagi hamma xabarlar» rejimida nechta guruh (2026-12-04, Azimjon: 3 / 10 / 20)
-  free: { name: "Free", icon: "", maxSources: 30, maxAllSources: 3, agentDaily: 3 },
-  pro: { name: "Pro", icon: "⭐", maxSources: 100, maxAllSources: 10, agentDaily: 20 },
-  max: { name: "Max", icon: "💎", maxSources: 300, maxAllSources: 20, agentDaily: 50 },
+  // delayMs — e'lon guruhda chiqqanidan keyin shu obunaga ENG ERTA qachon beriladi (2026-12-05, Azimjon: «Max — 10 soniya
+  // ichida; Pro — 20 s, lekin 10 soniyadan avval emas; Free — 30 s, lekin 20 soniyadan avval emas; guruhimiz = Free»).
+  // Vaqt e'lonning guruhdagi vaqtidan sanaladi: e'lon bizga 12 soniyada yetib kelgan bo'lsa, Pro darhol, Free yana 8 s kutadi.
+  // speedText — sayt va ilovadagi tarif tavsifi uchun
+  free: { name: "Free", icon: "", maxSources: 30, maxAllSources: 3, agentDaily: 3, delayMs: 20_000, speedText: "E'lon guruhda chiqqanidan ~30 soniyada (20 soniyadan keyin)" },
+  pro: { name: "Pro", icon: "⭐", maxSources: 100, maxAllSources: 10, agentDaily: 20, delayMs: 10_000, speedText: "E'lon ~20 soniyada — Free'dan 10 soniya oldin" },
+  max: { name: "Max", icon: "💎", maxSources: 300, maxAllSources: 20, agentDaily: 50, delayMs: 0, speedText: "E'lon birinchi bo'lib sizda — odatda 10 soniya ichida, kutishsiz" },
 };
 export const AGENT_DAILY_LIMIT = {
   free: PLANS.free.agentDaily,
@@ -67,6 +71,10 @@ export const byPlan = (a, b) => planRank(b) - planRank(a);
 const sourcesKey = (mode) => (mode === "guruh_hammasi" ? "maxAllSources" : "maxSources");
 export const maxFeedSources = (user, mode = null) => PLANS[planOf(user)][sourcesKey(mode)];
 export const maxAllSources = (user) => PLANS[planOf(user)].maxAllSources;
+// E'lon shu foydalanuvchiga guruhda chiqqanidan necha ms dan keyin berilishi mumkin (Max — 0)
+export const planDelayMs = (user) => PLANS[planOf(user)].delayMs;
+// Ochiq guruhimiz (@Yuk_Ekspert_chat bo'limlari) — Free darajasida
+export const GROUP_DELAY_MS = PLANS.free.delayMs;
 // Agentga (Sarvar) kuniga nechta xabar yozish mumkin (obunaga qarab: Free 3, Pro 20, Max 50)
 export const agentDailyLimit = (user) => PLANS[planOf(user)].agentDaily;
 // Shaxsiy chatda ovozli xabar — faqat Pro va Max obunalarida

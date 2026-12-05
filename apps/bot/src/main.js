@@ -7,7 +7,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Api } from "grammy";
 import { createParser, createParserPool, createVoiceTranscriber, envSeedEntries, resolveSettings } from "@yuk/parser";
-import { EXIT_CONFIG, ROUTE_SCOPES, SHIPPER_LOAD_LIMIT, devBotProblem, isDevMode, routeScopeFrom } from "@yuk/shared";
+import { EXIT_CONFIG, GROUP_DELAY_MS, PLANS, ROUTE_SCOPES, SHIPPER_LOAD_LIMIT, devBotProblem, isDevMode, planDelayMs, routeScopeFrom } from "@yuk/shared";
 import { DEFAULT_DB_FILE, acquireRunLock, createCallLinks, createSessions, loadSecret, openStore, tunnelUrl } from "@yuk/store";
 import { createBot } from "./bot.js";
 import { createIdleWatcher } from "./idle.js";
@@ -239,7 +239,7 @@ async function main() {
   // onDirect — yuk beruvchining yuki yuborildi: natijani unga yozadi.
   // deliverRaw — «⚡ Tezkor» / «📌 Mening guruhlarim» rejimidagilarga asl matn, AI'siz (pipeline.js tezkor yo'l)
   worker = createWorker(
-    { pool, store, publish, deliver, deliverRaw, groupRaw, rules, requireContact: config.requireContact, routeScope, canReceive, onDirect: directDone, sortingOff: sortingOffOn(), held: isBusy, groupAi: groupAiOn() },
+    { pool, store, publish, deliver, deliverRaw, groupRaw, rules, requireContact: config.requireContact, routeScope, canReceive, onDirect: directDone, sortingOff: sortingOffOn(), held: isBusy, groupAi: groupAiOn(), planDelay: planDelayMs, groupDelayMs: GROUP_DELAY_MS },
     { log, maxAgeMs: maxPostAgeMs },
   );
   // Haydovchi e'lon olishni boshlaganda (filtr saqlandi, ▶️, ro'yxatdan o'tdi) — oxirgi 2 daqiqadagi mos e'lonlar ham
@@ -294,6 +294,7 @@ async function main() {
       console.error(`Ishchi to'xtadi: ${error?.stack ?? error} — 5 soniyadan keyin qayta ishga tushadi`);
       setTimeout(runWorker, 5000);
     });
+  log(`Obuna tezligi: Max — darhol, Pro — e'lon guruhda chiqqanidan ${PLANS.pro.delayMs / 1000} s, Free va guruhimiz — ${PLANS.free.delayMs / 1000} s keyin`);
   runWorker();
   idle.start();
   // «Menu» tugmasi faqat rol tanlaganlarda (commands.js): fonda — bot javob berishini kutib turmasin

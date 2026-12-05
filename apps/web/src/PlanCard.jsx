@@ -5,9 +5,9 @@ import { openExternal, openLink } from "./telegram.js";
 import { Section } from "./ui.jsx";
 
 const PLAN_SUMMARY = {
-  free: "Ochiq guruhlardagi matnli e'lonlar · 30 tagacha guruh tanlash.",
-  pro: "Ovozli e'lonlar + o'z Telegram akkauntingizdagi yopiq guruhlar · 100 tagacha guruh.",
-  max: "Barcha ochiq va yopiq guruhlar · ovozli e'lonlar · 300 tagacha guruh · e'lon birinchi bo'lib sizga.",
+  free: "Ochiq guruhlardagi matnli e'lonlar · 30 tagacha guruh tanlash · e'lon ~30 soniyada.",
+  pro: "Ovozli e'lonlar + o'z Telegram akkauntingizdagi yopiq guruhlar · 100 tagacha guruh · e'lon ~20 soniyada (Free'dan 10 soniya oldin).",
+  max: "Barcha ochiq va yopiq guruhlar · ovozli e'lonlar · 300 tagacha guruh · e'lon birinchi bo'lib sizda (odatda 10 soniya ichida).",
 };
 
 export function PlanCard({ me }) {

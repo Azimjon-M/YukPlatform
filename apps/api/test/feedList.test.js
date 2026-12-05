@@ -91,3 +91,12 @@ test("lenta: «📣 hamma xabarlar» — tanlangan guruhdagi quruq gap ham chiqa
   assert.deepEqual(feed.list(driver(all)).items.map((i) => i.post.text), [LOAD, "Assalomu alaykum hammaga"], "Free: faqat birinchi 3 ta guruh");
   assert.equal(feed.list(driver(all, { plan: "pro" })).total, 3, "Pro: 4-guruh ham");
 });
+
+test("lenta: obuna tezligi (2026-12-05) — Max darhol, Pro 10 soniyadan keyin, Free 20 soniyadan keyin", () => {
+  const { add, feed } = setup();
+  add("@yuk_aaa", LOAD, 5_000); // 5 soniya oldin chiqqan
+  add("@yuk_aaa", LOAD.replace("01", "06"), 15_000);
+  add("@yuk_aaa", LOAD.replace("01", "07"), 25_000);
+  const count = (plan) => feed.list(driver({ mode: "tezkor", sources: [] }, { plan })).total;
+  assert.deepEqual([count("max"), count("pro"), count("free")], [3, 2, 1]);
+});

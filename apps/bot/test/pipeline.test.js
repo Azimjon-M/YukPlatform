@@ -820,6 +820,24 @@ test("«📣 hamma xabarlar» (2026-12-04): tanlangan guruhdagi quruq gap va alo
   }
 });
 
+test("obuna tezligi (2026-12-05): Max darhol, Pro va Free — e'lon guruhda chiqqanidan belgilangan vaqtdan keyin; guruhimiz — Free", async () => {
+  const { store, deps, post } = rawSetup();
+  deps.pool = noAi;
+  deps.sortingOff = true;
+  const times = new Map();
+  deps.deliverRaw = async (chatId, p) => (times.set(chatId, Date.now() - p.postedAt), { ok: true });
+  deps.planDelay = (user) => (user.chatId === 7 ? 0 : 400); // 7 — «Max» (kutmaydi), qolganlar — sinovda 400 ms
+  let groupAt = null;
+  deps.groupRaw = (p) => (groupAt = Date.now() - p.postedAt);
+  deps.groupDelayMs = 400;
+  post("@yuk_guruh2", 1, LOAD_TEXT, Date.now());
+  await createWorker(deps, { log: () => {} }).runOnce();
+  await new Promise((resolve) => setTimeout(resolve, 450));
+  assert.ok(times.get(7) < 300, `Max kutmaydi (${times.get(7)} ms)`);
+  assert.ok(times.get(8) >= 390, `Free belgilangan vaqtdan oldin olmaydi (${times.get(8)} ms)`);
+  assert.ok(groupAt >= 390, `guruhga ham Free vaqtida (${groupAt} ms)`);
+});
+
 test("tezkor: o'zi tanlagan guruhdan chet el yuki ham keladi", async () => {
   const { deps, raw, post } = rawSetup();
   deps.pool = noAi;

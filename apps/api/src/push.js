@@ -54,6 +54,17 @@ export function createPusher({ store, feedList, send, log = () => {}, everyMs = 
   let busy = false;
   let timer = null;
 
+  // Shu tokenga allaqachon yuborilgan (yoki «ko'rilgan» deb belgilangan) e'lonlar. Faqat «id kursordan katta» qoidasi
+  // yetmaydi: obuna kechikishi (Pro 10 s, Free 20 s — feedList) tufayli kichikroq id li e'lon kattarog'idan KEYIN ko'rinishi
+  // mumkin (guruhlar har xil tezlikda o'qiladi) — u o'tkazib yuborilardi. Xotirada; server qayta yonsa — kursor bo'yicha
+  const seen = new Map(); // token → Set(e'lon id)
+  const seenOf = (token) => seen.get(token) ?? seen.set(token, new Set()).get(token);
+  const remember = (token, ids) => {
+    const set = seenOf(token);
+    for (const id of ids) set.add(Number(id));
+    if (set.size > 600) for (const id of [...set].sort((a, b) => a - b).slice(0, set.size - 400)) set.delete(id);
+  };
+
   async function tick() {
     if (busy) return;
     busy = true;
@@ -74,11 +85,17 @@ export function createPusher({ store, feedList, send, log = () => {}, everyMs = 
           // Birinchi marta — eskilari yuborilmaydi, faqat bundan keyingilari
           if (row.lastPostId == null) {
             store.setPushCursor(row.token, top);
+            remember(row.token, items.map((item) => item.id));
             continue;
           }
-          const fresh = items.filter((item) => Number(item.id) > row.lastPostId).slice(0, PUSH_PER_TICK).reverse();
+          // Shu ishga tushishda birinchi marta — kursor bo'yicha; keyin — hali yuborilmagan har bir ko'ringan e'lon
+          const known = seen.has(row.token);
+          const set = seenOf(row.token);
+          const fresh = items.filter((item) => (known ? !set.has(Number(item.id)) : Number(item.id) > row.lastPostId)).slice(0, PUSH_PER_TICK).reverse();
+          // Yuborilmay qolganlari (bir aylanishda ko'pi bilan PUSH_PER_TICK) ham «ko'rilgan»: bildirishnoma to'lqini bo'lmasin
+          remember(row.token, items.map((item) => item.id));
           if (!fresh.length) continue;
-          store.setPushCursor(row.token, top);
+          if (top > row.lastPostId) store.setPushCursor(row.token, top);
           for (const item of fresh) {
             const result = await send(row.token, pushMessage(item)).catch((error) => {
               log(`Bildirishnoma yuborilmadi: ${error.message}`);

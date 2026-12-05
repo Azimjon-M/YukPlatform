@@ -12,7 +12,7 @@
 // natijani o'qiydi; tayyor bo'lmaganiga ko'pi bilan BUDGET_MS sarflaydi va shu yergacha (eng yangilari) bilan javob
 // beradi (partial: true) — qolganini fon tahlili bir necha soniyada yetkazadi.
 import { extractPhones, fastLook } from "@yuk/parser";
-import { allWanted, appProfileOf, feedMode, feedTakesAll, filtersWanted, isClosedSource, maxAllSources, planAllows, rawWanted } from "@yuk/shared";
+import { allWanted, appProfileOf, feedMode, feedTakesAll, filtersWanted, isClosedSource, maxAllSources, planAllows, planDelayMs, rawWanted } from "@yuk/shared";
 
 const CACHE_MAX = 12_000;
 const SCAN_LONG = 5000; // 1 soatdan uzun oyna (ilova: 24 soat) — shuncha eng yangi e'lon
@@ -103,7 +103,11 @@ export function createFeedList({ store, now = Date.now, warm = true, clock = () 
     let spent = 0; // tayyor bo'lmagan e'lonlar tahliliga ketgan vaqt
     let freshCount = 0;
     let partial = false;
+    // Obuna bo'yicha eng erta vaqt (bot bilan bir qoida): Max — darhol, Pro — e'lon guruhda chiqqanidan 10 s, Free — 20 s keyin.
+    // Bildirishnoma (push.js) ham shu lentadan — u ham shu vaqtda ketadi
+    const visibleBefore = now() - planDelayMs(driver);
     for (const post of store.recentPostsSince(now() - minutes * 60_000, scanLimit)) {
+      if (post.postedAt > visibleBefore) continue;
       if (guruhlarim && !rawWanted(profile, post.source)) continue;
       if (takesAll && !allWanted(profile, post.source, allLimit)) continue;
       const closed = isClosedSource(post.source);

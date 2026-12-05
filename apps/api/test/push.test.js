@@ -14,7 +14,8 @@ function setup() {
   let now = NOW;
   const store = openStore({ file: ":memory:", now: () => now });
   let id = 0;
-  const add = (text) => store.addPost({ source: "@yuk_aaa", messageId: ++id, link: null, text, postedAt: now - 1000 });
+  // e'lon 30 soniya oldin chiqqan: Free obunaga ham ko'rinadi (obuna kechikishi 20 s — pastdagi alohida test)
+  const add = (text, ago = 30_000) => store.addPost({ source: "@yuk_aaa", messageId: ++id, link: null, text, postedAt: now - ago });
   store.saveDriver(7, { role: "haydovchi", profile: { feed: { mode: "tezkor", sources: [] } }, active: true });
   const sent = [];
   const pusher = createPusher({ store, feedList: createFeedList({ store, now: () => now }), send: async (token, data) => (sent.push({ token, data }), "ok") });
@@ -65,6 +66,22 @@ test("bir aylanishda ko'pi bilan 3 ta, eng yangisi oxirida (telefonda tepada)", 
   await pusher.tick();
   assert.equal(sent.length, 3);
   assert.match(JSON.parse(sent[2].data.body).phone, /15$/);
+});
+
+test("obuna tezligi (2026-12-05): Free — e'lon guruhda chiqqanidan 20 s keyin; kechroq ko'ringan kichik id li e'lon ham yuboriladi", async () => {
+  const { store, add, sent, pusher, tickTime } = setup();
+  add(LOAD(1));
+  store.savePushToken(7, TOKEN);
+  await pusher.tick(); // birinchi aylanish — eslab qoladi
+  add(LOAD(2), 5_000); // id 2: 5 soniya oldin chiqqan — Free'ga hali ko'rinmaydi
+  add(LOAD(3), 25_000); // id 3: 25 soniya oldin chiqqan (boshqa guruhdan kech o'qilgan) — ko'rinadi
+  await pusher.tick();
+  assert.deepEqual(sent.map((x) => JSON.parse(x.data.body).postId), [3]);
+  tickTime(16_000); // id 2 ga 21 soniya bo'ldi
+  await pusher.tick();
+  assert.deepEqual(sent.map((x) => JSON.parse(x.data.body).postId), [3, 2], "id kichik bo'lsa ham o'tkazib yuborilmaydi");
+  await pusher.tick();
+  assert.equal(sent.length, 2, "takror yo'q");
 });
 
 test("yo'nalishsiz e'lon — «🚚 Yangi yuk», raqamsiz — tugmasiz", () => {

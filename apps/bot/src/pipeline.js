@@ -275,6 +275,19 @@ export function createWorker(
   let waiting = 0; // AI'dan o'tib, yuborilishini kutayotgan e'lonlar
   const tag = (lease) => (pool.size() > 1 ? ` [${lease.label}]` : "");
 
+  // Oddiy kutish (obuna kechikishi uchun): to'xtatish buyrug'ida darhol tugaydi. nap() dan alohida — u bitta «uyg'otgich»ni
+  // ishlatadi, bir vaqtda ko'p joydan chaqirilsa erta uyg'onib ketardi
+  const pause = (ms) =>
+    new Promise((resolve) => {
+      const done = () => {
+        clearTimeout(timer);
+        controller.signal.removeEventListener("abort", done);
+        resolve();
+      };
+      const timer = setTimeout(done, ms);
+      controller.signal.addEventListener("abort", done);
+    });
+
   // Uyg'onadigan uyqu: bitta AI ishini tugatsa, rejalovchi kutmasdan keyingisini boshlaydi
   let wake = () => {};
   function nap(ms) {
@@ -390,6 +403,11 @@ export function createWorker(
     const sendTo = async (user) => {
       if (controller.signal.aborted) return;
       try {
+        // Obuna bo'yicha eng erta vaqt (deps.planDelay — main.js: Max 0, Pro 10 s, Free 20 s; e'lonning guruhdagi vaqtidan).
+        // Kutish shu odamning o'z navbatida — boshqalarnikini ushlamaydi
+        const waitMs = deps.planDelay ? post.postedAt + deps.planDelay(user) - now() : 0;
+        if (waitMs > 0) await pause(Math.min(waitMs, 60_000));
+        if (controller.signal.aborted) return;
         if (!planAllows(user, plan)) return; // obuna: yopiq guruh / ovozli e'lon
         if (deps.held?.(user.chatId)) return; // sozlash oynasi ochiq (bot.js isBusy) — shu e'lon unga yuborilmaydi
         if (now() - queuedAt > RAW_STALE_MS) return; // navbatda eskirdi
@@ -458,11 +476,17 @@ export function createWorker(
     if (!((post.queuedAt ?? post.postedAt) >= startedAt) || !(post.postedAt >= now() - rawMaxAgeMs)) return;
     const look = getLook();
     if (look.chatter) return;
-    try {
-      deps.groupRaw(post, { trucks: look.trucks ?? [], phones: extractPhones(post.text) });
-    } catch (error) {
-      log(`#${post.id}: guruhga navbatga qo'yilmadi — ${error.message}`);
-    }
+    const push = () => {
+      try {
+        deps.groupRaw(post, { trucks: look.trucks ?? [], phones: extractPhones(post.text) });
+      } catch (error) {
+        log(`#${post.id}: guruhga navbatga qo'yilmadi — ${error.message}`);
+      }
+    };
+    // Guruhimiz — Free darajasida (deps.groupDelayMs): e'lon u yerga guruhda chiqqanidan 20 soniyadan keyin
+    const waitMs = deps.groupDelayMs ? post.postedAt + deps.groupDelayMs - now() : 0;
+    if (waitMs > 0) setTimeout(push, Math.min(waitMs, 60_000)).unref?.();
+    else push();
   }
   // Aloqasiz e'lonlar ham shu yerda (qoidaviy parserdan oldin) yopiladi.
   function quick() {
