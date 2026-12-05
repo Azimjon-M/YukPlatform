@@ -149,10 +149,12 @@ function AccountBlock({ account: raw, onChange }) {
   const [busy, setBusy] = useState(false);
   const [search, setSearch] = useState("");
   const [all, setAll] = useState(false);
+  const [open, setOpen] = useState(false); // akkordeon: guruhlar ro'yxati yopiq turadi (sahifa uzayib ketmasin)
   const toggle = async (use) => {
     setBusy(true);
     try {
       onChange(await put("/api/share/accounts", { account: account.name, use }));
+      if (use) setOpen(true); // yoqilganda guruhlari darhol ko'rinsin
     } catch (e) {
       notify(e.message, "critical");
     } finally {
@@ -167,13 +169,18 @@ function AccountBlock({ account: raw, onChange }) {
     <div className="share-account">
       <div className="share-row">
         <Toggle checked={account.use} busy={busy} hideLabel ariaLabel="Shu akkauntdan foydalanish" onChange={toggle} />
-        <div className="share-main">
+        <button type="button" className="share-main share-head" aria-expanded={open} disabled={!account.use} onClick={() => setOpen((v) => !v)}>
           <b>{who(account)}</b> <span className="muted small">({account.name})</span>{" "}
           {account.status && account.status !== "ok" ? <Badge tone="critical">ulanmagan</Badge> : null}
           <div className="muted small">{account.use ? `Foydalanilyapti · ${on.length} ta guruhga jo'natiladi · jami ${account.groups.length} ta guruhda a'zo` : "Bu akkauntdan e'lon tarqatilmaydi"}</div>
-        </div>
+        </button>
+        {account.use && (
+          <Button onClick={() => setOpen((v) => !v)} title={open ? "Guruhlarni yig'ish" : "Guruhlarni ko'rsatish"}>
+            {open ? "▲ Yig'ish" : "▼ Guruhlar"}
+          </Button>
+        )}
       </div>
-      {account.use && (
+      {account.use && open && (
         <div className="share-groups">
           {on.length > 0 && (
             <ul className="payments share-list">
