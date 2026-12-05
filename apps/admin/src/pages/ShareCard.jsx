@@ -142,7 +142,9 @@ function GroupRow({ group, onChange }) {
 }
 
 // 1-bosqich: akkaunt («shu akkauntdan foydalanish»); yoqilgan bo'lsa — 2-bosqich: uning guruhlari
-function AccountBlock({ account, onChange }) {
+function AccountBlock({ account: raw, onChange }) {
+  // Server eski bo'lsa (hali qayta ishga tushmagan) guruhlar ro'yxati kelmaydi — sahifa yiqilmasin
+  const account = { ...raw, groups: Array.isArray(raw.groups) ? raw.groups : [] };
   const notify = useToast();
   const [busy, setBusy] = useState(false);
   const [search, setSearch] = useState("");
@@ -214,8 +216,10 @@ export function ShareCard() {
   };
   if (!data) return null;
   const s = data.settings;
+  // Server eski bo'lsa (yangi kod bilan hali qayta ishga tushmagan) — javob boshqa ko'rinishda: blok ko'rsatilmaydi
+  if (!Array.isArray(data.accounts) || !Array.isArray(s?.accounts)) return null;
   const used = data.accounts.filter((a) => a.use);
-  const groups = used.reduce((n, a) => n + a.groups.filter((g) => g.enabled).length, 0);
+  const groups = used.reduce((n, a) => n + (a.groups ?? []).filter((g) => g.enabled).length, 0);
   const hint = `${s.enabled ? "yoqilgan" : "o'chiq"} · ${used.length} ta akkaunt · ${groups} ta guruh`;
   return (
     <Card title="📣 E'lonlarni guruhlarga tarqatish" collapsible hint={hint}>
@@ -232,11 +236,11 @@ export function ShareCard() {
         <p className="muted small">Ulangan Telegram akkaunt yo'q — yuqoridagi «📡 Telegram akkauntlari» dan qo'shing.</p>
       )}
 
-      {data.history.length > 0 && (
+      {(data.history ?? []).length > 0 && (
         <>
           <h4>Oxirgi yuborishlar</h4>
           <ul className="payments">
-            {data.history.slice(0, 20).map((h) => (
+            {(data.history ?? []).slice(0, 20).map((h) => (
               <li key={h.id}>
                 <span className="muted small">{formatDateTime(h.sentAt ?? h.createdAt)}</span> {STATE_TEXT[h.state] ?? h.state} → <b>{h.title ?? h.target}</b> <span className="muted small">({h.account})</span>
                 {h.error ? <span className="muted small"> — {h.error}</span> : null}
