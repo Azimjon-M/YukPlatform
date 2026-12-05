@@ -57,7 +57,7 @@ import { createGroupPoster } from "./groupTopics.js";
 import { createNoticeLoop } from "./notices.js";
 import { inviteNewsText, inviteScreen, inviterFromStart } from "./invite.js";
 import { ANY, applyRoute, chosenText, fromStep, toStep, validArea } from "./route.js";
-import { LOAD_CALLBACKS, LOAD_TEXT, STOP_TEXT, createLoadDesk, loadIntro, resultText, shareNote, stopKeyboard } from "./shipperLoads.js";
+import { LOAD_CALLBACKS, LOAD_TEXT, createLoadDesk, loadIntro, resultText } from "./shipperLoads.js";
 import { ADD_GROUP_ABOUT, ADD_GROUP_TEXT, INTAKE, LINK_RE, createSourceIntake, createSourceWatcher, parseSourceLink } from "./userSources.js";
 import { applyAction, applyText, describeProfile, newDraft, profileFromDraft, renderStep } from "./wizard.js";
 
@@ -1486,13 +1486,11 @@ export function createBot({
   }
 
   // [✅ Yuborish] — navbatga; ishchi yuboradi va natijani alohida xabarda yozadi (directDone)
-  // [🔁 O'zim to'xtataman] — xuddi shu, faqat tashqi guruhlarga qayta-qayta tarqatiladi (yuk egasi «⛔ To'xtatish» ni bosguncha
-  // yoki sozlamadagi chegaragacha — store shares.js)
+  // (LOAD_CALLBACKS.repeat — olib tashlangan «O'zim to'xtataman» tugmasi eski xabarda qolgan bo'lsa: oddiy yuborish)
   bot.callbackQuery([LOAD_CALLBACKS.send, LOAD_CALLBACKS.repeat], async (ctx) => {
     if (ctx.chat?.type !== "private") return ctx.answerCallbackQuery();
     const driver = rememberUser(ctx);
-    const share = ctx.callbackQuery.data === LOAD_CALLBACKS.repeat ? "repeat" : "once";
-    const sent = roleOf(driver) === "yuk_beruvchi" ? desk.send(ctx.chat.id, driver, { sender: telegramUsername(ctx.from.username), share }) : { ok: false, reason: "stale" };
+    const sent = roleOf(driver) === "yuk_beruvchi" ? desk.send(ctx.chat.id, driver, { sender: telegramUsername(ctx.from.username) }) : { ok: false, reason: "stale" };
     if (!sent.ok) {
       const text = sent.reason === "limit" ? `24 soatda ${SHIPPER_LOAD_LIMIT} ta yuk — chegara. Birozdan keyin yuboring.` : sent.reason === "phone" ? "Avval raqamni yozing" : LOAD_TEXT.stale;
       await ctx.answerCallbackQuery({ text, show_alert: true });
@@ -1507,15 +1505,10 @@ export function createBot({
   // [⛔ TO'XTATISH — yuk yopildi]: tarqatish to'xtaydi, guruhlarga yozilgan xabarlar o'chiriladi (collector). Faqat egasi
   bot.callbackQuery(LOAD_CALLBACKS.stop, async (ctx) => {
     if (ctx.chat?.type !== "private") return ctx.answerCallbackQuery();
-    const result = store.stopShare?.(Number(ctx.match[1]), ctx.chat.id) ?? null;
-    if (!result) {
-      await ctx.answerCallbackQuery({ text: STOP_TEXT.gone, show_alert: true });
-      await ctx.editMessageReplyMarkup().catch(() => {});
-      return;
-    }
+    // Eski xabardagi tugma (rejim olib tashlangan): tarqatish to'xtatiladi, tugma olinadi
+    store.stopShare?.(Number(ctx.match[1]), ctx.chat.id);
     await ctx.answerCallbackQuery({ text: "⛔ To'xtatildi" });
     await ctx.editMessageReplyMarkup().catch(() => {});
-    await ctx.reply(STOP_TEXT.done(result), { parse_mode: "HTML" });
   });
 
   // [❌ Bekor qilish]
@@ -1989,15 +1982,10 @@ export function createBot({
   async function directDone(post, outcome) {
     const driver = store.getDriver(post.shipper);
     if (!driver || driver.deletedAt) return;
-    // Tashqi guruhlarga ham tarqatiladigan bo'lsa (store shares.js) — shuni aytamiz; «o'zim to'xtataman» rejimida ostida
-    // katta «⛔ TO'XTATISH» tugmasi
+    // Takror yoki yuborilmagan yuk tashqi guruhlarga ham ketmasin (store shares.js)
     const known = post.id != null ? (store.shareStatus?.(post.id) ?? null) : null;
-    const share = outcome.status === "done" && outcome.fresh !== 0 ? known : null;
-    const note = shareNote(share, { delayMin: Math.max(1, Math.round((store.shareSettings?.().delaySec ?? 180) / 60)) });
-    const extra = share?.mode === "repeat" && !share.stopped ? { parse_mode: "HTML", link_preview_options: { is_disabled: true }, reply_markup: stopKeyboard(post.id) } : html(driver);
-    // Takror yoki yuborilmagan yuk tashqariga ham ketmasin
-    if (!share && known && !known.stopped) store.stopShare?.(post.id);
-    await bot.api.sendMessage(post.shipper, `${resultText(outcome)}${note}`, extra);
+    if (known && !known.stopped && !(outcome.status === "done" && outcome.fresh !== 0)) store.stopShare?.(post.id);
+    await bot.api.sendMessage(post.shipper, resultText(outcome), html(driver));
   }
 
   // Bot profilidagi matn faqat o'zgargan bo'lsa yangilanadi (Telegram bu so'rovlarni cheklaydi)

@@ -72,9 +72,7 @@ export const DEFAULT_SHARE_SETTINGS = {
   enabled: false, // umumiy tugma: egasi akkaunt va guruhlarni belgilagach yoqadi
   accounts: [], // foydalaniladigan Telegram akkauntlar (tg_accounts.name) — har biri alohida yoqiladi / o'chiriladi
   delaySec: 180, // e'lon berilganidan necha soniya keyin tashqariga (avval o'zimiznikilar)
-  // «O'zim to'xtataman» rejimida har guruhga KO'PI BILAN necha marta (yuk beruvchi to'xtatmasa ham shu yerda tugaydi —
-  // unutib qo'ysa, e'lon cheksiz aylanib akkaunt bloklanmasin). «1 marotaba» rejimida — doim 1. Orasi — guruh oralig'i
-  times: 3,
+  times: 1, // ishlatilmaydi: e'lon har guruhga bir marta ketadi (qayta jo'natish rejimi 2026-12-05 da olib tashlangan)
   maxAgeMin: 120, // ichki himoya: vaqti kelganiga shuncha bo'lsa ham yuborib bo'lmagan e'lon tashlanadi (sozlamalarda ko'rinmaydi)
   gapSec: 20, // istalgan ikki yuborish orasi (bir akkauntdan ketma-ket yozish spamga o'xshamasin)
   perDay: 150, // sutkada jami nechta xabar
@@ -251,11 +249,12 @@ export function createShareQueries(db, now) {
 
     // Yuk beruvchining e'loni qabul qilindi (addDirectPost) — foydalanilayotgan akkauntlarning yoqilgan guruhlari uchun navbatga.
     // Bir guruh ikki akkauntda yoqilgan bo'lsa — bittasidan (UNIQUE post_id + target). → nechta qo'yildi
-    // mode: "repeat" — «o'zim to'xtataman» (har guruhga settings.times martagacha), aks holda — bir marta. chatId — yuk egasi
-    enqueueShare(postId, postText, { mode = "once", chatId = null } = {}) {
+    // Har guruhga BIR MARTA (Azimjon, 2026-12-05: «o'zim to'xtataman rejimini olib tashla — e'loningiz jo'natildi ning o'zi
+    // yetadi»; qayta-qayta yozish akkauntni spamchi qilib ko'rsatardi). chatId — yuk egasi (stopShare uchun yozib qo'yiladi)
+    enqueueShare(postId, postText, { chatId = null } = {}) {
       const s = settings();
       if (!s.enabled || !s.accounts.length) return 0;
-      const repeat = mode === "repeat";
+      const repeat = false;
       if (chatId != null) db.prepare("INSERT OR IGNORE INTO share_posts (post_id, chat_id, mode, created_at) VALUES (?, ?, ?, ?)").run(postId, chatId, repeat ? "repeat" : "once", now());
       const text = shareText(postText, { footer: s.footer, bot: setting("bot_username"), group: s.groupLink ? ourGroup() : "" });
       if (!text) return 0;

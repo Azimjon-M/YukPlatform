@@ -241,7 +241,7 @@ test("e'lonlarni tarqatish (2026-12-05): akkaunt va guruh tugmalari, navbat, gur
   store.close();
 });
 
-test("tarqatish: har guruhga necha marta (times) — qayta jo'natish guruh oralig'i bilan; guruhimiz havolasi; kunlik chegara yuborishlar bo'yicha", async () => {
+test("tarqatish: har guruhga bir marta; guruhimiz havolasi; kunlik chegara; to'xtatish — navbatdagisi bekor, yozilgani o'chirishga", async () => {
   const { shareText } = await import("../src/shares.js");
   assert.equal(shareText("A → B · 5 t", { footer: true, bot: "bot_x", group: "@bizning_guruh" }), "📦 A → B\n5 t\n\n✅ Yuk Ekspert orqali berildi — @bot_x\n👥 Guruhimiz — @bizning_guruh");
   assert.equal(shareText("A → B", { footer: false, group: "@bizning_guruh" }), "📦 A → B\n\n👥 Guruhimiz — @bizning_guruh");
@@ -249,46 +249,48 @@ test("tarqatish: har guruhga necha marta (times) — qayta jo'natish guruh orali
   const store = openStore({ file: ":memory:", now: () => now });
   const A = "tarqatuvchi";
   store.saveTgAccount(A, { userId: "777", status: "ok" });
-  store.setTgDialogs(A, [{ id: "-1001", title: "G", username: "guruh_bir", type: "guruh", members: 100 }]);
-  const saved = store.setShareSettings({ enabled: true, delaySec: 60, gapSec: 5, times: 3, perDay: 2 });
-  assert.deepEqual([saved.times, saved.groupLink], [3, true], "guruh havolasi — belgi, standart yoqiq");
+  store.setTgDialogs(A, [
+    { id: "-1001", title: "G1", username: "guruh_bir", type: "guruh", members: 100 },
+    { id: "-1002", title: "G2", username: "guruh_ikki", type: "guruh", members: 50 },
+  ]);
+  const saved = store.setShareSettings({ enabled: true, delaySec: 60, gapSec: 5, perDay: 3, defaultGapMin: 10 });
+  assert.equal(saved.groupLink, true, "guruh havolasi — belgi, standart yoqiq");
   assert.equal(store.shareOurGroup(), "@Yuk_Ekspert_chat");
   store.setShareAccount(A, true);
-  store.saveShareTarget(A, "@guruh_bir", { enabled: true, gapMin: 10 });
-  store.saveShareScan(A, "@guruh_bir", { canSend: true });
-  const repeated = store.addDirectPost({ chatId: 5, text: "Toshkent → Samarqand · 5 t", loads: [{}], share: "repeat" }); // «o'zim to'xtataman»
+  for (const name of ["@guruh_bir", "@guruh_ikki"]) {
+    store.saveShareTarget(A, name, { enabled: true });
+    store.saveShareScan(A, name, { canSend: true });
+  }
   assert.equal(store.shareActive(), true);
+  const first = store.addDirectPost({ chatId: 5, text: "Toshkent → Samarqand · 5 t", loads: [{}] });
   now += 61_000;
-  const first = store.nextShare(A);
-  assert.match(first.text, /👥 Guruhimiz — @Yuk_Ekspert_chat$/);
-  assert.equal(store.setShareSettings({ groupLink: false }).groupLink, false);
-  store.finishShare(first.id, { ok: true, messageId: 1 });
-  assert.deepEqual(store.shareHistory().map((h) => [h.state, h.sentCount, h.times]), [["queued", 1, 3]], "yana 2 marta ketadi");
-  now += 5 * 60_000;
-  assert.equal(store.nextShare(A), null, "guruh oralig'i (10 daqiqa) o'tmagan");
-  now += 5 * 60_000 + 1000;
-  const second = store.nextShare(A);
-  assert.equal(second.id, first.id, "o'sha e'lon qayta");
-  store.finishShare(second.id, { ok: true, messageId: 2 });
-  now += 11 * 60_000;
-  assert.equal(store.nextShare(A), null, "kunlik chegara (2 ta yuborish) to'ldi");
-  assert.equal(store.shareGroups(A)[0].sentDay, 2);
-  // «⛔ To'xtatish»: faqat egasi; navbatdagisi bekor, yozilgan 2 ta xabar guruhdan o'chirishga
-  assert.deepEqual(store.shareStatus(repeated.id), { postId: repeated.id, chatId: 5, mode: "repeat", stopped: false, sent: 2, groups: 1, queued: 1 });
-  assert.deepEqual(store.shareOpenPosts(5), [repeated.id]);
-  assert.equal(store.stopShare(repeated.id, 999), null, "begona to'xtata olmaydi");
-  assert.deepEqual(store.stopShare(repeated.id, 5), { cancelled: 1, toRemove: 2 });
-  assert.equal(store.shareStatus(repeated.id).stopped, true);
-  assert.deepEqual(store.shareOpenPosts(5), []);
+  const a = store.nextShare(A);
+  assert.match(a.text, /👥 Guruhimiz — @Yuk_Ekspert_chat$/);
+  store.finishShare(a.id, { ok: true, messageId: 1 });
+  now += 6_000;
+  const b = store.nextShare(A);
+  store.finishShare(b.id, { ok: true, messageId: 2 });
+  assert.notEqual(a.target, b.target);
+  // har guruhga BIR marta: oraliq o'tsa ham qayta yozilmaydi
+  now += 30 * 60_000;
+  assert.equal(store.nextShare(A), null);
+  assert.deepEqual(store.shareHistory().map((h) => [h.state, h.sentCount, h.times]), [["sent", 1, 1], ["sent", 1, 1]]);
+  // kunlik chegara (3 ta yuborish): ikkinchi e'londan faqat bittasi ketadi
+  const second = store.addDirectPost({ chatId: 5, text: "Buxoro → Navoiy · 8 t", loads: [{}] });
+  now += 61_000;
+  const c = store.nextShare(A);
+  store.finishShare(c.id, { ok: true, messageId: 3 });
+  now += 6_000;
+  assert.equal(store.nextShare(A), null, "kunlik chegara to'ldi");
+  // To'xtatish (takror yoki yuborilmagan yuk — bot directDone; faqat egasi): navbatdagisi bekor, yozilgani o'chirishga
+  assert.equal(store.stopShare(second.id, 999), null, "begona to'xtata olmaydi");
+  assert.deepEqual(store.stopShare(second.id, 5), { cancelled: 1, toRemove: 1 });
+  assert.equal(store.shareStatus(second.id).stopped, true);
   const removal = store.nextShareRemoval(A);
-  assert.deepEqual([removal.target, removal.messageId], ["@guruh_bir", 1]);
+  assert.equal(removal.messageId, 3);
   store.finishShareRemoval(removal.id, true);
-  assert.equal(store.nextShareRemoval(A).messageId, 2);
-  // «1 marotaba» rejimi: times sozlamasi 3 bo'lsa ham bir marta
-  store.setShareSettings({ perDay: 100 });
-  const once = store.addDirectPost({ chatId: 5, text: "Buxoro → Navoiy · 8 t", loads: [{}] });
-  assert.deepEqual(store.shareHistory({ limit: 1 }).map((h) => [h.postId, h.times]), [[once.id, 1]]);
-  assert.equal(store.shareStatus(once.id).mode, "once");
+  assert.equal(store.nextShareRemoval(A), null);
+  assert.equal(store.shareStatus(first.id).stopped, false);
   store.close();
 });
 

@@ -63,7 +63,6 @@ function SettingsForm({ settings: s, ourGroup, bot, onSaved }) {
   const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
   const changed =
     Number(form.delayMin) * 60 !== s.delaySec ||
-    Number(form.times) !== s.times ||
     Number(form.gapSec) !== s.gapSec ||
     Number(form.perDay) !== s.perDay ||
     Number(form.defaultGapMin) !== s.defaultGapMin ||
@@ -75,7 +74,6 @@ function SettingsForm({ settings: s, ourGroup, bot, onSaved }) {
     try {
       const saved = await put("/api/share/settings", {
         delaySec: Number(form.delayMin) * 60,
-        times: Number(form.times),
         groupLink: Boolean(form.groupLink),
         gapSec: Number(form.gapSec),
         perDay: Number(form.perDay),
@@ -93,19 +91,11 @@ function SettingsForm({ settings: s, ourGroup, bot, onSaved }) {
   return (
     <form className="share-settings" onSubmit={save}>
       <section>
-        <h5>⏱ Qachon va necha marta</h5>
+        <h5>⏱ Qachon yuboriladi</h5>
         <Row label="Tashqi guruhlarga" note="E'lon berilgach shuncha vaqt faqat o'z foydalanuvchilarimizda turadi" value={form.delayMin} onChange={set("delayMin")} unit="daqiqadan keyin" />
         <Row
-          label="«O'zim to'xtataman» — har guruhga ko'pi bilan"
-          note="Yuk egasi e'lon berayotganda tanlaydi: «1 marta yuborish» — har guruhga bir marta; «O'zim to'xtataman» — «TO'XTATISH» ni bosguncha qayta yoziladi, lekin shu sondan oshmaydi (unutib qo'ysa ham to'xtaydi)"
-          value={form.times}
-          onChange={set("times")}
-          unit="marta"
-          min={1}
-        />
-        <Row
-          label="Qayta jo'natish orasi (bir guruhga)"
-          note="Bir guruhga ikki xabar orasidagi eng kam vaqt — e'lon ham shu oraliqda qayta yoziladi. O'zgartirilsa hamma guruhga qo'llanadi (keyin biror guruhda alohida o'zgartirsa bo'ladi). Guruhning o'zida Telegram cheklovi (sekin rejim) bo'lsa — o'sha ustun: e'lon cheklov tugashi bilan ketadi"
+          label="Bir guruhga ikki e'lon orasi"
+          note="Har e'lon har guruhga bir marta yoziladi; bu — bitta guruhga ketma-ket ikki XIL e'lon orasidagi eng kam vaqt. O'zgartirilsa hamma guruhga qo'llanadi (keyin biror guruhda alohida o'zgartirsa bo'ladi). Guruhning o'zida Telegram cheklovi (sekin rejim) bo'lsa — o'sha ustun: e'lon cheklov tugashi bilan ketadi"
           value={form.defaultGapMin}
           onChange={set("defaultGapMin")}
           unit="daqiqa"
@@ -115,7 +105,7 @@ function SettingsForm({ settings: s, ourGroup, bot, onSaved }) {
       <section>
         <h5>🛡 Akkaunt bloklanmasligi uchun</h5>
         <Row label="Har xil ikki e'lon orasi" note="Bir akkaunt istalgan ikki xabarni shundan tez yozmaydi" value={form.gapSec} onChange={set("gapSec")} unit="soniya" min={5} />
-        <Row label="Bitta akkaunt 24 soatda" note="Shundan oshsa, ertagacha to'xtaydi (qayta jo'natishlar ham sanaladi)" value={form.perDay} onChange={set("perDay")} unit="ta xabar" min={1} />
+        <Row label="Bitta akkaunt 24 soatda" note="Shundan oshsa, ertagacha to'xtaydi" value={form.perDay} onChange={set("perDay")} unit="ta xabar" min={1} />
       </section>
       <section>
         <h5>✍️ Xabar matni</h5>
@@ -297,8 +287,7 @@ export function ShareCard() {
           <b>E'lon beriladi</b> — yuk beruvchi ilova, Mini App yoki botda yozadi. Avval o'z foydalanuvchilarimiz oladi.
         </li>
         <li>
-          <b>{Math.round(s.delaySec / 60)} daqiqadan keyin</b> — pastda yoqilgan guruhlarga, tanlangan akkaunt nomidan yoziladi. Yuk egasi tanlaydi: <b>1 marta</b> yoki{" "}
-          <b>o'zim to'xtataman</b> (har guruhga {s.times ?? 1} martagacha qayta yoziladi; «TO'XTATISH» bosilsa — to'xtaydi va guruhlardan o'chiriladi).
+          <b>{Math.round(s.delaySec / 60)} daqiqadan keyin</b> — pastda yoqilgan guruhlarga, tanlangan akkaunt nomidan yoziladi. Har guruhga <b>bir marta</b>.
         </li>
         <li>
           <b>Yangi guruh qo'shish</b> — akkauntni o'sha guruhga a'zo qiling: 30 daqiqagacha u akkaunt ostidagi ro'yxatda chiqadi, tugmasini yoqasiz. Yozsa bo'ladimi — tizim o'zi tekshiradi.
@@ -324,7 +313,7 @@ export function ShareCard() {
             {(data.history ?? []).slice(0, 20).map((h) => (
               <li key={h.id}>
                 <span className="muted small">{formatDateTime(h.sentAt ?? h.createdAt)}</span> {STATE_TEXT[h.state] ?? h.state}
-                {h.times > 1 ? ` (${h.sentCount}/${h.times} marta)` : ""} → <b>{h.title ?? h.target}</b> <span className="muted small">({h.account})</span>
+ → <b>{h.title ?? h.target}</b> <span className="muted small">({h.account})</span>
                 {h.error ? <span className="muted small"> — {h.error}</span> : null}
                 <div className="muted small">{h.text}</div>
               </li>

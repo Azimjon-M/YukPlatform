@@ -1135,7 +1135,7 @@ export function createPublicApp({ store, env = process.env, sessions, calls = nu
     }
     const { load, error, field } = sanitizeShipperLoad(req.body?.load, { scope });
     if (error) return res.status(400).json({ error, field: field ?? null });
-    const { id } = store.addDirectPost({ chatId, text: shipperLoadText(load), loads: [load], via: "web", sender: telegramUsername(req.driver.username), share: req.body?.share === "repeat" ? "repeat" : "once" });
+    const { id } = store.addDirectPost({ chatId, text: shipperLoadText(load), loads: [load], via: "web", sender: telegramUsername(req.driver.username) });
     store.setLoadPhones(chatId, load.phones);
     if (req.body?.fromDraft === true) store.setLoadDraft(chatId, null); // botdagi qoralama formada tuzatib yuborildi
     res.status(201).json({ ok: true, id, load });
@@ -1154,17 +1154,7 @@ export function createPublicApp({ store, env = process.env, sessions, calls = nu
   function chatView(chatId, messages) {
     const draft = chat.current(chatId, null);
     const lastStage = [...messages].reverse().find((m) => m.stage)?.id ?? null;
-    // share — tasdiqlash oynasida ikki tugma («1 marta» / «o'zim to'xtataman») ko'rsatilsinmi (tarqatish yoqilgan);
-    // stop — shu xabar ostida «⛔ TO'XTATISH» tugmasi (o'zim to'xtataman rejimidagi, hali to'xtatilmagan e'lon)
-    const shareOn = Boolean(store.shareActive?.());
-    const open = new Set(store.shareOpenPosts?.(chatId) ?? []);
-    return messages.map(({ audio, ...m }) => ({
-      ...m,
-      audio: Boolean(audio),
-      active: Boolean(m.stage && m.id === lastStage && draft && draft.stage === m.stage),
-      ...(m.stage === "confirm" && shareOn ? { share: true } : {}),
-      ...(m.stopPost && open.has(m.stopPost) ? { stop: m.stopPost } : {}),
-    }));
+    return messages.map(({ audio, ...m }) => ({ ...m, audio: Boolean(audio), active: Boolean(m.stage && m.id === lastStage && draft && draft.stage === m.stage) }));
   }
   // Yuborilgan yuklarning natijasi tayyor bo'lsa — bir marta alohida xabar bo'lib yoziladi
   function settleResults(chatId) {
@@ -1174,12 +1164,7 @@ export function createPublicApp({ store, env = process.env, sessions, calls = nu
       const result = postResult(post);
       if (!result.done && now() - m.at < 10 * 60_000) continue;
       store.setChatExtra(chatId, m.id, { resultLogged: true });
-      if (!result.done) continue;
-      // Tashqi guruhlarga ham ketadigan bo'lsa — shuni aytamiz; «o'zim to'xtataman» da xabar ostida «⛔ TO'XTATISH» (stopPost)
-      const share = result.ok && post?.loads ? (store.shareStatus?.(m.postId) ?? null) : null;
-      const min = Math.max(1, Math.round((store.shareSettings?.().delaySec ?? 180) / 60));
-      const note = share ? `\n\n${share.mode === "repeat" ? CHAT_TEXT.shareRepeat(min) : CHAT_TEXT.shareOnce(min)}` : "";
-      say(chatId, `${result.text}${note}`, share?.mode === "repeat" && !share.stopped ? { stopPost: m.postId } : {});
+      if (result.done) say(chatId, result.text);
     }
   }
   const quota = (chatId) => ({ used: store.shipperPostCount(chatId), limit: SHIPPER_LOAD_LIMIT });
@@ -1273,25 +1258,15 @@ export function createPublicApp({ store, env = process.env, sessions, calls = nu
   });
   pub.post("/me/load-chat/send", (req, res) => {
     const { chatId } = req.driver;
-    const share = req.body?.share === "repeat" ? "repeat" : "once";
-    const sent = chat.send(chatId, req.driver, { sender: telegramUsername(req.driver.username), share });
+    const sent = chat.send(chatId, req.driver, { sender: telegramUsername(req.driver.username) });
     if (!sent.ok) {
       if (sent.reason === "limit") throw httpError(429, CHAT_TEXT.limit(SHIPPER_LOAD_LIMIT), "limit");
       if (sent.reason === "phone") throw httpError(409, "Avval raqamni yozing", "phone");
       throw httpError(409, CHAT_TEXT.stale, "stale");
     }
-    const me = fromMe(chatId, share === "repeat" ? "🔁 O'zim to'xtataman" : req.body?.share === "once" ? "🔂 1 marta yuborish" : "✅ Yuborish");
+    const me = fromMe(chatId, "✅ Yuborish");
     say(chatId, CHAT_TEXT.sending, { postId: sent.id });
     res.json({ messages: chatView(chatId, store.chatMessages(chatId, 100)).filter((m) => m.id >= me.id), ...quota(chatId) });
-  });
-  // «⛔ TO'XTATISH — yuk yopildi»: tashqi guruhlarga tarqatish to'xtaydi, yozilgan xabarlar o'chiriladi (faqat o'z e'loni)
-  pub.post("/me/load-chat/stop", (req, res) => {
-    const { chatId } = req.driver;
-    const result = store.stopShare?.(Number(req.body?.postId), chatId) ?? null;
-    if (!result) throw httpError(404, "Bu e'lon topilmadi yoki allaqachon to'xtatilgan", "not_found");
-    const me = fromMe(chatId, "⛔ To'xtatish");
-    say(chatId, CHAT_TEXT.stopped(result));
-    res.json({ messages: chatView(chatId, store.chatMessages(chatId, 100)).filter((m) => m.id >= me.id), stopped: Number(req.body?.postId), ...quota(chatId) });
   });
   pub.delete("/me/load-chat", (req, res) => {
     const { chatId } = req.driver;

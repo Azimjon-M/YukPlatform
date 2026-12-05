@@ -32,10 +32,6 @@ export const CHAT_TEXT = {
   confirm: (n) => (n > 1 ? `📋 ${n} ta yuk — haydovchilarga shunday boradi. Hammasi to'g'rimi?` : "📋 Haydovchilarga shunday boradi. Hammasi to'g'rimi?"),
   more: (n) => `⚠️ Bitta xabarda ko'pi bilan ${MAX_DRAFT_LOADS} ta yuk — qolgan ${n} tasini alohida yuboring.`,
   sending: "📤 Yuborildi — natijasini hozir yozaman.",
-  // Tashqi guruhlarga tarqatish (store shares.js) — natija xabariga qo'shiladi
-  shareOnce: (min) => `📣 ${min} daqiqadan keyin e'loningiz yuk guruhlariga ham bir marta tarqatiladi.`,
-  shareRepeat: (min) => `📣 ${min} daqiqadan keyin e'loningiz yuk guruhlariga ham tarqatiladi va vaqti-vaqti bilan qayta yoziladi. Yuk yopilganda pastdagi «⛔ TO'XTATISH» ni bosing — tarqatish to'xtaydi va e'lon guruhlardan o'chiriladi.`,
-  stopped: (r) => `⛔ To'xtatildi. E'lon boshqa tarqatilmaydi${r.toRemove ? `, yozilgan ${r.toRemove} ta xabar guruhlardan o'chirilmoqda` : ""}.`,
   cancelled: "❌ Bekor qilindi.",
   stale: "Bu yuk eskirgan yoki allaqachon yuborilgan — qaytadan yozing.",
 };
@@ -167,13 +163,12 @@ export function createLoadChat({ store, parse, scope, now = Date.now, limit = SH
     },
 
     // → { ok: true, id } | { ok: false, reason: "stale" | "phone" | "limit" }
-    // share: "repeat" — «🔁 O'zim to'xtataman» (tashqi guruhlarga qayta-qayta, to'xtatguncha — store shares.js); aks holda bir marta
-    send(chatId, user, { sender = null, share = "once" } = {}) {
+    send(chatId, user, { sender = null } = {}) {
       const draft = current(chatId);
       if (!draft) return { ok: false, reason: "stale" };
       if (draft.stage !== "confirm" || !draft.loads.every((load) => load.phones?.length)) return { ok: false, reason: "phone" };
       if (store.shipperPostCount(chatId) >= limit) return { ok: false, reason: "limit" };
-      const { id } = store.addDirectPost({ chatId, text: draft.text, loads: draft.loads, via: "app", sender, share });
+      const { id } = store.addDirectPost({ chatId, text: draft.text, loads: draft.loads, via: "app", sender });
       store.setLoadDraft(chatId, null);
       store.setLoadPhones(chatId, draft.loads[0].phones);
       return { ok: true, id };
