@@ -14,15 +14,45 @@ import { Badge, Button, Card, Field, TimeAgo, Toggle, useToast } from "../ui.jsx
 const who = (a) => [a.firstName, a.username ? `@${a.username}` : null].filter(Boolean).join(" ") || a.name;
 const minutes = (sec) => Math.max(1, Math.round(sec / 60));
 
-function Num({ label, value, onChange, unit, min = 0, note }) {
+// Bitta sozlama qatori: chapda nomi va izohi, o'ngda son + birlik
+function Row({ label, note, value, onChange, unit, min = 0 }) {
   return (
-    <Field label={label}>
+    <label className="share-set">
+      <span className="share-set-text">
+        <b>{label}</b>
+        {note && <span className="muted small">{note}</span>}
+      </span>
       <span className="with-unit">
         <input type="number" min={min} step="1" inputMode="numeric" value={value} onChange={onChange} />
         <span className="unit">{unit}</span>
       </span>
-      {note && <span className="muted small">{note}</span>}
-    </Field>
+    </label>
+  );
+}
+
+// Bosh tugma: darhol saqlanadi (alohida «Saqlash» bosish shart emas)
+function MasterSwitch({ settings: s, summary, onSaved }) {
+  const notify = useToast();
+  const [busy, setBusy] = useState(false);
+  const toggle = async (enabled) => {
+    setBusy(true);
+    try {
+      onSaved(await put("/api/share/settings", { enabled }));
+      notify(enabled ? "Tarqatish yoqildi" : "Tarqatish o'chirildi", "good");
+    } catch (e) {
+      notify(e.message, "critical");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className={`share-master ${s.enabled ? "on" : ""}`}>
+      <Toggle checked={s.enabled} busy={busy} hideLabel ariaLabel="Tarqatish yoqilgan" onChange={toggle} />
+      <div className="share-main">
+        <b>{s.enabled ? "✅ Tarqatish yoqilgan" : "⏸ Tarqatish o'chiq"}</b>
+        <div className="muted small">{s.enabled ? summary : "Hech qaysi akkaunt hech qayerga yubormaydi. Pastda akkaunt va guruhlarni belgilab, keyin yoqing."}</div>
+      </div>
+    </div>
   );
 }
 
@@ -31,12 +61,13 @@ function SettingsForm({ settings: s, onSaved }) {
   const [form, setForm] = useState({ ...s, delayMin: Math.round(s.delaySec / 60) });
   const [busy, setBusy] = useState(false);
   const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
+  const changed =
+    Number(form.delayMin) * 60 !== s.delaySec || Number(form.maxAgeMin) !== s.maxAgeMin || Number(form.gapSec) !== s.gapSec || Number(form.perDay) !== s.perDay || Number(form.defaultGapMin) !== s.defaultGapMin || form.footer !== s.footer;
   async function save(event) {
     event.preventDefault();
     setBusy(true);
     try {
       const saved = await put("/api/share/settings", {
-        enabled: form.enabled,
         delaySec: Number(form.delayMin) * 60,
         maxAgeMin: Number(form.maxAgeMin),
         gapSec: Number(form.gapSec),
@@ -53,22 +84,27 @@ function SettingsForm({ settings: s, onSaved }) {
     }
   }
   return (
-    <form className="plan-settings" onSubmit={save}>
-      <label className="check field-wide">
-        <input type="checkbox" checked={form.enabled} onChange={(e) => setForm((f) => ({ ...f, enabled: e.target.checked }))} /> <b>Tarqatish yoqilgan</b> (umumiy tugma — o'chiq bo'lsa hech
-        qaysi akkaunt yubormaydi)
-      </label>
-      <Num label="E'lon berilgach, tashqariga" value={form.delayMin} onChange={set("delayMin")} unit="daqiqadan keyin" note="avval o'z foydalanuvchilarimiz oladi" />
-      <Num label="Yangi guruhning oralig'i" value={form.defaultGapMin} onChange={set("defaultGapMin")} unit="daqiqa" min={1} note="bir guruhga ikki e'lon orasi (har guruhda alohida o'zgartirsa bo'ladi)" />
-      <Num label="Ikki yuborish orasi" value={form.gapSec} onChange={set("gapSec")} unit="soniya" min={5} note="bir akkaunt ketma-ket yozib, spamga o'xshamasin" />
-      <Num label="Bir akkauntdan sutkada" value={form.perDay} onChange={set("perDay")} unit="ta xabar" min={1} />
-      <Num label="Shundan eski e'lon yuborilmaydi" value={form.maxAgeMin} onChange={set("maxAgeMin")} unit="daqiqa" min={5} />
-      <label className="check field-wide">
-        <input type="checkbox" checked={form.footer} onChange={(e) => setForm((f) => ({ ...f, footer: e.target.checked }))} /> Oxirida «✅ Yuk Ekspert orqali berildi — @bot» yozilsin
-      </label>
-      <div className="field-wide">
-        <Button type="submit" variant="primary" disabled={busy}>
-          Saqlash
+    <form className="share-settings" onSubmit={save}>
+      <section>
+        <h5>⏱ Qachon yuboriladi</h5>
+        <Row label="Tashqi guruhlarga" note="E'lon berilgach shuncha vaqt faqat o'z foydalanuvchilarimizda turadi" value={form.delayMin} onChange={set("delayMin")} unit="daqiqadan keyin" />
+        <Row label="Eskirgan e'lon" note="Navbatda shundan ko'p qolib ketgan e'lon endi yuborilmaydi" value={form.maxAgeMin} onChange={set("maxAgeMin")} unit="daqiqadan keyin" min={5} />
+      </section>
+      <section>
+        <h5>🛡 Akkaunt bloklanmasligi uchun</h5>
+        <Row label="Bir guruhga" note="Yangi belgilangan guruh uchun; har guruhda alohida o'zgartirsa bo'ladi" value={form.defaultGapMin} onChange={set("defaultGapMin")} unit="daqiqada 1 ta" min={1} />
+        <Row label="Ikki xabar orasi" note="Bir akkaunt ketma-ket yozmasin" value={form.gapSec} onChange={set("gapSec")} unit="soniya" min={5} />
+        <Row label="Bir akkauntdan kuniga" note="Shundan oshsa, ertagacha to'xtaydi" value={form.perDay} onChange={set("perDay")} unit="ta xabar" min={1} />
+      </section>
+      <section>
+        <h5>✍️ Xabar matni</h5>
+        <label className="check">
+          <input type="checkbox" checked={form.footer} onChange={(e) => setForm((f) => ({ ...f, footer: e.target.checked }))} /> Oxirida «✅ Yuk Ekspert orqali berildi — @bot» yozilsin
+        </label>
+      </section>
+      <div>
+        <Button type="submit" variant="primary" disabled={busy || !changed}>
+          {changed ? "Saqlash" : "Saqlangan"}
         </Button>
       </div>
     </form>
@@ -230,22 +266,35 @@ export function ShareCard() {
   const hint = `${s.enabled ? "yoqilgan" : "o'chiq"} · ${used.length} ta akkaunt · ${groups} ta guruh`;
   return (
     <Card title="📣 E'lonlarni guruhlarga tarqatish" collapsible hint={hint}>
-      <p className="muted small">
-        Yuk beruvchining o'zi bergan e'lon (ilova, Mini App, bot) avval bizning foydalanuvchilarga boradi, keyin belgilangan vaqtdan so'ng pastda yoqilgan guruhlarga yoziladi. Yangi guruh
-        qo'shish: akkauntni o'sha guruhga a'zo qiling — u shu akkaunt ostidagi ro'yxatda paydo bo'ladi (30 daqiqagacha) — va tugmasini yoqing. Yozsa bo'ladimi — collector o'zi tekshiradi.
-      </p>
-      <SettingsForm key={JSON.stringify(s)} settings={s} onSaved={update} />
+      <MasterSwitch settings={s} summary={`${used.length} ta akkauntdan ${groups} ta guruhga yuboriladi`} onSaved={update} />
 
-      <h4>Akkauntlar va guruhlar</h4>
+      <ol className="share-steps">
+        <li>
+          <b>E'lon beriladi</b> — yuk beruvchi ilova, Mini App yoki botda yozadi. Avval o'z foydalanuvchilarimiz oladi.
+        </li>
+        <li>
+          <b>{Math.round(s.delaySec / 60)} daqiqadan keyin</b> — pastda yoqilgan guruhlarga, tanlangan akkaunt nomidan yoziladi.
+        </li>
+        <li>
+          <b>Yangi guruh qo'shish</b> — akkauntni o'sha guruhga a'zo qiling: 30 daqiqagacha u akkaunt ostidagi ro'yxatda chiqadi, tugmasini yoqasiz. Yozsa bo'ladimi — tizim o'zi tekshiradi.
+        </li>
+      </ol>
+
+      <h4>👤 Akkauntlar va guruhlar</h4>
       {data.accounts.length ? (
         data.accounts.map((a) => <AccountBlock key={a.name} account={a} onChange={update} />)
       ) : (
         <p className="muted small">Ulangan Telegram akkaunt yo'q — yuqoridagi «📡 Telegram akkauntlari» dan qo'shing.</p>
       )}
 
+      <details className="share-more">
+        <summary>⚙️ Sozlamalar (vaqt, chegaralar, matn)</summary>
+        <SettingsForm key={JSON.stringify(s)} settings={s} onSaved={update} />
+      </details>
+
       {(data.history ?? []).length > 0 && (
-        <>
-          <h4>Oxirgi yuborishlar</h4>
+        <details className="share-more">
+          <summary>🕘 Oxirgi yuborishlar ({(data.history ?? []).length})</summary>
           <ul className="payments">
             {(data.history ?? []).slice(0, 20).map((h) => (
               <li key={h.id}>
@@ -255,7 +304,7 @@ export function ShareCard() {
               </li>
             ))}
           </ul>
-        </>
+        </details>
       )}
     </Card>
   );

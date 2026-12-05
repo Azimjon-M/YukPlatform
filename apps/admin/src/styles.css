@@ -4632,3 +4632,16 @@ form.list-toolbar {
 .share-groups { margin: 8px 0 0 12px; display: grid; gap: 8px; }
 .share-head { background: none; border: 0; padding: 0; text-align: left; color: inherit; font: inherit; cursor: pointer; }
 .share-head:disabled { cursor: default; }
+
+/* Tarqatish bloki — tartibli ko'rinish (2026-12-05) */
+.share-master { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--border-strong); background: rgba(127, 127, 127, 0.08); }
+.share-master.on { border-color: #2e9e4f; background: rgba(46, 158, 79, 0.1); }
+.share-steps { margin: 12px 0 4px; padding-left: 22px; display: grid; gap: 4px; font-size: 14px; }
+.share-more { margin-top: 12px; border: 1px solid var(--border); border-radius: 10px; padding: 8px 12px; }
+.share-more > summary { cursor: pointer; font-weight: 600; }
+.share-settings { display: grid; gap: 14px; margin-top: 10px; }
+.share-settings section { display: grid; gap: 8px; }
+.share-settings h5 { margin: 0; font-size: 14px; }
+.share-set { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 6px 0; border-bottom: 1px solid var(--border); }
+.share-set-text { display: grid; gap: 2px; flex: 1 1 240px; }
+.share-set .with-unit input { width: 76px; }
