@@ -19,6 +19,7 @@ import { DEFAULT_DEDUPE_WINDOW_MS, telegramUsername } from "@yuk/shared";
 import { MAIN_TG_ACCOUNT } from "@yuk/store";
 import { CLOSED_PROBE, MISSING_ERROR, PROBE, judgeClosed, judgeProbe } from "./probe.js";
 import { cleanText } from "./samples.js";
+import { normalizeSource } from "./sources.js";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -69,12 +70,32 @@ export async function pollSource(source, reader, store, { minLength = 20, backfi
   return counts;
 }
 
+// O'z akkauntlarimizning Telegram id lari (store.ownSenderIds) — bir daqiqada bir yangilanadi
+const ownIds = new WeakMap(); // store → { at, set }
+function ownIdsOf(store) {
+  if (!store?.ownSenderIds) return EMPTY_IDS;
+  const hit = ownIds.get(store);
+  if (hit && Date.now() - hit.at < 60_000) return hit.set;
+  let set = EMPTY_IDS;
+  try {
+    set = store.ownSenderIds();
+  } catch {
+    // o'qib bo'lmadi — keyingi safar
+  }
+  ownIds.set(store, { at: Date.now(), set });
+  return set;
+}
+const EMPTY_IDS = new Set();
+
 // Bitta xabarni navbatga yozadi (so'rab olingan ham, jonli kelgan ham shu yerdan o'tadi).
 // → { id, status } | "short" (e'lon uchun juda qisqa yoki matnsiz) | null (allaqachon bor)
 // message.sender — yozgan odamning username'i (senderUsername), bo'lmasa null
 // media — media.js createMediaQueue (reader.media): matnsiz ovozli xabar / dumaloq video matnga o'girilish navbatiga
 // ketadi va keyin o'zi posts'ga yoziladi → "media"
 export function addMessage(source, message, store, { minLength = 20, dedupeWindowMs = DEFAULT_DEDUPE_WINDOW_MS, via = null, media = null } = {}) {
+  // O'z akkauntimiz yozgan xabar (biz tashqi guruhga tarqatgan e'lon — store shares.js) qayta yig'ilmaydi: aks holda u
+  // haydovchilarga ikkinchi marta, «guruhdan kelgan e'lon» bo'lib borardi
+  if (message.senderId != null && ownIdsOf(store).has(String(message.senderId))) return "short";
   const text = cleanText(message.text ?? "");
   const link = source.kind === "username" ? `https://t.me/${source.value}/${message.id}` : null;
   if (text.length < minLength) {
@@ -220,6 +241,7 @@ export async function runLive({
   scanWaitMs = 0, // Auto scan oldidan guruhlar ro'yxati yangilanishini shuncha kutadi (accounts.js beradi — u ro'yxatni yangilaydi)
   scanExclude = [],
   // Tasdiqlangan guruhga qo'shilish (2026-11-20): shu akkaunt nomi (accounts.js beradi — .env TG_READERS dagilar); null — o'chiq
+  shareAccount = null, // shu akkaunt nomi — e'lonlarni tashqi guruhlarga tarqatuvchi bo'lsa ishlaydi (store shares.js)
   readerJoins = null,
   // Hech bir o'quvchi a'zo bo'lmagan guruhga ham shu akkaunt qo'shiladi (accounts.js: TG_READERS dagi asosiy bo'lmaganlar;
   // asosiy 500 ta guruh chegarasiga yaqin). readers — TG_READERS ro'yxati
@@ -500,6 +522,61 @@ export async function runLive({
       if (/CHANNELS_TOO_MUCH/.test(code)) joinsStopped = true;
       store.finishReaderJoin(row.name, readerJoins, { state: "error", error: code });
       log(`${row.name}: guruhga qo'shilib bo'lmadi — ${code}`);
+    }
+  }
+
+  // --- E'lonlarni tashqi guruhlarga tarqatish (store shares.js; 2026-12-05) ---
+  // Boshqaruv markazida belgilangan akkaunt shu bo'lsa: (1) yangi qo'shilgan / eskirgan guruhni tekshiradi (yoza oladimi,
+  // sekin rejim) — 20 soniyada bittadan; (2) navbatdagi vaqti kelgan e'lonni yuboradi — store o'zi oraliqlarni saqlaydi
+  // (guruh oralig'i, ikki yuborish orasi, sutkalik chegara). Telegram «kuting» desa — o'sha guruh kutadi, boshqalari davom etadi
+  const SHARE_FORBIDDEN = /CHAT_WRITE_FORBIDDEN|USER_BANNED_IN_CHANNEL|CHAT_ADMIN_REQUIRED|CHANNEL_PRIVATE|CHAT_RESTRICTED|CHAT_SEND_PLAIN_FORBIDDEN|USER_NOT_PARTICIPANT|CHAT_GUEST_SEND_FORBIDDEN|PEER_ID_INVALID|CHANNEL_INVALID/;
+  let nextShareAt = -Infinity;
+  let nextShareScanAt = -Infinity;
+  async function shareStep() {
+    if (!shareAccount || !reader.sendText || !store.nextShare || now() < pauseUntil) return;
+    if (reader.chatInfo && now() >= nextShareScanAt) {
+      const name = store.shareTargetToScan(shareAccount);
+      nextShareScanAt = now() + (name ? 20_000 : MINUTE);
+      if (name) {
+        await pace();
+        if (signal?.aborted) return;
+        try {
+          const info = await call(reader.chatInfo(normalizeSource(name)));
+          ok();
+          store.saveShareScan(name, info);
+          log(`Tarqatish: ${name} tekshirildi — ${info.canSend ? `yozsa bo'ladi${info.slowSec ? `, sekin rejim ${info.slowSec} s` : ""}` : `yozib bo'lmaydi (${info.note})`}`);
+        } catch (error) {
+          if (handleFlood(error)) return;
+          store.saveShareScan(name, { canSend: false, note: `tekshirib bo'lmadi: ${errorText(error)}` });
+          log(`Tarqatish: ${name} ni tekshirib bo'lmadi — ${errorText(error)}`);
+        }
+      }
+    }
+    if (now() < nextShareAt) return;
+    nextShareAt = now() + 5_000;
+    const job = store.nextShare(shareAccount);
+    if (!job) return;
+    await pace();
+    if (signal?.aborted) return;
+    try {
+      const messageId = await call(reader.sendText(normalizeSource(job.target), job.text));
+      ok();
+      store.finishShare(job.id, { ok: true, messageId });
+      log(`Tarqatish: e'lon #${job.postId} → ${job.target}`);
+    } catch (error) {
+      const code = errorText(error);
+      const seconds = floodSeconds(error) ?? (Number(/SLOWMODE_WAIT_(\d+)/.exec(code)?.[1]) || null);
+      if (/SLOWMODE_WAIT/.test(code) && seconds) {
+        store.finishShare(job.id, { retryAfterSec: seconds, error: `sekin rejim: ${seconds} s kutish` });
+      } else if (seconds != null) {
+        store.finishShare(job.id, { retryAfterSec: seconds, error: `Telegram chekladi: ${seconds} s` });
+        handleFlood(error);
+      } else if (SHARE_FORBIDDEN.test(code)) {
+        store.finishShare(job.id, { forbid: true, error: code });
+      } else {
+        store.finishShare(job.id, { error: code });
+      }
+      log(`Tarqatish: ${job.target} ga yuborilmadi — ${code}`);
     }
   }
 
@@ -881,6 +958,8 @@ export async function runLive({
       await inviteNext();
       if (signal?.aborted) break;
       await scanNext();
+      if (signal?.aborted) break;
+      await shareStep();
       if (signal?.aborted) break;
       // Guruhga qo'shilish ham — kuzatiladigan guruh bo'lmasa ham (yangi o'quvchi akkaunt hali hech narsa o'qimaydi)
       if (readerJoins && now() >= nextReaderJoinAt) await readerJoinNext();

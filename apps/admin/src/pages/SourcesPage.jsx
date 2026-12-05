@@ -8,6 +8,7 @@ import { formatDateTime, formatNumber, sourceCheckView } from "../format.js";
 import { useApi, useNow, usePaged } from "../hooks.js";
 import { Async, Avatar, Badge, Button, Card, Empty, ExpandRow, ExternalLink, Field, PageHeader, PagedPager, TimeAgo, Toggle, avatarUrl, useTitle, useToast } from "../ui.jsx";
 import { PrivateGroupPicker, TgAccountsCard, useTgAccounts } from "./TgAccounts.jsx";
+import { ShareCard } from "./ShareCard.jsx";
 import { SOURCE_SORTS, compactNumber, dayLabel, loadShare, sortSources, sourceKind, weekAverage } from "../sources.js";
 
 const NOTE = "O'zgarish collector'da bir necha soniyada kuchga kiradi.";
@@ -538,6 +539,7 @@ export function SourcesPage() {
         </details>
         <AddSource onAdded={state.reload} />
         <TgAccountsCard state={tg} now={now} />
+        <ShareCard />
         <PrivateGroupPicker
           state={tg}
           onAdded={() => {

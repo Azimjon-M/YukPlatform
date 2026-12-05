@@ -520,3 +520,14 @@ test("qisqa lekin aniq yuk e'loni («Mebel bor», «Gilam bor 10 dona») tushib 
   assert.equal(added2.status, "new");
   assert.equal(store.takeNewPosts().length, 2);
 });
+
+test("o'z akkauntimiz yozgan xabar (tashqi guruhga tarqatilgan e'lon) qayta yig'ilmaydi", () => {
+  const store = openStore({ file: ":memory:" });
+  store.saveTgAccount("tarqatuvchi", { userId: "777", status: "ok" });
+  const source = { kind: "username", value: "yuk_guruh" };
+  const text = "Toshkentdan Samarqandga 20 tonna yuk bor, fura kerak +998900000001";
+  assert.equal(addMessage(source, { id: 1, text, date: 1_800_000_000, senderId: "777" }, store), "short");
+  assert.equal(store.takeNewPosts().length, 0);
+  assert.equal(addMessage(source, { id: 2, text, date: 1_800_000_000, senderId: "555" }, store).status, "new");
+  store.close();
+});

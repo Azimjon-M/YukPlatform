@@ -374,6 +374,39 @@ export function createApp({
   api.get("/invite-settings", (req, res) => res.json(store.inviteSettings()));
   api.put("/invite-settings", (req, res) => res.json(store.setInviteSettings(req.body ?? {})));
   api.get("/inviters", (req, res) => res.json({ totals: store.inviteTotals(), items: store.listInviters({ limit: 100 }) }));
+  // «📣 E'lonlarni tashqi guruhlarga tarqatish» (store shares.js): sozlama, guruhlar, tanlasa bo'ladigan guruhlar (tarqatuvchi
+  // akkaunt a'zo bo'lganlari), oxirgi yuborishlar. Yuboradigan — collector (shu akkaunt jarayoni)
+  const shareView = () => {
+    const settings = store.shareSettings();
+    return {
+      settings,
+      accounts: (store.listTgAccounts?.() ?? []).map((a) => ({ name: a.name, username: a.username ?? null, firstName: a.firstName ?? null, status: a.status ?? null })),
+      targets: store.listShareTargets(),
+      candidates: store.shareCandidates(settings.account),
+      history: store.shareHistory({ limit: 40 }),
+    };
+  };
+  api.get("/share", (req, res) => res.json(shareView()));
+  api.put("/share/settings", (req, res) => {
+    const input = req.body ?? {};
+    if (input.account != null && !(store.listTgAccounts?.() ?? []).some((a) => a.name === input.account)) throw httpError(400, "Bunday Telegram akkaunt ulanmagan");
+    store.setShareSettings(input);
+    res.json(shareView());
+  });
+  api.put("/share/targets", (req, res) => {
+    const name = String(req.body?.name ?? "").trim();
+    const saved = store.saveShareTarget(name, { enabled: req.body?.enabled, gapMin: req.body?.gapMin, title: typeof req.body?.title === "string" ? req.body.title.slice(0, 120) : undefined });
+    if (!saved) throw httpError(400, "Guruh nomi noto'g'ri — @nomi yoki -100… ko'rinishida bo'lsin");
+    res.json(shareView());
+  });
+  api.post("/share/targets/rescan", (req, res) => {
+    if (!store.rescanShareTarget(String(req.body?.name ?? ""))) throw httpError(404, "Guruh topilmadi");
+    res.json(shareView());
+  });
+  api.delete("/share/targets", (req, res) => {
+    if (!store.removeShareTarget(String(req.body?.name ?? req.query.name ?? ""))) throw httpError(404, "Guruh topilmadi");
+    res.json(shareView());
+  });
   api.get("/payments", (req, res) => res.json({ items: store.listPayments({ limit: 100 }) }));
   api.post("/payments/:id/decide", (req, res) => {
     const ok = bool(req.body?.ok, "ok");

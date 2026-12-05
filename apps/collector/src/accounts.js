@@ -165,6 +165,7 @@ export async function runAccount({ name, client, telegram, store, me = null, sou
     // Foydalanuvchi qo'shgan guruhni tekshirish: asosiy — ochiqlarini, qo'shimcha — o'ziga biriktirilgan yopiqlarini
     probe: true,
     probeAccount: main ? null : name,
+    shareAccount: name, // boshqaruv markazida «tarqatuvchi» qilib tanlangan bo'lsa ishlaydi (store.nextShare o'zi tekshiradi)
     joins: main,
     scan: name, // «🔎 Auto scan» — boshqaruv markazidan so'ralganda (live.js scanNext)
     scanWaitMs: 3 * MINUTE, // scan oldidan tick ro'yxatni yangilab olsin (yangi qo'shilgan guruhlar)

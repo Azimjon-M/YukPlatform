@@ -4620,3 +4620,11 @@ form.list-toolbar {
     margin-left: 62px;
   }
 }
+
+
+/* «📣 E'lonlarni guruhlarga tarqatish» (ShareCard.jsx) */
+.share-list { margin-top: 8px; }
+.share-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.share-main { flex: 1 1 220px; min-width: 0; }
+.share-gap { flex: 0 0 auto; }
+.share-gap input { width: 64px; }

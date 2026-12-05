@@ -166,3 +166,60 @@ test("yukni bo'lishish (2026-12-05): sourceHourlyRates va claimBalanceJoin — a
   assert.equal(store.claimBalanceJoin("c", { minPerHour: 100 }).name, "@gavjum", "boshqa akkaunt — o'zi a'zo bo'lmagan eng gavjumiga");
   store.close();
 });
+
+test("e'lonlarni tarqatish (2026-12-05): navbat, guruh oralig'i, eng yangisi birinchi, taqiq va kutish", () => {
+  let now = 1_800_000_000_000;
+  const store = openStore({ file: ":memory:", now: () => now });
+  store.saveTgAccount("tarqatuvchi", { userId: "777", status: "ok" });
+  store.setTgDialogs("tarqatuvchi", [
+    { id: "-1001", title: "Katta guruh", username: "katta_guruh", type: "guruh", members: 50000 },
+    { id: "-1002", title: "Kanal", username: "kanal_x", type: "kanal", members: 10 },
+    { id: "-1001234567003", title: "Yopiq", username: null, type: "guruh", members: 300 },
+  ]);
+  assert.equal(store.enqueueShare(1, "Toshkent → Samarqand · 5 t"), 0, "o'chiq — navbatga qo'yilmaydi");
+  store.setShareSettings({ enabled: true, account: "tarqatuvchi", delaySec: 180, gapSec: 20, defaultGapMin: 15 });
+  assert.deepEqual(store.shareCandidates("tarqatuvchi").map((c) => c.name), ["@katta_guruh", "-1001234567003"], "kanal taklif qilinmaydi");
+  assert.equal(store.saveShareTarget("noto'g'ri nom"), null);
+  store.saveShareTarget("@katta_guruh", { title: "Katta guruh" });
+  store.saveShareTarget("-1001234567003", { gapMin: 1 });
+  assert.equal(store.shareTargetToScan("tarqatuvchi"), "@katta_guruh");
+  assert.equal(store.shareTargetToScan("boshqa"), null, "faqat tanlangan akkaunt tekshiradi");
+  store.saveShareScan("@katta_guruh", { title: "Katta guruh", slowSec: 1800, canSend: true });
+  store.saveShareScan("-1001234567003", { canSend: true });
+
+  const post1 = store.addDirectPost({ chatId: 5, text: "Toshkent → Samarqand · 5 t · +998900000001", loads: [{}] });
+  assert.equal(store.nextShare("tarqatuvchi"), null, "3 daqiqa o'tmagan");
+  now += 181_000;
+  assert.equal(store.nextShare("boshqa"), null);
+  const first = store.nextShare("tarqatuvchi");
+  assert.match(first.text, /^📦 Toshkent → Samarqand\n5 t\n\+998900000001\n\n✅ Yuk Ekspert orqali berildi/);
+  store.finishShare(first.id, { ok: true, messageId: 10 });
+  assert.equal(store.nextShare("tarqatuvchi"), null, "ikki yuborish orasi 20 s");
+  now += 21_000;
+  const second = store.nextShare("tarqatuvchi");
+  assert.notEqual(second.target, first.target);
+  store.finishShare(second.id, { ok: true, messageId: 11 });
+
+  // Yana ikki e'lon: sekin rejimli guruh (30 daqiqa) kutadi, 1 daqiqalik guruh — eng yangisini oladi
+  const post2 = store.addDirectPost({ chatId: 5, text: "Andijon → Toshkent · 3 t", loads: [{}] });
+  now += 30_000;
+  const post3 = store.addDirectPost({ chatId: 5, text: "Buxoro → Navoiy · 8 t", loads: [{}] });
+  now += 181_000;
+  const third = store.nextShare("tarqatuvchi");
+  assert.deepEqual([third.target, third.postId], ["-1001234567003", post3.id], "oralig'i o'tgan guruhga, eng yangi e'lon");
+  // Telegram «kuting» dedi — guruh kutadi, xabar navbatda qoladi
+  store.finishShare(third.id, { retryAfterSec: 600, error: "sekin rejim" });
+  now += 21_000;
+  assert.equal(store.nextShare("tarqatuvchi"), null);
+  now += 600_000;
+  const again = store.nextShare("tarqatuvchi");
+  assert.equal(again.id, third.id);
+  // Guruhga yozish taqiqlandi — guruh «yoza olmaydi», navbatdagilari bekor
+  store.finishShare(again.id, { forbid: true, error: "CHAT_WRITE_FORBIDDEN" });
+  const closed = store.listShareTargets().find((t) => t.name === "-1001234567003");
+  assert.equal(closed.canSend, false);
+  assert.equal(closed.queued, 0);
+  assert.ok(store.ownSenderIds().has("777"));
+  assert.ok(post1.id < post2.id);
+  store.close();
+});

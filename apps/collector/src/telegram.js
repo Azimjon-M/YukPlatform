@@ -659,6 +659,36 @@ export function createReader(client) {
       return "joined";
     },
 
+    // --- E'lonni tashqi guruhga yozish (store shares.js; faqat «tarqatuvchi» akkaunt chaqiradi — live.js shareStep) ---
+    // → yuborilgan xabar raqami. Xatolar chaqirgan joyga: SLOWMODE_WAIT_N, CHAT_WRITE_FORBIDDEN, USER_BANNED_IN_CHANNEL …
+    async sendText(source, text) {
+      const entity = await entityOf(source);
+      const message = await client.sendMessage(entity, { message: text, linkPreview: false });
+      return message?.id ?? null;
+    },
+    // Guruhga yozsa bo'ladimi va qanday cheklov bor (boshqaruv markazidagi «scan»): → { title, members, slowSec, canSend, note }.
+    // slowSec — Telegram'dagi «sekin rejim» (adminlarga taalluqli emas); kanalga faqat admin yoza oladi
+    async chatInfo(source) {
+      const entity = await entityOf(source);
+      if (entity.className === "Channel") {
+        const full = await client.invoke(new Api.channels.GetFullChannel({ channel: entity }));
+        const chat = full.chats?.find((c) => String(c.id) === String(entity.id)) ?? entity;
+        const admin = Boolean(chat.creator || chat.adminRights);
+        const banned = Boolean(chat.bannedRights?.sendMessages || chat.defaultBannedRights?.sendMessages);
+        const note = chat.left ? "akkaunt bu guruhga a'zo emas" : chat.broadcast && !admin ? "bu kanal — faqat admin yoza oladi" : banned && !admin ? "guruhda yozish cheklangan" : null;
+        return {
+          title: chat.title ?? null,
+          members: full.fullChat?.participantsCount ?? null,
+          slowSec: admin ? null : (full.fullChat?.slowmodeSeconds ?? null),
+          canSend: note == null,
+          note,
+        };
+      }
+      const banned = Boolean(entity.defaultBannedRights?.sendMessages);
+      const note = entity.left || entity.deactivated ? "akkaunt bu guruhga a'zo emas" : banned ? "guruhda yozish cheklangan" : null;
+      return { title: entity.title ?? null, members: entity.participantsCount ?? null, slowSec: null, canSend: note == null, note };
+    },
+
     // Guruh bildirishnomasini butunlay o'chirish (u tanlagan: faqat mute, arxivga solinmaydi, 2026-11-09)
     async mute(source) {
       const entity = await entityOf(source);

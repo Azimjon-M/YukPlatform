@@ -20,6 +20,7 @@ import { createPushQueries } from "./push.js";
 import { createLoadChatQueries } from "./loadChatLog.js";
 import { createDirectChatQueries } from "./directChats.js";
 import { createReferralQueries } from "./referrals.js";
+import { createShareQueries } from "./shares.js";
 
 export { acquireRunLock, BEAT_MS, isAlive, readRunLock, removeRunLock, RUN_DIR } from "./lock.js";
 export { decryptText, encryptText, keyHint, loadSecret, SECRET_FILE } from "./secrets.js";
@@ -668,6 +669,7 @@ export function openStore({ file = DEFAULT_DB_FILE, now = () => Date.now() } = {
     ...createDirectChatQueries(db, now, NOT_BANNED),
     // Do'stlarni taklif qilish: havola, a'zolik hisobi, Pro mukofoti (referrals.js)
     ...createReferralQueries(db, now),
+    ...createShareQueries(db, now),
 
     // --- E'lonlar navbati ---
     // Yangi e'lonni navbatga qo'yadi. Shu matn dedupeWindowMs ichida bo'lgan bo'lsa — "duplicate", AI'ga bormaydi.
@@ -756,7 +758,14 @@ export function openStore({ file = DEFAULT_DB_FILE, now = () => Date.now() } = {
            SELECT ?, COALESCE(MAX(message_id), 0) + 1, NULL, ?, ?, ?, 'new', ?, ?, ?, ?, ?, ? FROM posts WHERE source = ?`,
         )
         .run(source, text, textKey(text), time, time, via, sender, chatId, JSON.stringify(loads), foldText(text), source);
-      return { id: Number(result.lastInsertRowid) };
+      const id = Number(result.lastInsertRowid);
+      // Tashqi guruhlarga tarqatish navbati (shares.js; o'chiq bo'lsa hech narsa qilmaydi). Xatosi e'lonni to'xtatmaydi
+      try {
+        this.enqueueShare?.(id, text);
+      } catch {
+        // navbatga qo'yilmadi — e'lon o'zimiznikilarga baribir ketadi
+      }
+      return { id };
     },
 
     // Oxirgi sinceMs ichida shu yuk beruvchi nechta yuk e'loni yubordi (kunlik limit — @yuk/shared SHIPPER_LOAD_LIMIT)
