@@ -55,6 +55,14 @@ CREATE TABLE IF NOT EXISTS share_sends (
   at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS share_sends_account ON share_sends (account, at);
+-- Yuk beruvchining tanlovi (2026-12-05, Azimjon: «1 marotaba» yoki «o'zim to'xtataman»): e'lon bo'yicha rejim va to'xtatilgani
+CREATE TABLE IF NOT EXISTS share_posts (
+  post_id INTEGER PRIMARY KEY,
+  chat_id INTEGER NOT NULL,
+  mode TEXT NOT NULL,                 -- once | repeat
+  created_at INTEGER NOT NULL,
+  stopped_at INTEGER
+);
 `;
 
 const MINUTE = 60_000;
@@ -64,7 +72,9 @@ export const DEFAULT_SHARE_SETTINGS = {
   enabled: false, // umumiy tugma: egasi akkaunt va guruhlarni belgilagach yoqadi
   accounts: [], // foydalaniladigan Telegram akkauntlar (tg_accounts.name) — har biri alohida yoqiladi / o'chiriladi
   delaySec: 180, // e'lon berilganidan necha soniya keyin tashqariga (avval o'zimiznikilar)
-  times: 1, // har guruhga necha marta (2026-12-05, Azimjon): qayta jo'natish orasi — o'sha guruhning oralig'i
+  // «O'zim to'xtataman» rejimida har guruhga KO'PI BILAN necha marta (yuk beruvchi to'xtatmasa ham shu yerda tugaydi —
+  // unutib qo'ysa, e'lon cheksiz aylanib akkaunt bloklanmasin). «1 marotaba» rejimida — doim 1. Orasi — guruh oralig'i
+  times: 3,
   maxAgeMin: 120, // ichki himoya: vaqti kelganiga shuncha bo'lsa ham yuborib bo'lmagan e'lon tashlanadi (sozlamalarda ko'rinmaydi)
   gapSec: 20, // istalgan ikki yuborish orasi (bir akkauntdan ketma-ket yozish spamga o'xshamasin)
   perDay: 150, // sutkada jami nechta xabar
@@ -85,7 +95,7 @@ export function cleanShareSettings(input = {}, prev = DEFAULT_SHARE_SETTINGS) {
     enabled: input.enabled === undefined ? Boolean(d.enabled) : Boolean(input.enabled),
     accounts: [...new Set(accounts.filter((a) => typeof a === "string" && /^[\w-]{1,40}$/.test(a)))],
     delaySec: int(input.delaySec ?? d.delaySec, 0, 3600, d.delaySec),
-    times: int(input.times ?? d.times, 1, 10, d.times ?? 1),
+    times: int(input.times ?? d.times, 1, 20, d.times ?? 3),
     groupLink: input.groupLink === undefined ? Boolean(d.groupLink) : Boolean(input.groupLink),
     maxAgeMin: int(input.maxAgeMin ?? d.maxAgeMin, 5, 24 * 60, d.maxAgeMin),
     gapSec: int(input.gapSec ?? d.gapSec, 5, 600, d.gapSec),
@@ -124,6 +134,9 @@ export function createShareQueries(db, now) {
   const queueCols = db.prepare("PRAGMA table_info(share_queue)").all().map((c) => c.name);
   if (!queueCols.includes("times")) db.exec("ALTER TABLE share_queue ADD COLUMN times INTEGER NOT NULL DEFAULT 1");
   if (!queueCols.includes("sent_count")) db.exec("ALTER TABLE share_queue ADD COLUMN sent_count INTEGER NOT NULL DEFAULT 0");
+  // To'xtatilganda guruhdan o'chirish: remove — 1 kerak, 2 o'chirildi, 3 o'chirib bo'lmadi
+  const sendCols = db.prepare("PRAGMA table_info(share_sends)").all().map((c) => c.name);
+  if (!sendCols.includes("remove")) db.exec("ALTER TABLE share_sends ADD COLUMN remove INTEGER NOT NULL DEFAULT 0");
   const setting = (key) => db.prepare("SELECT value FROM settings WHERE key = ?").get(key)?.value ?? null;
   const settings = () => {
     try {
@@ -229,9 +242,12 @@ export function createShareQueries(db, now) {
 
     // Yuk beruvchining e'loni qabul qilindi (addDirectPost) — foydalanilayotgan akkauntlarning yoqilgan guruhlari uchun navbatga.
     // Bir guruh ikki akkauntda yoqilgan bo'lsa — bittasidan (UNIQUE post_id + target). → nechta qo'yildi
-    enqueueShare(postId, postText) {
+    // mode: "repeat" — «o'zim to'xtataman» (har guruhga settings.times martagacha), aks holda — bir marta. chatId — yuk egasi
+    enqueueShare(postId, postText, { mode = "once", chatId = null } = {}) {
       const s = settings();
       if (!s.enabled || !s.accounts.length) return 0;
+      const repeat = mode === "repeat";
+      if (chatId != null) db.prepare("INSERT OR IGNORE INTO share_posts (post_id, chat_id, mode, created_at) VALUES (?, ?, ?, ?)").run(postId, chatId, repeat ? "repeat" : "once", now());
       const text = shareText(postText, { footer: s.footer, bot: setting("bot_username"), group: s.groupLink ? ourGroup() : "" });
       if (!text) return 0;
       const insert = db.prepare("INSERT OR IGNORE INTO share_queue (post_id, account, target, text, due_at, created_at, times) VALUES (?, ?, ?, ?, ?, ?, ?)");
@@ -242,7 +258,7 @@ export function createShareQueries(db, now) {
           const key = t.name.toLowerCase();
           if (taken.has(key)) continue;
           taken.add(key);
-          count += insert.run(postId, account, t.name, text, now() + s.delaySec * 1000, now(), s.times).changes;
+          count += insert.run(postId, account, t.name, text, now() + s.delaySec * 1000, now(), repeat ? s.times : 1).changes;
         }
       }
       return count;
@@ -295,6 +311,49 @@ export function createShareQueries(db, now) {
       } else {
         db.prepare("UPDATE share_queue SET state = 'failed', error = ? WHERE id = ?").run(error, id);
       }
+    },
+
+    // Tarqatish ishlayaptimi (bot va ilova «1 marotaba / o'zim to'xtataman» tugmalarini shunga qarab ko'rsatadi)
+    shareActive() {
+      const s = settings();
+      return s.enabled && s.accounts.length > 0 && db.prepare(`SELECT 1 FROM share_targets WHERE enabled = 1 AND COALESCE(can_send, 1) = 1 AND account IN (${s.accounts.map(() => "?").join(", ")}) LIMIT 1`).get(...s.accounts) != null;
+    },
+
+    // Yuk egasi uchun holat: → { mode, stopped, sent (nechta xabar yozildi), groups (nechta guruhga), queued (yana nechta kutmoqda) } | null
+    shareStatus(postId) {
+      const post = db.prepare("SELECT * FROM share_posts WHERE post_id = ?").get(postId);
+      if (!post) return null;
+      const q = db.prepare("SELECT COALESCE(SUM(sent_count), 0) AS sent, COALESCE(SUM(sent_count > 0), 0) AS groups, COALESCE(SUM(state = 'queued'), 0) AS queued FROM share_queue WHERE post_id = ?").get(postId);
+      return { postId, chatId: post.chat_id, mode: post.mode, stopped: post.stopped_at != null, sent: q.sent, groups: q.groups, queued: q.queued };
+    },
+    // Yuk egasining «o'zim to'xtataman» rejimidagi hali to'xtatilmagan e'lonlari (ilova / bot tugma ko'rsatishi uchun)
+    shareOpenPosts(chatId) {
+      return db.prepare("SELECT post_id FROM share_posts WHERE chat_id = ? AND stopped_at IS NULL AND created_at > ? ORDER BY post_id DESC").all(chatId, now() - 2 * DAY).map((r) => r.post_id);
+    },
+
+    // «⛔ To'xtatish» (yuk yopildi): hali yuborilmaganlari bekor, guruhlarga yozilganlari o'chirishga belgilanadi (collector
+    // o'chiradi — tarqatuvchi akkaunt o'z xabarini o'chira oladi). chatId — faqat egasi to'xtata oladi (null — admin).
+    // → { cancelled, toRemove } | null (bunday e'lon yo'q yoki begona)
+    stopShare(postId, chatId = null) {
+      const post = db.prepare("SELECT * FROM share_posts WHERE post_id = ?").get(postId);
+      if (!post || (chatId != null && post.chat_id !== Number(chatId))) return null;
+      const time = now();
+      db.prepare("UPDATE share_posts SET stopped_at = COALESCE(stopped_at, ?) WHERE post_id = ?").run(time, postId);
+      const cancelled = db
+        .prepare("UPDATE share_queue SET state = CASE WHEN sent_count > 0 THEN 'sent' ELSE 'skipped' END, error = 'yuk egasi to''xtatdi' WHERE post_id = ? AND state = 'queued'")
+        .run(postId).changes;
+      const toRemove = db
+        .prepare("UPDATE share_sends SET remove = 1 WHERE remove = 0 AND message_id IS NOT NULL AND at > ? AND queue_id IN (SELECT id FROM share_queue WHERE post_id = ?)")
+        .run(time - 2 * DAY, postId).changes; // Telegram o'z xabarini 48 soat ichida o'chirishga ruxsat beradi
+      return { cancelled, toRemove };
+    },
+    // Collector: shu akkaunt guruhdan o'chirishi kerak bo'lgan bitta xabar → { id, target, messageId } | null
+    nextShareRemoval(account) {
+      const row = db.prepare("SELECT id, target, message_id FROM share_sends WHERE account = ? AND remove = 1 ORDER BY id LIMIT 1").get(account);
+      return row ? { id: row.id, target: row.target, messageId: row.message_id } : null;
+    },
+    finishShareRemoval(id, ok) {
+      db.prepare("UPDATE share_sends SET remove = ? WHERE id = ?").run(ok ? 2 : 3, id);
     },
 
     // Collector tekshirishi kerak bo'lgan guruh (yangi belgilangan, «qayta tekshir» bosilgan yoki bir sutkadan eski) → nom | null

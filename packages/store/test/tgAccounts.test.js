@@ -256,7 +256,8 @@ test("tarqatish: har guruhga necha marta (times) — qayta jo'natish guruh orali
   store.setShareAccount(A, true);
   store.saveShareTarget(A, "@guruh_bir", { enabled: true, gapMin: 10 });
   store.saveShareScan(A, "@guruh_bir", { canSend: true });
-  store.addDirectPost({ chatId: 5, text: "Toshkent → Samarqand · 5 t", loads: [{}] });
+  const repeated = store.addDirectPost({ chatId: 5, text: "Toshkent → Samarqand · 5 t", loads: [{}], share: "repeat" }); // «o'zim to'xtataman»
+  assert.equal(store.shareActive(), true);
   now += 61_000;
   const first = store.nextShare(A);
   assert.match(first.text, /👥 Guruhimiz — @Yuk_Ekspert_chat$/);
@@ -272,5 +273,21 @@ test("tarqatish: har guruhga necha marta (times) — qayta jo'natish guruh orali
   now += 11 * 60_000;
   assert.equal(store.nextShare(A), null, "kunlik chegara (2 ta yuborish) to'ldi");
   assert.equal(store.shareGroups(A)[0].sentDay, 2);
+  // «⛔ To'xtatish»: faqat egasi; navbatdagisi bekor, yozilgan 2 ta xabar guruhdan o'chirishga
+  assert.deepEqual(store.shareStatus(repeated.id), { postId: repeated.id, chatId: 5, mode: "repeat", stopped: false, sent: 2, groups: 1, queued: 1 });
+  assert.deepEqual(store.shareOpenPosts(5), [repeated.id]);
+  assert.equal(store.stopShare(repeated.id, 999), null, "begona to'xtata olmaydi");
+  assert.deepEqual(store.stopShare(repeated.id, 5), { cancelled: 1, toRemove: 2 });
+  assert.equal(store.shareStatus(repeated.id).stopped, true);
+  assert.deepEqual(store.shareOpenPosts(5), []);
+  const removal = store.nextShareRemoval(A);
+  assert.deepEqual([removal.target, removal.messageId], ["@guruh_bir", 1]);
+  store.finishShareRemoval(removal.id, true);
+  assert.equal(store.nextShareRemoval(A).messageId, 2);
+  // «1 marotaba» rejimi: times sozlamasi 3 bo'lsa ham bir marta
+  store.setShareSettings({ perDay: 100 });
+  const once = store.addDirectPost({ chatId: 5, text: "Buxoro → Navoiy · 8 t", loads: [{}] });
+  assert.deepEqual(store.shareHistory({ limit: 1 }).map((h) => [h.postId, h.times]), [[once.id, 1]]);
+  assert.equal(store.shareStatus(once.id).mode, "once");
   store.close();
 });

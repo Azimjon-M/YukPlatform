@@ -554,6 +554,24 @@ export async function runLive({
     }
     if (now() < nextShareAt) return;
     nextShareAt = now() + 5_000;
+    // Avval — o'chirish (yuk egasi to'xtatdi): yuborishdan muhimroq, yopilgan yukka qo'ng'iroq bo'lmasin
+    const removal = reader.deleteMessage && store.nextShareRemoval ? store.nextShareRemoval(shareAccount) : null;
+    if (removal) {
+      await pace();
+      if (signal?.aborted) return;
+      try {
+        await call(reader.deleteMessage(normalizeSource(removal.target), removal.messageId));
+        ok();
+        store.finishShareRemoval(removal.id, true);
+        log(`Tarqatish: ${removal.target} dan xabar o'chirildi (yuk egasi to'xtatdi)`);
+      } catch (error) {
+        if (handleFlood(error)) return;
+        store.finishShareRemoval(removal.id, false);
+        log(`Tarqatish: ${removal.target} dan xabarni o'chirib bo'lmadi — ${errorText(error)}`);
+      }
+      nextShareAt = now() + 2_000;
+      return;
+    }
     const job = store.nextShare(shareAccount);
     if (!job) return;
     await pace();

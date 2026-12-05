@@ -20,7 +20,21 @@ export const LOAD_BUTTON = MENU.giveLoad;
 export const DRAFT_TTL_MS = 60 * 60_000;
 // Bitta xabardan ko'pi bilan shuncha yuk (Telegram xabari 4096 belgi; ko'prog'i — formadan yoki alohida xabarlar)
 export const MAX_DRAFT_LOADS = 5;
-export const LOAD_CALLBACKS = { send: "yb:send", cancel: "yb:no", phone: /^yb:ph:(\d)$/ };
+// repeat — «🔁 O'zim to'xtataman» (tashqi guruhlarga qayta-qayta, yuk egasi to'xtatguncha — store shares.js), stop — «⛔ To'xtatish»
+export const LOAD_CALLBACKS = { send: "yb:send", repeat: "yb:rep", stop: /^yb:stop:(\d+)$/, cancel: "yb:no", phone: /^yb:ph:(\d)$/ };
+export const stopKeyboard = (postId) => new InlineKeyboard().text("⛔ TO'XTATISH — yuk yopildi", `yb:stop:${postId}`);
+// Natija xabariga qo'shiladigan qator: e'lon tashqi guruhlarga ham ketadi (share — store.shareStatus)
+export function shareNote(share, { delayMin = 3 } = {}) {
+  if (!share) return "";
+  if (share.mode === "repeat") {
+    return `\n\n📣 ${delayMin} daqiqadan keyin e'loningiz yuk guruhlariga ham tarqatiladi va vaqti-vaqti bilan qayta yoziladi. <b>Yuk yopilganda pastdagi tugmani bosing</b> — tarqatish to'xtaydi va e'lon guruhlardan o'chiriladi.`;
+  }
+  return `\n\n📣 ${delayMin} daqiqadan keyin e'loningiz yuk guruhlariga ham bir marta tarqatiladi.`;
+}
+export const STOP_TEXT = {
+  done: (r) => `⛔ <b>To'xtatildi.</b> E'lon boshqa tarqatilmaydi${r.toRemove ? `, yozilgan ${r.toRemove} ta xabar guruhlardan o'chirilmoqda` : ""}.`,
+  gone: "Bu e'lon allaqachon to'xtatilgan yoki topilmadi",
+};
 
 const EXAMPLE = "Andijondan Toshkentga 20 tonna un bor, tent fura kerak, 3 mln, ertaga. 90 123 45 67";
 
@@ -82,8 +96,11 @@ export function previewText(loads, { more = 0 } = {}) {
 }
 
 // editUrl — «✏️ Formada tuzatish» (web forma qoralama bilan; faqat bitta yuk bo'lsa va https manzil bo'lsa)
-export function previewKeyboard({ editUrl = null } = {}) {
-  const keyboard = new InlineKeyboard().text("✅ Yuborish", LOAD_CALLBACKS.send).row();
+// share — tashqi guruhlarga tarqatish yoqilgan: yuk egasi tanlaydi — «1 marta» yoki «o'zim to'xtataman» (Azimjon, 2026-12-05)
+export function previewKeyboard({ editUrl = null, share = false } = {}) {
+  const keyboard = new InlineKeyboard();
+  if (share) keyboard.text("🔂 1 marta yuborish", LOAD_CALLBACKS.send).row().text("🔁 O'zim to'xtataman", LOAD_CALLBACKS.repeat).row();
+  else keyboard.text("✅ Yuborish", LOAD_CALLBACKS.send).row();
   if (editUrl) keyboard.webApp("✏️ Formada tuzatish", editUrl).row();
   return keyboard.text("❌ Bekor qilish", LOAD_CALLBACKS.cancel);
 }
@@ -130,7 +147,7 @@ export function createLoadDesk({ store, parse, scope, now = Date.now, limit = SH
     store.setLoadDraft(chatId, draft);
     if (draft.stage === "phone") return { text: LOAD_TEXT.askPhone, keyboard: phoneKeyboard(saved(user)), stage: "phone" };
     const url = draft.loads.length === 1 ? editUrl() : null;
-    return { text: previewText(draft.loads, { more: draft.more ?? 0 }), keyboard: previewKeyboard({ editUrl: url }), stage: "confirm" };
+    return { text: previewText(draft.loads, { more: draft.more ?? 0 }), keyboard: previewKeyboard({ editUrl: url, share: Boolean(store.shareActive?.()) }), stage: "confirm" };
   }
 
   const withPhones = (draft, phones) => ({ ...draft, stage: "confirm", loads: draft.loads.map((load) => ({ ...load, phones })) });
@@ -179,12 +196,13 @@ export function createLoadDesk({ store, parse, scope, now = Date.now, limit = SH
     },
 
     // «✅ Yuborish». → { ok: true, id, loads } | { ok: false, reason: "stale" | "phone" | "limit" }
-    send(chatId, user, { sender = null } = {}) {
+    // share: "repeat" — «🔁 O'zim to'xtataman»; aks holda bir marta
+    send(chatId, user, { sender = null, share = "once" } = {}) {
       const draft = current(chatId);
       if (!draft) return { ok: false, reason: "stale" };
       if (draft.stage !== "confirm" || !draft.loads.every((load) => load.phones?.length)) return { ok: false, reason: "phone" };
       if (store.shipperPostCount(chatId) >= limit) return { ok: false, reason: "limit" };
-      const { id } = store.addDirectPost({ chatId, text: draft.text, loads: draft.loads, via: "bot", sender });
+      const { id } = store.addDirectPost({ chatId, text: draft.text, loads: draft.loads, via: "bot", sender, share });
       store.setLoadDraft(chatId, null);
       store.setLoadPhones(chatId, draft.loads[0].phones);
       onQueued();

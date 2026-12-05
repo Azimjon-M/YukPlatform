@@ -95,7 +95,14 @@ function SettingsForm({ settings: s, ourGroup, bot, onSaved }) {
       <section>
         <h5>⏱ Qachon va necha marta</h5>
         <Row label="Tashqi guruhlarga" note="E'lon berilgach shuncha vaqt faqat o'z foydalanuvchilarimizda turadi" value={form.delayMin} onChange={set("delayMin")} unit="daqiqadan keyin" />
-        <Row label="Har guruhga necha marta" note="Bir e'lon bitta guruhga jami shuncha marta yoziladi" value={form.times} onChange={set("times")} unit="marta" min={1} />
+        <Row
+          label="«O'zim to'xtataman» — har guruhga ko'pi bilan"
+          note="Yuk egasi e'lon berayotganda tanlaydi: «1 marta yuborish» — har guruhga bir marta; «O'zim to'xtataman» — «TO'XTATISH» ni bosguncha qayta yoziladi, lekin shu sondan oshmaydi (unutib qo'ysa ham to'xtaydi)"
+          value={form.times}
+          onChange={set("times")}
+          unit="marta"
+          min={1}
+        />
         <Row
           label="Qayta jo'natish orasi (bir guruhga)"
           note="Bir guruhga ikki xabar orasidagi eng kam vaqt — e'lon ham shu oraliqda qayta yoziladi. Yangi belgilangan guruh uchun; har guruhda alohida o'zgartirsa bo'ladi"
@@ -290,7 +297,8 @@ export function ShareCard() {
           <b>E'lon beriladi</b> — yuk beruvchi ilova, Mini App yoki botda yozadi. Avval o'z foydalanuvchilarimiz oladi.
         </li>
         <li>
-          <b>{Math.round(s.delaySec / 60)} daqiqadan keyin</b> — pastda yoqilgan guruhlarga, tanlangan akkaunt nomidan yoziladi.
+          <b>{Math.round(s.delaySec / 60)} daqiqadan keyin</b> — pastda yoqilgan guruhlarga, tanlangan akkaunt nomidan yoziladi. Yuk egasi tanlaydi: <b>1 marta</b> yoki{" "}
+          <b>o'zim to'xtataman</b> (har guruhga {s.times ?? 1} martagacha qayta yoziladi; «TO'XTATISH» bosilsa — to'xtaydi va guruhlardan o'chiriladi).
         </li>
         <li>
           <b>Yangi guruh qo'shish</b> — akkauntni o'sha guruhga a'zo qiling: 30 daqiqagacha u akkaunt ostidagi ro'yxatda chiqadi, tugmasini yoqasiz. Yozsa bo'ladimi — tizim o'zi tekshiradi.

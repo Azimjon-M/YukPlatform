@@ -1997,3 +1997,14 @@ test("yuk beruvchidan bot o'zi raqam so'ramaydi, yordamda raqam qatori yo'q (202
   await command("/start");
   assert.ok(texts(calls).some((t) => /ulashasizmi/.test(t)), "haydovchi — bir marta so'raladi");
 });
+
+test("yuk berish (2026-12-05): tarqatish yoqilgan — «1 marta» va «O'zim to'xtataman» tugmalari; natijada «TO'XTATISH», bosilsa to'xtaydi", async () => {
+  const { previewKeyboard, shareNote, stopKeyboard, LOAD_CALLBACKS } = await import("../src/shipperLoads.js");
+  const labels = (keyboard) => keyboard.inline_keyboard.flat().map((b) => b.text);
+  assert.deepEqual(labels(previewKeyboard({ share: false })), ["✅ Yuborish", "❌ Bekor qilish"]);
+  assert.deepEqual(labels(previewKeyboard({ share: true })), ["🔂 1 marta yuborish", "🔁 O'zim to'xtataman", "❌ Bekor qilish"]);
+  assert.equal(shareNote(null), "");
+  assert.match(shareNote({ mode: "once" }, { delayMin: 3 }), /3 daqiqadan keyin.*bir marta/);
+  assert.match(shareNote({ mode: "repeat" }), /pastdagi tugmani bosing/);
+  assert.match(stopKeyboard(15).inline_keyboard[0][0].callback_data, LOAD_CALLBACKS.stop);
+});

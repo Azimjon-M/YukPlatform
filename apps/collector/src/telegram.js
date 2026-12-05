@@ -666,6 +666,11 @@ export function createReader(client) {
       const message = await client.sendMessage(entity, { message: text, linkPreview: false });
       return message?.id ?? null;
     },
+    // O'zimiz yozgan xabarni guruhdan o'chirish (yuk egasi «⛔ To'xtatish» ni bosdi)
+    async deleteMessage(source, messageId) {
+      const entity = await entityOf(source);
+      await client.deleteMessages(entity, [messageId], { revoke: true });
+    },
     // Guruhga yozsa bo'ladimi va qanday cheklov bor (boshqaruv markazidagi «scan»): → { title, members, slowSec, canSend, note }.
     // slowSec — Telegram'dagi «sekin rejim» (adminlarga taalluqli emas); kanalga faqat admin yoza oladi
     async chatInfo(source) {

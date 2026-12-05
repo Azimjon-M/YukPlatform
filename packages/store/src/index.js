@@ -749,7 +749,8 @@ export function openStore({ file = DEFAULT_DB_FILE, now = () => Date.now() } = {
     // yoki formadan yasalgan matn (shipperLoadText); via — "bot" | "web"; sender — username («💬 Lichkasi»).
     // message_id — shu yuk beruvchining navbatdagi raqami (1, 2, 3...; bitta SQL — bot va server bir vaqtda yozsa ham adashmaydi).
     // → { id }
-    addDirectPost({ chatId, text, loads, via = "bot", sender = null }) {
+    // share — tashqi guruhlarga tarqatish rejimi (shares.js): "once" (standart) | "repeat" («o'zim to'xtataman»)
+    addDirectPost({ chatId, text, loads, via = "bot", sender = null, share = "once" }) {
       const time = now();
       const source = `shipper:${chatId}`;
       const result = db
@@ -761,7 +762,7 @@ export function openStore({ file = DEFAULT_DB_FILE, now = () => Date.now() } = {
       const id = Number(result.lastInsertRowid);
       // Tashqi guruhlarga tarqatish navbati (shares.js; o'chiq bo'lsa hech narsa qilmaydi). Xatosi e'lonni to'xtatmaydi
       try {
-        this.enqueueShare?.(id, text);
+        this.enqueueShare?.(id, text, { mode: share, chatId });
       } catch {
         // navbatga qo'yilmadi — e'lon o'zimiznikilarga baribir ketadi
       }
