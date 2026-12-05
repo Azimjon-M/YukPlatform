@@ -44,6 +44,17 @@ CREATE TABLE IF NOT EXISTS share_queue (
   UNIQUE (post_id, target)            -- bir e'lon bir guruhga bir marta (guruh ikki akkauntda yoqilgan bo'lsa ham)
 );
 CREATE INDEX IF NOT EXISTS share_queue_state ON share_queue (state, due_at);
+-- Har bir yuborish (bir e'lon bir guruhga bir necha marta ketishi mumkin — settings.times): kunlik chegara, guruhdagi
+-- sanoq va keyin xabarni guruhdan o'chirish (message_id) uchun
+CREATE TABLE IF NOT EXISTS share_sends (
+  id INTEGER PRIMARY KEY,
+  queue_id INTEGER NOT NULL,
+  account TEXT NOT NULL,
+  target TEXT NOT NULL,
+  message_id INTEGER,
+  at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS share_sends_account ON share_sends (account, at);
 `;
 
 const MINUTE = 60_000;
@@ -53,11 +64,13 @@ export const DEFAULT_SHARE_SETTINGS = {
   enabled: false, // umumiy tugma: egasi akkaunt va guruhlarni belgilagach yoqadi
   accounts: [], // foydalaniladigan Telegram akkauntlar (tg_accounts.name) — har biri alohida yoqiladi / o'chiriladi
   delaySec: 180, // e'lon berilganidan necha soniya keyin tashqariga (avval o'zimiznikilar)
-  maxAgeMin: 60, // shundan eski e'lon endi yuborilmaydi (guruh oralig'i tufayli navbatda qolib ketgan)
+  times: 1, // har guruhga necha marta (2026-12-05, Azimjon): qayta jo'natish orasi — o'sha guruhning oralig'i
+  maxAgeMin: 120, // ichki himoya: vaqti kelganiga shuncha bo'lsa ham yuborib bo'lmagan e'lon tashlanadi (sozlamalarda ko'rinmaydi)
   gapSec: 20, // istalgan ikki yuborish orasi (bir akkauntdan ketma-ket yozish spamga o'xshamasin)
   perDay: 150, // sutkada jami nechta xabar
   defaultGapMin: 15, // yangi qo'shilgan guruhning oralig'i
   footer: true, // oxirida «Yuk Ekspert orqali berildi»
+  group: "", // xabar oxiriga qo'shiladigan guruhimiz (@nomi) — bo'sh bo'lsa yozilmaydi
 };
 
 const int = (value, min, max, fallback) => {
@@ -72,6 +85,8 @@ export function cleanShareSettings(input = {}, prev = DEFAULT_SHARE_SETTINGS) {
     enabled: input.enabled === undefined ? Boolean(d.enabled) : Boolean(input.enabled),
     accounts: [...new Set(accounts.filter((a) => typeof a === "string" && /^[\w-]{1,40}$/.test(a)))],
     delaySec: int(input.delaySec ?? d.delaySec, 0, 3600, d.delaySec),
+    times: int(input.times ?? d.times, 1, 10, d.times ?? 1),
+    group: cleanGroup(input.group === undefined ? d.group : input.group),
     maxAgeMin: int(input.maxAgeMin ?? d.maxAgeMin, 5, 24 * 60, d.maxAgeMin),
     gapSec: int(input.gapSec ?? d.gapSec, 5, 600, d.gapSec),
     perDay: int(input.perDay ?? d.perDay, 1, 2000, d.perDay),
@@ -80,17 +95,25 @@ export function cleanShareSettings(input = {}, prev = DEFAULT_SHARE_SETTINGS) {
   };
 }
 
+// «@Yuk_Ekspert_chat», «t.me/Yuk_Ekspert_chat», «Yuk_Ekspert_chat» → "@Yuk_Ekspert_chat"; noto'g'ri — ""
+function cleanGroup(value) {
+  const name = String(value ?? "").trim().replace(/^https?:\/\/t\.me\//i, "").replace(/^t\.me\//i, "").replace(/^@/, "");
+  return /^[A-Za-z][A-Za-z0-9_]{3,31}$/.test(name) ? `@${name}` : "";
+}
+
 // Guruh nomi: "@nomi" yoki "-100123…" (collector normalizeSource bilan bir ko'rinish)
 const TARGET_RE = /^(@[A-Za-z][A-Za-z0-9_]{3,31}|-\d{5,20})$/;
 export const validShareTarget = (name) => typeof name === "string" && TARGET_RE.test(name.trim());
 
 // Yuk beruvchi e'lonining matni (posts.text — «A → B · yuk · mashina · narx · telefon») → guruhga yoziladigan ko'rinish:
 // har qism alohida qatorda, oxirida (xohlasa) bizning imzo
-export function shareText(postText, { footer = true, bot = null } = {}) {
+export function shareText(postText, { footer = true, bot = null, group = "" } = {}) {
   const parts = String(postText ?? "").split(" · ").map((p) => p.trim()).filter(Boolean);
   if (!parts.length) return "";
   const lines = [`📦 ${parts[0]}`, ...parts.slice(1)];
-  if (footer) lines.push("", `✅ Yuk Ekspert orqali berildi${bot ? ` — @${String(bot).replace(/^@/, "")}` : ""}`);
+  if (footer || group) lines.push("");
+  if (footer) lines.push(`✅ Yuk Ekspert orqali berildi${bot ? ` — @${String(bot).replace(/^@/, "")}` : ""}`);
+  if (group) lines.push(`👥 Guruhimiz: ${group}`);
   return lines.join("\n").slice(0, 3500);
 }
 
@@ -99,6 +122,10 @@ export function createShareQueries(db, now) {
   const old = db.prepare("PRAGMA table_info(share_targets)").all();
   if (old.length && !old.some((c) => c.name === "account")) db.exec("DROP TABLE share_queue; DROP TABLE share_targets;");
   db.exec(SHARES_SQL);
+  // Qayta jo'natish (times): navbat qatorida necha marta ketishi kerakligi va nechtasi ketgani
+  const queueCols = db.prepare("PRAGMA table_info(share_queue)").all().map((c) => c.name);
+  if (!queueCols.includes("times")) db.exec("ALTER TABLE share_queue ADD COLUMN times INTEGER NOT NULL DEFAULT 1");
+  if (!queueCols.includes("sent_count")) db.exec("ALTER TABLE share_queue ADD COLUMN sent_count INTEGER NOT NULL DEFAULT 0");
   const setting = (key) => db.prepare("SELECT value FROM settings WHERE key = ?").get(key)?.value ?? null;
   const settings = () => {
     try {
@@ -153,7 +180,7 @@ export function createShareQueries(db, now) {
         db
           .prepare(
             `SELECT t.*,
-               (SELECT COUNT(*) FROM share_queue q WHERE q.account = t.account AND q.target = t.name AND q.state = 'sent' AND q.sent_at > ?) AS sent_day,
+               (SELECT COUNT(*) FROM share_sends x WHERE x.account = t.account AND x.target = t.name AND x.at > ?) AS sent_day,
                (SELECT COUNT(*) FROM share_queue q WHERE q.account = t.account AND q.target = t.name AND q.state = 'queued') AS queued
              FROM share_targets t WHERE t.account = ?`,
           )
@@ -197,9 +224,9 @@ export function createShareQueries(db, now) {
     enqueueShare(postId, postText) {
       const s = settings();
       if (!s.enabled || !s.accounts.length) return 0;
-      const text = shareText(postText, { footer: s.footer, bot: setting("bot_username") });
+      const text = shareText(postText, { footer: s.footer, bot: setting("bot_username"), group: s.group });
       if (!text) return 0;
-      const insert = db.prepare("INSERT OR IGNORE INTO share_queue (post_id, account, target, text, due_at, created_at) VALUES (?, ?, ?, ?, ?, ?)");
+      const insert = db.prepare("INSERT OR IGNORE INTO share_queue (post_id, account, target, text, due_at, created_at, times) VALUES (?, ?, ?, ?, ?, ?, ?)");
       let count = 0;
       const taken = new Set(); // guruh nomi (kichik harfda) — ikkinchi akkauntdan takror yuborilmasin
       for (const account of s.accounts) {
@@ -207,30 +234,31 @@ export function createShareQueries(db, now) {
           const key = t.name.toLowerCase();
           if (taken.has(key)) continue;
           taken.add(key);
-          count += insert.run(postId, account, t.name, text, now() + s.delaySec * 1000, now()).changes;
+          count += insert.run(postId, account, t.name, text, now() + s.delaySec * 1000, now(), s.times).changes;
         }
       }
       return count;
     },
 
     // Collector (shu akkaunt jarayoni): hozir yuborsa bo'ladigan bitta xabar → { id, target, text, postId } | null.
-    // Tartib: vaqti kelgan, guruhining oralig'i o'tgan; bir guruhga bir nechta e'lon navbatda bo'lsa — ENG YANGISI (qolganlari
-    // maxAgeMin dan o'tsa «skipped»). Sutkalik chegara va ikki yuborish orasidagi vaqt — har akkauntga alohida
+    // Tartib: vaqti kelgan, guruhining oralig'i o'tgan; avval hali bir marta ham ketmaganlari, ular orasida ENG YANGI e'lon;
+    // keyin qayta jo'natishlar. Vaqti kelganiga maxAgeMin bo'lsa ham yuborib bo'lmagani tashlanadi (bir marta ham ketmagani —
+    // «skipped», ketgani — «sent»). Sutkalik chegara va ikki yuborish orasidagi vaqt — har akkauntga alohida
     nextShare(account) {
       const s = settings();
       if (!s.enabled || !s.accounts.includes(account)) return null;
       const time = now();
-      db.prepare("UPDATE share_queue SET state = 'skipped', error = 'eskirdi (navbatda qoldi)' WHERE state = 'queued' AND created_at < ?").run(time - s.maxAgeMin * MINUTE);
-      const lastSent = db.prepare("SELECT MAX(sent_at) AS at FROM share_queue WHERE account = ? AND state = 'sent'").get(account).at ?? 0;
+      db.prepare("UPDATE share_queue SET state = CASE WHEN sent_count > 0 THEN 'sent' ELSE 'skipped' END, error = CASE WHEN sent_count > 0 THEN error ELSE 'eskirdi (navbatda qoldi)' END WHERE state = 'queued' AND due_at < ?").run(time - s.maxAgeMin * MINUTE);
+      const lastSent = db.prepare("SELECT MAX(at) AS at FROM share_sends WHERE account = ?").get(account).at ?? 0;
       if (time - lastSent < s.gapSec * 1000) return null;
-      if (db.prepare("SELECT COUNT(*) AS n FROM share_queue WHERE account = ? AND state = 'sent' AND sent_at > ?").get(account, time - DAY).n >= s.perDay) return null;
+      if (db.prepare("SELECT COUNT(*) AS n FROM share_sends WHERE account = ? AND at > ?").get(account, time - DAY).n >= s.perDay) return null;
       const row = db
         .prepare(
           `SELECT q.id, q.target, q.text, q.post_id FROM share_queue q JOIN share_targets t ON t.account = q.account AND t.name = q.target
             WHERE q.account = ? AND q.state = 'queued' AND q.due_at <= ? AND t.enabled = 1 AND COALESCE(t.can_send, 1) = 1
               AND COALESCE(t.wait_until, 0) <= ?
               AND COALESCE(t.last_sent_at, 0) + MAX(t.gap_s, COALESCE(t.slow_s, 0)) * 1000 <= ?
-            ORDER BY q.created_at DESC, q.id DESC LIMIT 1`,
+            ORDER BY q.sent_count, q.created_at DESC, q.id DESC LIMIT 1`,
         )
         .get(account, time, time, time);
       return row ? { id: row.id, target: row.target, text: row.text, postId: row.post_id } : null;
@@ -239,12 +267,17 @@ export function createShareQueries(db, now) {
     // Yuborish natijasi. ok — ketdi; retryAfterSec — Telegram «kuting» dedi (navbatda qoladi); forbid — bu guruhga yozib
     // bo'lmaydi (guruh «yoza olmaydi» deb belgilanadi, navbatdagilari bekor); aks holda — shu xabar «failed»
     finishShare(id, { ok = false, messageId = null, error = null, retryAfterSec = null, forbid = false } = {}) {
-      const row = db.prepare("SELECT account, target FROM share_queue WHERE id = ?").get(id);
+      const row = db.prepare("SELECT account, target, times, sent_count FROM share_queue WHERE id = ?").get(id);
       if (!row) return;
       const time = now();
       const at = [row.account, row.target];
       if (ok) {
-        db.prepare("UPDATE share_queue SET state = 'sent', sent_at = ?, message_id = ?, error = NULL WHERE id = ?").run(time, messageId, id);
+        // Yana ketishi kerak bo'lsa (times) — navbatda qoladi, keyingisi shu guruhning oralig'idan keyin
+        const done = row.sent_count + 1 >= row.times;
+        const target = db.prepare("SELECT gap_s, slow_s FROM share_targets WHERE account = ? AND name = ?").get(...at);
+        const again = time + Math.max(target?.gap_s ?? 900, target?.slow_s ?? 0) * 1000;
+        db.prepare("UPDATE share_queue SET state = ?, sent_count = sent_count + 1, sent_at = ?, message_id = ?, due_at = ?, error = NULL WHERE id = ?").run(done ? "sent" : "queued", time, messageId, done ? time : again, id);
+        db.prepare("INSERT INTO share_sends (queue_id, account, target, message_id, at) VALUES (?, ?, ?, ?, ?)").run(id, row.account, row.target, messageId, time);
         db.prepare("UPDATE share_targets SET last_sent_at = ?, wait_until = NULL, can_send = 1 WHERE account = ? AND name = ?").run(time, ...at);
       } else if (retryAfterSec != null) {
         db.prepare("UPDATE share_targets SET wait_until = ?, note = ? WHERE account = ? AND name = ?").run(time + retryAfterSec * 1000, error, ...at);
@@ -282,11 +315,11 @@ export function createShareQueries(db, now) {
     shareHistory({ limit = 50 } = {}) {
       return db
         .prepare(
-          `SELECT q.id, q.post_id, q.account, q.target, q.state, q.error, q.due_at, q.sent_at, q.created_at, t.title, substr(q.text, 1, 140) AS text
+          `SELECT q.id, q.post_id, q.account, q.target, q.state, q.error, q.due_at, q.sent_at, q.created_at, q.times, q.sent_count, t.title, substr(q.text, 1, 140) AS text
            FROM share_queue q LEFT JOIN share_targets t ON t.account = q.account AND t.name = q.target ORDER BY q.id DESC LIMIT ?`,
         )
         .all(limit)
-        .map((r) => ({ id: r.id, postId: r.post_id, account: r.account, target: r.target, title: r.title ?? null, state: r.state, error: r.error ?? null, dueAt: r.due_at, sentAt: r.sent_at ?? null, createdAt: r.created_at, text: r.text }));
+        .map((r) => ({ id: r.id, postId: r.post_id, account: r.account, target: r.target, title: r.title ?? null, state: r.state, error: r.error ?? null, dueAt: r.due_at, sentAt: r.sent_at ?? null, createdAt: r.created_at, times: r.times, sentCount: r.sent_count, text: r.text }));
     },
 
     // O'z akkauntlarimizning Telegram id lari: ular guruhga yozgan xabar (biz tarqatgan e'lon) qayta yig'ilmaydi

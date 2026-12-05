@@ -62,14 +62,21 @@ function SettingsForm({ settings: s, onSaved }) {
   const [busy, setBusy] = useState(false);
   const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
   const changed =
-    Number(form.delayMin) * 60 !== s.delaySec || Number(form.maxAgeMin) !== s.maxAgeMin || Number(form.gapSec) !== s.gapSec || Number(form.perDay) !== s.perDay || Number(form.defaultGapMin) !== s.defaultGapMin || form.footer !== s.footer;
+    Number(form.delayMin) * 60 !== s.delaySec ||
+    Number(form.times) !== s.times ||
+    Number(form.gapSec) !== s.gapSec ||
+    Number(form.perDay) !== s.perDay ||
+    Number(form.defaultGapMin) !== s.defaultGapMin ||
+    form.footer !== s.footer ||
+    (form.group ?? "").trim() !== (s.group ?? "");
   async function save(event) {
     event.preventDefault();
     setBusy(true);
     try {
       const saved = await put("/api/share/settings", {
         delaySec: Number(form.delayMin) * 60,
-        maxAgeMin: Number(form.maxAgeMin),
+        times: Number(form.times),
+        group: (form.group ?? "").trim(),
         gapSec: Number(form.gapSec),
         perDay: Number(form.perDay),
         defaultGapMin: Number(form.defaultGapMin),
@@ -86,20 +93,34 @@ function SettingsForm({ settings: s, onSaved }) {
   return (
     <form className="share-settings" onSubmit={save}>
       <section>
-        <h5>⏱ Qachon yuboriladi</h5>
+        <h5>⏱ Qachon va necha marta</h5>
         <Row label="Tashqi guruhlarga" note="E'lon berilgach shuncha vaqt faqat o'z foydalanuvchilarimizda turadi" value={form.delayMin} onChange={set("delayMin")} unit="daqiqadan keyin" />
-        <Row label="Eskirgan e'lon" note="Navbatda shundan ko'p qolib ketgan e'lon endi yuborilmaydi" value={form.maxAgeMin} onChange={set("maxAgeMin")} unit="daqiqadan keyin" min={5} />
+        <Row label="Har guruhga necha marta" note="Bir e'lon bitta guruhga jami shuncha marta yoziladi" value={form.times} onChange={set("times")} unit="marta" min={1} />
+        <Row
+          label="Qayta jo'natish orasi (bir guruhga)"
+          note="Bir guruhga ikki xabar orasidagi eng kam vaqt — e'lon ham shu oraliqda qayta yoziladi. Yangi belgilangan guruh uchun; har guruhda alohida o'zgartirsa bo'ladi"
+          value={form.defaultGapMin}
+          onChange={set("defaultGapMin")}
+          unit="daqiqa"
+          min={1}
+        />
       </section>
       <section>
         <h5>🛡 Akkaunt bloklanmasligi uchun</h5>
-        <Row label="Bir guruhga" note="Yangi belgilangan guruh uchun; har guruhda alohida o'zgartirsa bo'ladi" value={form.defaultGapMin} onChange={set("defaultGapMin")} unit="daqiqada 1 ta" min={1} />
-        <Row label="Ikki xabar orasi" note="Bir akkaunt ketma-ket yozmasin" value={form.gapSec} onChange={set("gapSec")} unit="soniya" min={5} />
-        <Row label="Bir akkauntdan kuniga" note="Shundan oshsa, ertagacha to'xtaydi" value={form.perDay} onChange={set("perDay")} unit="ta xabar" min={1} />
+        <Row label="Har xil ikki e'lon orasi" note="Bir akkaunt istalgan ikki xabarni shundan tez yozmaydi" value={form.gapSec} onChange={set("gapSec")} unit="soniya" min={5} />
+        <Row label="Bitta akkaunt 24 soatda" note="Shundan oshsa, ertagacha to'xtaydi (qayta jo'natishlar ham sanaladi)" value={form.perDay} onChange={set("perDay")} unit="ta xabar" min={1} />
       </section>
       <section>
         <h5>✍️ Xabar matni</h5>
         <label className="check">
           <input type="checkbox" checked={form.footer} onChange={(e) => setForm((f) => ({ ...f, footer: e.target.checked }))} /> Oxirida «✅ Yuk Ekspert orqali berildi — @bot» yozilsin
+        </label>
+        <label className="share-set">
+          <span className="share-set-text">
+            <b>Guruhimiz havolasi</b>
+            <span className="muted small">Xabar oxiriga «👥 Guruhimiz: @…» qo'shiladi. Bo'sh qoldirilsa — yozilmaydi</span>
+          </span>
+          <input type="text" placeholder="@Yuk_Ekspert_chat" value={form.group ?? ""} onChange={set("group")} style={{ width: 200 }} />
         </label>
       </section>
       <div>
@@ -298,7 +319,8 @@ export function ShareCard() {
           <ul className="payments">
             {(data.history ?? []).slice(0, 20).map((h) => (
               <li key={h.id}>
-                <span className="muted small">{formatDateTime(h.sentAt ?? h.createdAt)}</span> {STATE_TEXT[h.state] ?? h.state} → <b>{h.title ?? h.target}</b> <span className="muted small">({h.account})</span>
+                <span className="muted small">{formatDateTime(h.sentAt ?? h.createdAt)}</span> {STATE_TEXT[h.state] ?? h.state}
+                {h.times > 1 ? ` (${h.sentCount}/${h.times} marta)` : ""} → <b>{h.title ?? h.target}</b> <span className="muted small">({h.account})</span>
                 {h.error ? <span className="muted small"> — {h.error}</span> : null}
                 <div className="muted small">{h.text}</div>
               </li>
