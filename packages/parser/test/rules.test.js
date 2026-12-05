@@ -99,7 +99,7 @@ test("yuklash tomoni: «usti ochiladigon» — ustidan", () => {
 });
 
 test("ishonchsiz: noma'lum joy, ko'p yo'nalish, bo'sh mashina, savol", () => {
-  assert.match(unsure("Hasanboydan Toshkentga 20 tonna yuk bor").reasons.join(), /noma'lum joy/);
+  assert.match(unsure("Zarchinordan Toshkentga 20 tonna yuk bor").reasons.join(), /noma'lum joy/);
   assert.match(unsure("Toshkent - Andijon\n20 tonna\nSamarqand - Buxoro\n10 tonna\nyuk bor").reasons.join(), /joy|yuk/);
   assert.match(unsure("тошкентдан Самаркандга шаланда бор").reasons.join(), /bo'sh mashina/);
   assert.match(unsure("Toshkent Navoiy yuk olamiz 24 tonnagacha tentofka").reasons.join(), /bo'sh mashina/);
@@ -295,7 +295,8 @@ test("fastLook: bo'sh mashina, yo'lovchi taksi, sotuv va suhbat — «quruq gap�
 
 test("fastLook: «qayerdan» bir qatorda, «qayerga» keyingi qatorda — ikkinchi qatordagi viloyat «qayerdan» emas", async () => {
   const { fastLook } = await import("../src/rules/index.js");
-  assert.deepEqual(fastLook("Toshkent Oʻrtasaroydan\nBuxoro Qorakoʻlga 10 tonna yuk bor Mineral oʻgʻit 90 000 00 01").origins, ["toshkent_sh"]);
+  // (O'rtasaroy 2026-12-05 dan tanish joy — Toshkent viloyati; oldidagi «Toshkent» ham qo'shiladi)
+  assert.deepEqual(fastLook("Toshkent Oʻrtasaroydan\nBuxoro Qorakoʻlga 10 tonna yuk bor Mineral oʻgʻit 90 000 00 01").origins.sort(), ["toshkent", "toshkent_sh"]);
   assert.equal(fastLook("Fargonaga yengil pochta bolsa olamiz 90 000 00 02").chatter, true);
 });
 
@@ -431,4 +432,49 @@ test("fastLook (2026-12-02): «yopiq / yopiladi» kuzov haqida, «yopilmadi» �
   ]) {
     assert.equal(fastLook(text).chatter, false, `fastLook: ${text}`);
   }
+});
+
+// 2026-12-05 (Azimjon: «Koson deb yozilgan, lekin hamma tushunadiki bu Kosonsoy … yuklarni o'rgan va algoritmga tushuntir»):
+// joy oldidagi viloyat nomi uni o'sha viloyat ichidan aniqlaydi; e'lonlardan o'rganilgan yozilishlar (studiedPlaces.js)
+test("viloyat nomi keyingi joyni aniqlaydi: Namangan Koson = Kosonsoy, yolg'iz Koson — Qashqadaryo", async () => {
+  const { fastLook } = await import("../src/rules/index.js");
+  const places = (text) => parseByRules(text).lines.flatMap((l) => l.mentions.map((m) => `${m.entry?.name ?? m.entry?.region}/${m.entry?.region}`));
+  const origins = (text) => fastLook(`${text} 90 000 00 01`).origins.sort();
+  assert.deepEqual(origins("Kosondan Toshkentga 15 tonna sabzi bor"), ["qashqadaryo"], "yolg'iz Koson — Qashqadaryodagi");
+  assert.deepEqual(origins("Qarshi kosondan Toshkentga 15 tonna sabzi bor"), ["qashqadaryo"]);
+  assert.deepEqual(origins("Namangan Kosondan Andijon Shahrixonga 60 kubalik mashina kerak"), ["namangan"]);
+  assert.ok(places("Namangan Kosondan Andijon Shahrixonga yuk bor").includes("Kosonsoy/namangan"));
+  assert.ok(places("Termizdan Namangan kosonga fura kerak 21 tonna").includes("Kosonsoy/namangan"), "qayerga tomonda ham");
+  assert.ok(places("Namangan kosonga 3 tonna yuk bor isuzu kerak").includes("Kosonsoy/namangan"));
+  assert.ok(places("Samarqand Denovga tent fura kerak").includes("Denov/surxondaryo"), "«A Bga» yo'nalishi buzilmaydi");
+  assert.ok(places("Namangan Toshkentga 12 tonna yuk bor").includes("Toshkent/toshkent_sh"));
+  // bir nomli joy va imlo xatosi — aytilgan viloyat ichidan
+  assert.deepEqual(origins("Navoiy Navbahordan Toshkentga shifer bor fura kerak"), ["navoiy"]);
+  assert.deepEqual(origins("Jizzax Dashtoboddan Fargonaga 96 kub tent kerak"), ["jizzax"]);
+  assert.deepEqual(origins("Buxoro qarakuldan Shofirkonga yuk bor chakman kerak"), ["buxoro"]);
+  assert.deepEqual(origins("Qarshi pahtaobotdan Namanganga 15 tonna sabzi"), ["qashqadaryo"], "Andijondagi Paxtaobod emas");
+  assert.deepEqual(origins("Namangan kasansoydan Toshkentga 5 tonna yuk"), ["namangan"]);
+  // oddiy so'zga o'xshagan joy — viloyat nomidan keyin joy
+  assert.ok(places("Qashqadaryo Kitob Toshkent 5 tonna olma isuzu kerak").includes("Kitob/qashqadaryo"));
+});
+
+test("e'lonlardan o'rganilgan yozilishlar: ruscha va og'zaki shakllar; oddiy so'zga o'xshaganlari faqat qo'shimcha bilan", async () => {
+  const { fastLook } = await import("../src/rules/index.js");
+  const origins = (text) => fastLook(`${text} 90 000 00 01`).origins.sort();
+  for (const [text, region] of [
+    ["Kasandan Toshkentga 10 tonna sabzi", "qashqadaryo"],
+    ["Gijduvandan Toshkentga 5 tonna yuk bor", "buxoro"],
+    ["Chartakdan Toshkentga 20 tonna suv fura kerak", "namangan"],
+    ["Sharxondan Toshkentga 5 tonna yuk isuzu kerak", "andijon"],
+    ["Oltinsoydan Toshkentga 10 tonna yuk bor", "surxondaryo"],
+    ["Xatirchidan Jizzaxga 4 tonna yuk bor", "navoiy"],
+    ["Hasanboydan Samarqandga 15 tonna yuk kamaz kerak", "toshkent"],
+    ["Beshboladan Samarqandga 14 tonna yuk bor", "fargona"],
+    ["Jambaydan Toshkentga piyoz 20 tonna fura kerak", "samarqand"],
+    ["Forijdan Toshkentga 10 tonna yuk bor", "jizzax"],
+    ["Gurlendan Qarshiga 15 tonna kepak chakman kerak", "xorazm"],
+    ["Jaslikdan Toshkentga tuz bor 2 ta fura kerak", "qoraqalpogiston"],
+    ["Bukadan Toshkentga 5 tonna somon bor", "toshkent"],
+  ]) assert.deepEqual(origins(text), [region], text);
+  assert.deepEqual(origins("Qarshidan Toshkentga 4 ta buqa bor isuzu kerak"), ["qashqadaryo"], "buqa — ho'kiz, Bo'ka emas");
 });

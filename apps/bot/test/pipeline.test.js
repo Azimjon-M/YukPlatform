@@ -650,7 +650,7 @@ test("ruleParse: haqiqiy qoidaviy parser — ishonchli bo'lsa natija, aks holda 
   assert.equal(result.postType, "yuk_bor");
   assert.equal(result.loads[0].toCity, "Samarqand");
   assert.deepEqual(result.loads[0].phones, ["+998900000001"]);
-  assert.equal(ruleParse("Hasanboydan Toshkentga 20 tonna yuk bor +998900000001"), null, "noma'lum joy — AI'ga");
+  assert.equal(ruleParse("Zarchinordan Toshkentga 20 tonna yuk bor +998900000001"), null, "noma'lum joy — AI'ga");
 });
 
 test("kanal va guruhga a'zo bo'lmagan haydovchiga yuk bormaydi (canReceive), yozuv ham qo'shilmaydi", async () => {

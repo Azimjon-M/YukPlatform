@@ -14,7 +14,7 @@ export { hasContact } from "../phones.js";
 import { conformLoad } from "../schema.js";
 import { readNumbers } from "./numbers.js";
 import { LOAD_THRESHOLD, loadScore } from "./loadlike.js";
-import { findPlace, isCommonWordPlace } from "./places.js";
+import { findPlace, findPlaceIn, isCommonWordPlace } from "./places.js";
 import { cleanTemplates } from "./templates.js";
 import { editDistance, toLatin, tokenizeLine, wordKey } from "./text.js";
 import {
@@ -128,6 +128,84 @@ const REGION_NOUNS = new Set(["viloyat", "viloyati", "vil", "obl", "oblast", "ob
 function regionEntry(city) {
   const region = REGIONS.find((r) => /viloyati$/.test(r.name) && REGION_NAME.get(r.id) === wordKey(city.name));
   return { name: null, region: region?.id ?? city.region, country: city.country, place: null, kind: "region" };
+}
+
+// Viloyat markazi (nomi viloyatnikidan boshqa): «Qarshi Kosondan», «Termiz Jarqo'rg'ondan» — bular ham viloyatni bildiradi
+const CAPITAL_REGION = new Map([["Qarshi", "qashqadaryo"], ["Termiz", "surxondaryo"], ["Urganch", "xorazm"], ["Nukus", "qoraqalpogiston"], ["Guliston", "sirdaryo"]]);
+// Aniqlovchi so'zning viloyat(lar)i: «Toshkent» — shahar ham, viloyat ham
+function qualifierRegions(entry) {
+  if (!entry || entry.country !== HOME_COUNTRY) return null;
+  if (entry.kind === "region") return [entry.region];
+  if (entry.kind !== "city" || entry.place) return null;
+  if (CAPITAL_REGION.get(entry.name) === entry.region) return [entry.region];
+  if (!regionLike(entry)) return null;
+  return entry.region === "toshkent_sh" ? ["toshkent_sh", "toshkent"] : [entry.region];
+}
+
+// «Namangan kosonga», «Qarshi paxtaoboddan», «Navoiy Navbahordan»: joy oldida (yopishib) qo'shimchasiz viloyat nomi tursa —
+// joy o'sha viloyat ichidan qidiriladi (places.js findPlaceIn). Qachon: joy -dan bilan («A Bdan» — A hech qachon «qayerga»
+// emas), yoki -ga bilan va qatorda undan oldin «qayerdan» aytilgan («Termizdan Namangan kosonga»; «Samarqand Denovga» esa
+// yo'nalish — tegilmaydi), yoki nom o'zi noaniq (bir necha viloyatda bor). Viloyat markazlari va katta shaharlar
+// («Namangan Toshkentga») hech qachon qayta talqin qilinmaydi. Viloyat ichida mos joy topilmasa — lug'atdagi talqin qoladi
+// (imlo xatosi bilan taxmin qilingan bo'lsa — faqat aytilgan viloyat qoladi: taxmin aytilgan viloyatga zid)
+function qualifyByRegion(mentions, words) {
+  // «Qashqadaryo Kitob», «Surxondaryo Uzun», «Sirdaryo Shirin»: oddiy so'zga o'xshagan joy nomi (qo'shimchasiz bo'lsa joy deb
+  // olinmaydi) viloyat nomidan keyin kelsa va AYNAN shu viloyatda bo'lsa — joy
+  for (const q of [...mentions]) {
+    if (q.ambiguous || q.role) continue;
+    const regions = qualifierRegions(q.entry);
+    const w = regions && words.find((x) => x.index === (q.end ?? q.index) + 1);
+    if (!w || w.used || CARGO_WORDS.has(wordKey(w.text))) continue;
+    const fromBefore = mentions.some((x) => x.role === "from" && x.index < q.index);
+    for (const { stem, role } of stems(w.text)) {
+      let entry = null;
+      if (isCommonWordPlace(stem)) {
+        const found = findPlace(stem, { exact: true });
+        if (found?.entry && found.entry.country === HOME_COUNTRY && regions.includes(found.entry.region)) entry = found.entry;
+      }
+      // Lug'at umuman tanimagan so'z («Namangan kosonsoydan» xato bilan, «Samarqand jomboyidan»): shu viloyat ichidan —
+      // faqat yo'nalishi aniq bo'lsa (-dan, yoki -ga va oldinroq «qayerdan» bor) va mashina so'ziga o'xshamasa
+      if (!entry && stem.length >= 5 && (role === "from" || (role === "to" && fromBefore)) && !looksLikeVehicle(stem) && !inSet(FILLER, stem)) {
+        entry = findPlaceIn(stem, regions, { fuzzy: true });
+      }
+      if (!entry) continue;
+      w.used = "place";
+      mentions.push({ entry, role, typo: 0, line: q.line, index: w.index, end: w.index, text: stem, qualified: true });
+      break;
+    }
+  }
+  const list = [...mentions].sort((a, b) => a.index - b.index);
+  for (let i = 1; i < list.length; i++) {
+    const m = list[i];
+    const q = list[i - 1];
+    if (q.ambiguous || q.role || (q.end ?? q.index) + 1 !== m.index) continue;
+    const regions = qualifierRegions(q.entry);
+    if (!regions) continue;
+    const text = m.text ?? null;
+    if (!text) continue; // ko'p so'zli nom
+    if (m.entry) {
+      if (m.entry.kind !== "city" || m.entry.place || regionLike(m.entry) || CAPITAL_REGION.has(m.entry.name)) continue;
+      if (m.entry.country === HOME_COUNTRY && regions.some((r) => sameArea(r, m.entry.region))) continue; // allaqachon shu viloyatda
+    }
+    const fromBefore = list.slice(0, i - 1).some((x) => x.role === "from");
+    const applies = m.role === "from" || (m.role === "to" && fromBefore) || (m.ambiguous && !m.role);
+    // «Namangan kosonga 3 tonna» (oldin «qayerdan» yo'q): yo'nalish ham bo'lishi mumkin — faqat shu viloyatda nomi AYNAN
+    // shunday yoki shunday boshlanadigan joy bo'lsa (Kosonsoy) qayta talqin qilinadi, taxmin (imlo xatosi) bilan emas
+    const strictOnly = !applies && m.role === "to";
+    if (!applies && !strictOnly) continue;
+    const hit = findPlaceIn(text, regions, { fuzzy: !strictOnly && (Boolean(m.typo) || Boolean(m.ambiguous)) });
+    if (!hit && strictOnly) continue;
+    if (hit) {
+      if (m.ambiguous) for (const w of words) if (w.index >= m.index && w.index <= (m.end ?? m.index) && w.used === "ambiguous") w.used = "place";
+      m.entry = hit;
+      m.typo = 0;
+      m.qualified = true;
+      delete m.ambiguous;
+    } else if (m.entry && m.typo) {
+      m.entry = { name: null, region: regions[0], country: HOME_COUNTRY, place: null, kind: "region" };
+      m.qualified = true;
+    }
+  }  mentions.sort((a, b) => a.index - b.index);
 }
 
 // Yo'nalish doirasidagi davlatlar (O'zbekiston + chegaradoshlar, ROUTE_SCOPE standarti)
@@ -248,12 +326,15 @@ function placeAt(words, i, { routeLine }) {
     // "Salarka" — yoqilg'i (yuk nomi), Salar + -ka emas
     if (len === 1 && CARGO_WORDS.has(wordKey(group[0].text))) continue;
     const head = group.slice(0, -1).map((t) => t.text).join(" ");
-    for (const { stem, role } of stems(group.at(-1).text)) {
+    // Avval ANIQ moslik hamma shakllarda (so'zning o'zi, keyin qo'shimchasiz), keyin imlo xatosi bilan: aks holda yo'nalish
+    // qatorida «toshkentga» butun so'z holida «toshkent» ga 2 xato bilan o'xshab, «-ga» (qayerga) yo'qolib qolardi
+    const forms = stems(group.at(-1).text);
+    for (const { stem, role, exactOnly } of [...forms.map((f) => ({ ...f, exactOnly: true })), ...forms]) {
       const text = head ? `${head} ${stem}` : stem;
       // Qo'shimchali so'zda («adijonga») xatoga ruxsat; qo'shimchasiz so'zda — faqat «A - B» qatorida
-      const found = findPlace(text, { exact: !(role === "from" || role === "to" || routeLine) });
+      const found = findPlace(text, { exact: exactOnly || !(role === "from" || role === "to" || routeLine) });
       if (!found) continue;
-      if (found.ambiguous) return { ambiguous: true, len, text };
+      if (found.ambiguous) return { ambiguous: true, len, text, role };
       // "Juma", "Uzun", "Shirin" — oddiy so'z ham: qo'shimchasiz bo'lsa, faqat yo'nalish qatorida joy
       if (!role && !routeLine && isCommonWordPlace(text)) continue;
       // "Jumaga" — Juma shaharchasigami yoki juma kunigami, aniq emas
@@ -315,7 +396,7 @@ function classifyLine(line, lineNo, hint = null) {
     const place = placeAt(words, i, { routeLine });
     if (place?.ambiguous) {
       for (let k = 0; k < place.len; k++) words[i + k].used = "ambiguous";
-      mentions.push({ ambiguous: true, text: place.text, line: lineNo, index: t.index });
+      mentions.push({ ambiguous: true, text: place.text, role: place.role ?? null, line: lineNo, index: t.index, end: words[i + place.len - 1].index });
       i += place.len - 1;
       continue;
     }
@@ -344,7 +425,7 @@ function classifyLine(line, lineNo, hint = null) {
         role = RU_FROM.has(prev.text) ? "from" : "to";
         prev.used = "place";
       }
-      mentions.push({ entry, role, typo: place.typo, line: lineNo, index: t.index, end });
+      mentions.push({ entry, role, typo: place.typo, line: lineNo, index: t.index, end, text: place.len === 1 ? place.text : null });
       i += place.len - 1 + (end > last.index ? 1 : 0);
       continue;
     }
@@ -458,6 +539,7 @@ function classifyLine(line, lineNo, hint = null) {
   // hamma haydovchiga ketardi. Yorliqli qatorda — har noma'lum so'z, strelkali qatorda — davlat nomi yonidagisi
   // Istisno: qatorda doiradan tashqari davlat bor ("Sverdlovsk viloyati, Rossiya") — shahri qaysi bo'lmasin, yuk
   // baribir hech kimga ketmaydi, noma'lum shahar nomi oddiy noma'lum so'z bo'lib qoladi
+  qualifyByRegion(mentions, words);
   const sided = sideRoles(mentions, tokens, hint);
   if (sided.sided) {
     const countries = mentions.filter((m) => m.entry?.kind === "country");

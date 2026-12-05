@@ -3,6 +3,7 @@
 // qo'shimchalar: viloyat nomining yozilishlari, davlat nomlari, AI'siz topish qiyin bo'lgan qisqartmalar.
 import { COUNTRIES, REGIONS, TASHKENT_DISTRICTS } from "@yuk/shared";
 import { LEARNED_PLACES } from "./learnedPlaces.js";
+import { STUDIED_NEED_SUFFIX, STUDIED_PLACES } from "./studiedPlaces.js";
 import { allowedTypos, editDistance, wordKey } from "./text.js";
 
 // Viloyat nomlari: e'londa "Surxondaryodan", "Qashqadaryoga" — shahar emas, viloyat (AI ham shahar yozmaydi).
@@ -74,6 +75,8 @@ export const COMMON_WORD_PLACES = new Set(
     "Bo'ston", "Turkiston", "Oral", "Mari", "Farob", "Poti", "Juma", "Gazli", "Yangiobod", "Yangiqishloq", "Zarbdor", "Uychi",
   ].map(wordKey),
 );
+
+for (const word of STUDIED_NEED_SUFFIX) COMMON_WORD_PLACES.add(wordKey(word));
 
 // kalit → [{ name (city|null), region, country, place (null|tuman), kind }]
 const INDEX = new Map();
@@ -148,7 +151,7 @@ const KEYS = [...INDEX.keys()].filter((key) => key.length >= 6);
 // asosiy lug'atda bor kalit ustun
 const LEARNED = new Map();
 // YUK_NO_LEARNED=1 — scripts/learn-places.mjs ro'yxatni qayta yasayotganda (o'rganilganlar yana nomzod bo'lishi uchun)
-for (const [form, region, city] of process.env.YUK_NO_LEARNED === "1" ? [] : LEARNED_PLACES) {
+for (const [form, region, city] of process.env.YUK_NO_LEARNED === "1" ? [] : [...LEARNED_PLACES, ...STUDIED_PLACES]) {
   const key = wordKey(form);
   if (!key || INDEX.has(key) || LEARNED.has(key)) continue;
   LEARNED.set(key, { name: city ?? null, region, country: UZ, place: null, kind: city ? "city" : "region", learned: true });
@@ -195,3 +198,47 @@ export function findPlace(text, { exact = false } = {}) {
 }
 
 export const isCommonWordPlace = (text) => COMMON_WORD_PLACES.has(wordKey(text));
+
+// --- Viloyat ichidan qidirish (2026-12-05, Azimjon: «Koson deb yozilgan, lekin hamma tushunadiki bu Kosonsoy») ---
+// 10 kunlik e'lonlar (358 ming) o'rganildi: yolg'iz «Kosondan» deyarli doim Qashqadaryodagi Koson (sabzi yuklari), lekin
+// «Namangan kosonga», «Namangan Kosondan» — Kosonsoy. Ya'ni joy nomi oldida viloyat (yoki viloyat markazi) nomi tursa,
+// yozuvchi joyni O'SHA viloyat ichidan aytyapti: qisqartma (Koson → Kosonsoy), bir nomli joy (Navoiy Navbahor — Farg'onadagi
+// emas), imlo xatosi (Jizzax Dashtobod — Toshkent viloyatidagi Do'stobod emas) shu viloyatdagi joylar orasidan topiladi.
+// Faqat viloyat nomi bilan birga tanilgan joylar: nomi boshqa viloyatdagi tanishroq joy bilan bir xil. Umumiy lug'atga
+// qo'shilsa nom «noaniq» bo'lib qolardi — shuning uchun faqat «Navoiy Navbahordan» kabi aniqlovchili holatda ishlatiladi
+// (e'lonlarda uchragan juftliklar: 2026-12-05 tahlili)
+const REGION_ONLY = [
+  ["Navbahor", "navoiy"], ["Zafarobod", "navoiy"], ["Paxtaobod", "qashqadaryo"], ["Yangiobod", "surxondaryo"], ["Do'stlik", "xorazm"],
+  ["Yangibozor", "xorazm"], ["Yangibozor", "toshkent"], ["Yangibozor", "buxoro"], ["Bo'ston", "qoraqalpogiston"], ["Bo'ston", "jizzax"],
+  ["Paxtakor", "jizzax"], ["Qorako'l", "buxoro"], ["Oqoltin", "sirdaryo"], ["Guliston", "sirdaryo"], ["Yangiyer", "sirdaryo"],
+];
+const BY_REGION = new Map(); // viloyat → [{ key, entry }]
+for (const [name, region] of REGION_ONLY) (BY_REGION.get(region) ?? BY_REGION.set(region, []).get(region)).push({ key: wordKey(name), entry: { name, region, country: "O'zbekiston", place: null, kind: "city" } });
+for (const [key, list] of INDEX) for (const entry of list) if (entry.kind === "city" && entry.country === UZ && entry.region) (BY_REGION.get(entry.region) ?? BY_REGION.set(entry.region, []).get(entry.region)).push({ key, entry });
+for (const [key, entry] of LEARNED) if (entry.name) (BY_REGION.get(entry.region) ?? BY_REGION.set(entry.region, []).get(entry.region)).push({ key, entry });
+
+// text — joy nomi (qo'shimchasiz), regions — qidiriladigan viloyat(lar). fuzzy — imlo xatosiga ruxsat.
+// → yozuv | null. Tartib: aniq nom → shu so'z bilan BOSHLANADIGAN yagona nom (kamida 4 harf) → bitta xatoli yagona nom
+export function findPlaceIn(text, regions, { fuzzy = false } = {}) {
+  const key = wordKey(text);
+  if (!key || key.length < 3) return null;
+  const pool = regions.flatMap((region) => BY_REGION.get(region) ?? []);
+  const exact = pool.find((c) => c.key === key);
+  if (exact) return exact.entry;
+  const unique = (list) => {
+    const names = new Set(list.map((c) => `${c.entry.name}|${c.entry.region}`));
+    return names.size === 1 ? list[0].entry : null;
+  };
+  if (key.length >= 4) {
+    // «koson» → «kosonsoy»; boshidagi bitta xato ham («kason» → «kosonsoy») 5+ harfda
+    const typos = key.length >= 5 ? 1 : 0;
+    const starts = pool.filter((c) => c.key.length > key.length && c.key[0] === key[0] && editDistance(key, c.key.slice(0, key.length), typos) <= typos);
+    const hit = unique(starts.filter((c) => c.key.startsWith(key))) ?? unique(starts);
+    if (hit) return hit;
+  }
+  if (fuzzy && key.length >= 5) {
+    const near = pool.filter((c) => c.key[0] === key[0] && Math.abs(c.key.length - key.length) <= 1 && editDistance(key, c.key, 1) <= 1);
+    return unique(near);
+  }
+  return null;
+}
