@@ -830,8 +830,11 @@ test("obuna tezligi (2026-12-05): Max darhol, Pro va Free — e'lon guruhda chiq
   let groupAt = null;
   deps.groupRaw = (p) => (groupAt = Date.now() - p.postedAt);
   deps.groupDelayMs = 400;
-  post("@yuk_guruh2", 1, LOAD_TEXT, Date.now());
-  await createWorker(deps, { log: () => {} }).runOnce();
+  // Ishchi e'londan OLDIN yaratiladi: guruhga faqat ishchi yonganidan keyin kelgan e'lon chiqadi (millisekund farqi sinovni
+  // ba'zan yiqitardi)
+  const worker = createWorker(deps, { log: () => {} });
+  post("@yuk_guruh2", 1, LOAD_TEXT, Date.now() + 5);
+  await worker.runOnce();
   // (vaqtga bog'liq sinov: mashina band bo'lsa ham o'tsin — natijani kutamiz, Max'ni Free bilan solishtiramiz)
   for (let i = 0; i < 60 && (!times.has(8) || groupAt == null); i++) await new Promise((resolve) => setTimeout(resolve, 50));
   assert.ok(times.get(7) < times.get(8), `Max Free'dan oldin oladi (${times.get(7)} < ${times.get(8)} ms)`);
