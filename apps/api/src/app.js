@@ -374,37 +374,45 @@ export function createApp({
   api.get("/invite-settings", (req, res) => res.json(store.inviteSettings()));
   api.put("/invite-settings", (req, res) => res.json(store.setInviteSettings(req.body ?? {})));
   api.get("/inviters", (req, res) => res.json({ totals: store.inviteTotals(), items: store.listInviters({ limit: 100 }) }));
-  // «📣 E'lonlarni tashqi guruhlarga tarqatish» (store shares.js): sozlama, guruhlar, tanlasa bo'ladigan guruhlar (tarqatuvchi
-  // akkaunt a'zo bo'lganlari), oxirgi yuborishlar. Yuboradigan — collector (shu akkaunt jarayoni)
+  // «📣 E'lonlarni tashqi guruhlarga tarqatish» (store shares.js). Ikki bosqichli boshqaruv (Azimjon, 2026-12-05): ulangan
+  // akkauntlar — har biri «shu akkauntdan foydalanish» tugmasi bilan; foydalanilayotgan akkaunt ostida — u a'zo bo'lgan
+  // guruhlar, har biri «shu guruhga jo'natilsin» tugmasi bilan. Yuboradigan — collector (o'sha akkaunt jarayoni)
   const shareView = () => {
     const settings = store.shareSettings();
     return {
       settings,
-      accounts: (store.listTgAccounts?.() ?? []).map((a) => ({ name: a.name, username: a.username ?? null, firstName: a.firstName ?? null, status: a.status ?? null })),
-      targets: store.listShareTargets(),
-      candidates: store.shareCandidates(settings.account),
+      accounts: (store.listTgAccounts?.() ?? []).map((a) => {
+        const use = settings.accounts.includes(a.name);
+        return { name: a.name, username: a.username ?? null, firstName: a.firstName ?? null, status: a.status ?? null, use, groups: use ? store.shareGroups(a.name) : [] };
+      }),
       history: store.shareHistory({ limit: 40 }),
     };
   };
+  const shareAccount = (req) => {
+    const name = String(req.body?.account ?? "");
+    if (!(store.listTgAccounts?.() ?? []).some((a) => a.name === name)) throw httpError(400, "Bunday Telegram akkaunt ulanmagan");
+    return name;
+  };
   api.get("/share", (req, res) => res.json(shareView()));
   api.put("/share/settings", (req, res) => {
-    const input = req.body ?? {};
-    if (input.account != null && !(store.listTgAccounts?.() ?? []).some((a) => a.name === input.account)) throw httpError(400, "Bunday Telegram akkaunt ulanmagan");
-    store.setShareSettings(input);
+    store.setShareSettings(req.body ?? {});
+    res.json(shareView());
+  });
+  api.put("/share/accounts", (req, res) => {
+    store.setShareAccount(shareAccount(req), bool(req.body?.use, "use"));
     res.json(shareView());
   });
   api.put("/share/targets", (req, res) => {
-    const name = String(req.body?.name ?? "").trim();
-    const saved = store.saveShareTarget(name, { enabled: req.body?.enabled, gapMin: req.body?.gapMin, title: typeof req.body?.title === "string" ? req.body.title.slice(0, 120) : undefined });
+    const saved = store.saveShareTarget(shareAccount(req), String(req.body?.name ?? "").trim(), {
+      enabled: req.body?.enabled,
+      gapMin: req.body?.gapMin,
+      title: typeof req.body?.title === "string" ? req.body.title.slice(0, 120) : undefined,
+    });
     if (!saved) throw httpError(400, "Guruh nomi noto'g'ri — @nomi yoki -100… ko'rinishida bo'lsin");
     res.json(shareView());
   });
   api.post("/share/targets/rescan", (req, res) => {
-    if (!store.rescanShareTarget(String(req.body?.name ?? ""))) throw httpError(404, "Guruh topilmadi");
-    res.json(shareView());
-  });
-  api.delete("/share/targets", (req, res) => {
-    if (!store.removeShareTarget(String(req.body?.name ?? req.query.name ?? ""))) throw httpError(404, "Guruh topilmadi");
+    if (!store.rescanShareTarget(shareAccount(req), String(req.body?.name ?? ""))) throw httpError(404, "Guruh topilmadi");
     res.json(shareView());
   });
   api.get("/payments", (req, res) => res.json({ items: store.listPayments({ limit: 100 }) }));

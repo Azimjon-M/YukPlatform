@@ -543,11 +543,11 @@ export async function runLive({
         try {
           const info = await call(reader.chatInfo(normalizeSource(name)));
           ok();
-          store.saveShareScan(name, info);
+          store.saveShareScan(shareAccount, name, info);
           log(`Tarqatish: ${name} tekshirildi — ${info.canSend ? `yozsa bo'ladi${info.slowSec ? `, sekin rejim ${info.slowSec} s` : ""}` : `yozib bo'lmaydi (${info.note})`}`);
         } catch (error) {
           if (handleFlood(error)) return;
-          store.saveShareScan(name, { canSend: false, note: `tekshirib bo'lmadi: ${errorText(error)}` });
+          store.saveShareScan(shareAccount, name, { canSend: false, note: `tekshirib bo'lmadi: ${errorText(error)}` });
           log(`Tarqatish: ${name} ni tekshirib bo'lmadi — ${errorText(error)}`);
         }
       }
