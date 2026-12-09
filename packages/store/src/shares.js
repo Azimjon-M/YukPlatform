@@ -12,7 +12,7 @@
 // O'z e'lonimiz o'quvchi akkauntlar orqali qaytib yig'ilmasligi uchun: yuborgan akkauntning xabarlari o'qishda tashlanadi
 // (ownSenderIds → collector addMessage).
 import { PLAN_IDS, PLANS, isClosedSource, planRankOf } from "@yuk/shared";
-import { MAIN_TG_ACCOUNT, OWNS_ACCOUNT_SQL } from "./tgAccounts.js";
+import { OWNS_ACCOUNT_SQL } from "./tgAccounts.js";
 export const SHARES_SQL = `
 CREATE TABLE IF NOT EXISTS share_targets (
   account TEXT NOT NULL,              -- qaysi akkaunt nomidan (tg_accounts.name); bir guruh bir nechta akkauntda bo'lishi mumkin
@@ -212,8 +212,6 @@ export function createShareQueries(db, now) {
   const effectiveGapMs = (target) => Math.max(target?.gap_s ?? 900, target?.slow_s ? target.slow_s + SLOW_MARGIN_S : 0) * 1000;
   const getTarget = (account, name) => db.prepare("SELECT * FROM share_targets WHERE account = ? AND lower(name) = lower(?)").get(account, name);
 
-  // Guruhlarni O'QIYDIGAN akkauntlar (.env TG_READERS) e'lon yozmaydi: guruhdan chiqarib yuborilsa, o'qishni ham yo'qotamiz
-  const readers = () => (process.env.TG_READERS ?? "").split(/[,\s]+/).filter(Boolean);
   const low = (x) => String(x ?? "").trim().toLowerCase();
   const names = (value) => (Array.isArray(value) ? [...new Set(value.filter((x) => typeof x === "string" && validShareTarget(x)).map((x) => x.trim()))].slice(0, 500) : null);
   const jsonList = (text) => {
@@ -249,7 +247,8 @@ export function createShareQueries(db, now) {
   };
 
   // Foydalanuvchining O'Z bog'lagan akkauntlari a'zo bo'lgan guruhlar (kanallarsiz), bizning akkaunt yozadiganlaridan
-  // tashqari. Asosiy o'quvchi akkaunt va tarqatuvchi akkauntlar bu yerga kirmaydi; yozib bo'lmasligi aniqlangan guruh ham
+  // tashqari; yozib bo'lmasligi aniqlangan guruh ham kirmaydi. Bog'langan HAR QANDAY akkaunt yetarli (Azimjon, 2026-12-09:
+  // «1 ta bog'langan bo'lsa shuni yetarli qil») — u guruh o'qiydigan yoki tarqatuvchi akkaunt bo'lsa ham: egasi o'zi rozilik beradi
   const ownGroupsOf = (s, chatId, skip) => {
     if (chatId == null) return { linked: false, list: [] };
     const accounts = db
@@ -258,8 +257,7 @@ export function createShareQueries(db, now) {
           WHERE (t.added_by = ? OR (drivers.chat_id IS NOT NULL AND ${OWNS_ACCOUNT_SQL})) AND COALESCE(t.status, 'ok') = 'ok' ORDER BY t.name`,
       )
       .all(Number(chatId), Number(chatId))
-      .map((r) => r.name)
-      .filter((name) => name !== MAIN_TG_ACCOUNT && !s.accounts.includes(name) && !readers().includes(name));
+      .map((r) => r.name);
     const ourGroupKey = low(ourGroup());
     const taken = new Set(skip);
     const list = [];
@@ -475,12 +473,12 @@ export function createShareQueries(db, now) {
       const row = db
         .prepare(
           `SELECT q.id, q.target, q.text, q.post_id FROM share_queue q JOIN share_targets t ON t.account = q.account AND t.name = q.target
-            WHERE q.account = ? AND q.state = 'queued' AND q.due_at <= ? AND q.own = ? AND (q.own = 1 OR t.enabled = 1) AND COALESCE(t.can_send, 1) = 1
+            WHERE q.account = ? AND q.state = 'queued' AND q.due_at <= ? AND (q.own = 1 OR (? = 1 AND t.enabled = 1)) AND COALESCE(t.can_send, 1) = 1
               AND COALESCE(t.wait_until, 0) <= ?
               AND COALESCE(t.last_sent_at, 0) + ${EFFECTIVE_GAP} <= ?
             ORDER BY q.sent_count, q.priority DESC, q.created_at DESC, q.id DESC LIMIT 1`,
         )
-        .get(account, time, ours ? 0 : 1, time, time);
+        .get(account, time, ours ? 1 : 0, time, time);
       return row ? { id: row.id, target: row.target, text: row.text, postId: row.post_id } : null;
     },
 

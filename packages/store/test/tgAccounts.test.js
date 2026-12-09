@@ -465,6 +465,16 @@ test("yuk beruvchi tanlovi: saqlangan guruhlar bo'yicha ketadi; o'z akkauntidan 
   assert.ok(!store.sharePlanOptions("free", 10).own.targets.some((t) => t.name === "@ozguruh_ikki"));
   assert.equal(store.shareStatus(id).groups, 2);
 
+  // Tarqatuvchi akkauntning egasi ham uni o'z nomidan ishlata oladi: yoqilmagan guruhlari «o'z guruhlari» bo'lib chiqadi
+  store.saveDriver(777, { name: "Ega", role: "yuk_beruvchi", plan: "free", active: true });
+  store.setTgDialogs(A, [{ id: "-1007770001", title: "Egasining guruhi", type: "guruh", members: 10 }, { id: "-1007770002", title: "Bizniki", username: "pub_bir", type: "guruh", members: 100 }]);
+  const owner = store.setSharePrefs(777, { targets: [], own: true, ownTargets: ["-1007770001", "@pub_bir"] }, "free");
+  assert.deepEqual([owner.own.linked, owner.own.selected], [true, ["-1007770001"]]);
+  now += 10 * 60_000;
+  assert.equal(store.addDirectPost({ chatId: 777, text: "Termiz → Denov · 1 t · +998901112233", loads: [{}] }).shareQueued, 1);
+  assert.equal(store.nextShare(A).target, "-1007770001");
+  store.finishShare(store.nextShare(A).id, { ok: true, messageId: 9 });
+
   // Rozilik olib tashlansa — keyingi e'lon faqat bizning akkauntdan
   store.setSharePrefs(10, { own: false }, "free");
   now += 10 * 60_000;
