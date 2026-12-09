@@ -293,7 +293,9 @@ export function createAdminQueries(db, now) {
       const deliveries = `${one("SELECT MAX(id) FROM deliveries")}|${one("SELECT MAX(id) FROM post_deliveries")}`;
       return {
         drivers: `${one("SELECT COUNT(*), MAX(updated_at), MAX(seen_at), SUM(active), SUM(is_admin), SUM(sub_ok), COUNT(sub_ok) FROM drivers")}|${one("SELECT COUNT(*), MAX(created_at) FROM bans")}|${deliveries}|${one("SELECT MAX(id) FROM user_events")}`,
-        posts: one("SELECT MAX(id), MAX(done_at) FROM posts"),
+        // Ikki alohida so'rov: bitta so'rovda ikki MAX bo'lsa SQLite indeksdan foydalanmay butun jadvalni o'qiydi
+        // (9 mln qatorda 0,5 s — har soniyada; 2026-12-09 da API shu tufayli band bo'lib, sayt sekinlashgan)
+        posts: `${one("SELECT MAX(id) FROM posts")}|${one("SELECT MAX(done_at) FROM posts")}`,
         loads: `${one("SELECT MAX(id) FROM loads")}|${deliveries}`,
         ai: `${one("SELECT COUNT(*), MAX(updated_at) FROM ai_slots")}|${one("SELECT COUNT(*), MAX(id), SUM(enabled) FROM ai_keys")}`,
         sources: `${one(
