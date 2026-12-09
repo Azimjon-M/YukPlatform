@@ -90,7 +90,7 @@ const validLabel = (value) => (value == null || String(value).trim() === "" ? nu
 // live — jonli yangilanish (live.js); berilmasa shu yerda yaratiladi (bazadan + jarayonlardan belgilar)
 // errors — xatolar jurnali (errorLog.js): server.js jarayon loglarini ham shunga beradi
 // slowMs — API javobi shundan uzoq cho'zilsa, «Xatolar» ga ogohlantirish yoziladi
-export const METRICS_TTL_MS = 15_000;
+export const METRICS_TTL_MS = 60_000;
 
 export function createApp({
   store,
@@ -243,8 +243,30 @@ export function createApp({
 
   // Ko'rsatkichlar og'ir (store.metrics, ~0,5–1,5 s) — METRICS_TTL_MS ichida qayta ishlatiladi (store admin.js)
   api.get("/overview", (req, res) => {
+    const metrics = store.metrics({ maxAgeMs: METRICS_TTL_MS });
+    const release = appRelease();
+    const time = Date.now();
+    const outdated = release
+      ? Object.entries(metrics.app?.versions ?? {}).reduce((sum, [ver, n]) => (Number(ver) > 0 && Number(ver) < release.versionCode ? sum + n : sum), 0)
+      : 0;
     res.json({
-      metrics: store.metrics({ maxAgeMs: METRICS_TTL_MS }),
+      metrics: {
+        ...metrics,
+        app: {
+          ...(metrics.app ?? {}),
+          outdated,
+          latest: release
+            ? {
+                version: release.version,
+                versionCode: release.versionCode,
+                builtAt: release.builtAt ?? null,
+                deadlineAt: release.deadlineAt ?? null,
+                remainingMs: release.deadlineAt ? Math.max(0, release.deadlineAt - time) : 0,
+                mandatory: release.deadlineAt ? release.deadlineAt <= time : false,
+              }
+            : null,
+        },
+      },
       processes: processes.list(),
       config: configInfo(env, { publicUrl, tunnel: tunnelUrl(store) }),
       errors: errors.summary(), // yon paneldagi «Xatolar» soni uchun
@@ -505,9 +527,11 @@ export function createApp({
     res.json(shareView());
   });
   api.put("/share/targets", (req, res) => {
+    const minPlan = PLAN_IDS.includes(req.body?.minPlan) ? req.body.minPlan : undefined;
     const saved = store.saveShareTarget(shareAccount(req), String(req.body?.name ?? "").trim(), {
       enabled: req.body?.enabled,
       gapMin: req.body?.gapMin,
+      minPlan,
       title: typeof req.body?.title === "string" ? req.body.title.slice(0, 120) : undefined,
     });
     if (!saved) throw httpError(400, "Guruh nomi noto'g'ri — @nomi yoki -100… ko'rinishida bo'lsin");

@@ -11,6 +11,8 @@
 //                   akkaunt sessiyasi faqat o'sha jarayonda ochiq.
 // O'z e'lonimiz o'quvchi akkauntlar orqali qaytib yig'ilmasligi uchun: yuborgan akkauntning xabarlari o'qishda tashlanadi
 // (ownSenderIds → collector addMessage).
+import { PLAN_IDS, PLANS, isClosedSource, planRankOf } from "@yuk/shared";
+import { MAIN_TG_ACCOUNT, OWNS_ACCOUNT_SQL } from "./tgAccounts.js";
 export const SHARES_SQL = `
 CREATE TABLE IF NOT EXISTS share_targets (
   account TEXT NOT NULL,              -- qaysi akkaunt nomidan (tg_accounts.name); bir guruh bir nechta akkauntda bo'lishi mumkin
@@ -63,6 +65,16 @@ CREATE TABLE IF NOT EXISTS share_posts (
   created_at INTEGER NOT NULL,
   stopped_at INTEGER
 );
+-- Yuk beruvchining tanlovi (2026-12-09, Azimjon: «haydovchidagi filtr kabi — e'lon beruvchi ham o'z guruhlarini belgilab
+-- yoki hammasini tanlab jo'natsin»): targets — bizning akkaunt yozadigan guruhlardan tanlangani (NULL — hammasi);
+-- own = 1 — «mening nomimdan guruhlarimga yozilsin» roziligi; own_targets — o'zi a'zo guruhlardan tanlangani
+CREATE TABLE IF NOT EXISTS share_prefs (
+  chat_id INTEGER PRIMARY KEY,
+  targets TEXT,
+  own INTEGER NOT NULL DEFAULT 0,
+  own_targets TEXT,
+  updated_at INTEGER NOT NULL
+);
 `;
 
 const MINUTE = 60_000;
@@ -71,7 +83,11 @@ const DAY = 24 * 60 * MINUTE;
 export const DEFAULT_SHARE_SETTINGS = {
   enabled: false, // umumiy tugma: egasi akkaunt va guruhlarni belgilagach yoqadi
   accounts: [], // foydalaniladigan Telegram akkauntlar (tg_accounts.name) — har biri alohida yoqiladi / o'chiriladi
-  delaySec: 180, // e'lon berilganidan necha soniya keyin tashqariga (avval o'zimiznikilar)
+  delaySec: PLANS.free.shareDelaySec, // Free: tashqariga nechcha soniyadan keyin (standart 120 s = 2 daq)
+  proDelaySec: PLANS.pro.shareDelaySec, // Pro: 30 s
+  maxDelaySec: PLANS.max.shareDelaySec, // Max: 0 s (darhol)
+  freeMaxTargets: PLANS.free.shareMaxTargets, // Free: sanoqli ochiq guruh (standart 5)
+  proMaxTargets: PLANS.pro.shareMaxTargets, // Pro: 20 ta guruh (yopiq ham)
   times: 1, // ishlatilmaydi: e'lon har guruhga bir marta ketadi (qayta jo'natish rejimi 2026-12-05 da olib tashlangan)
   maxAgeMin: 120, // ichki himoya: vaqti kelganiga shuncha bo'lsa ham yuborib bo'lmagan e'lon tashlanadi (sozlamalarda ko'rinmaydi)
   gapSec: 20, // istalgan ikki yuborish orasi (bir akkauntdan ketma-ket yozish spamga o'xshamasin)
@@ -79,6 +95,15 @@ export const DEFAULT_SHARE_SETTINGS = {
   defaultGapMin: 15, // yangi qo'shilgan guruhning oralig'i
   footer: true, // oxirida «Yuk Ekspert orqali berildi»
   groupLink: true, // oxirida guruhimiz ham yozilsin (nomi o'zgarmas — OUR_GROUP; bot imzosi kabi belgi bilan yoqiladi)
+  own: true, // foydalanuvchi o'z bog'lagan akkaunti nomidan o'zi a'zo guruhlarga yozdira oladi (roziligi bilan)
+};
+
+// Foydalanuvchining O'Z akkauntidan yozish — shaxsiy akkaunt bloklanmasligi uchun qattiq va o'zgarmas chegaralar
+// (boshqaruv markazidagi sozlamalar bizning akkauntlar uchun; bu yerga ta'sir qilmaydi)
+export const OWN_SHARE = {
+  gapSec: 45, // ikki guruh orasida
+  groupGapSec: 300, // bitta guruhga ikki xabar orasida
+  perDay: 60, // sutkada jami
 };
 
 const int = (value, min, max, fallback) => {
@@ -93,6 +118,10 @@ export function cleanShareSettings(input = {}, prev = DEFAULT_SHARE_SETTINGS) {
     enabled: input.enabled === undefined ? Boolean(d.enabled) : Boolean(input.enabled),
     accounts: [...new Set(accounts.filter((a) => typeof a === "string" && /^[\w-]{1,40}$/.test(a)))],
     delaySec: int(input.delaySec ?? d.delaySec, 0, 3600, d.delaySec),
+    proDelaySec: int(input.proDelaySec ?? d.proDelaySec, 0, 3600, d.proDelaySec),
+    maxDelaySec: int(input.maxDelaySec ?? d.maxDelaySec, 0, 3600, d.maxDelaySec),
+    freeMaxTargets: int(input.freeMaxTargets ?? d.freeMaxTargets, 0, 500, d.freeMaxTargets),
+    proMaxTargets: int(input.proMaxTargets ?? d.proMaxTargets, 0, 500, d.proMaxTargets),
     times: int(input.times ?? d.times, 1, 20, d.times ?? 3),
     groupLink: input.groupLink === undefined ? Boolean(d.groupLink) : Boolean(input.groupLink),
     maxAgeMin: int(input.maxAgeMin ?? d.maxAgeMin, 120, 24 * 60, 120), // sozlamalarda ko'rinmaydi — kamida 2 soat
@@ -100,6 +129,7 @@ export function cleanShareSettings(input = {}, prev = DEFAULT_SHARE_SETTINGS) {
     perDay: int(input.perDay ?? d.perDay, 1, 2000, d.perDay),
     defaultGapMin: int(input.defaultGapMin ?? d.defaultGapMin, 1, 24 * 60, d.defaultGapMin),
     footer: input.footer === undefined ? Boolean(d.footer) : Boolean(input.footer),
+    own: input.own === undefined ? Boolean(d.own) : Boolean(input.own),
   };
 }
 
@@ -129,9 +159,14 @@ export function createShareQueries(db, now) {
   if (old.length && !old.some((c) => c.name === "account")) db.exec("DROP TABLE share_queue; DROP TABLE share_targets;");
   db.exec(SHARES_SQL);
   // Qayta jo'natish (times): navbat qatorida necha marta ketishi kerakligi va nechtasi ketgani
+  const targetCols = db.prepare("PRAGMA table_info(share_targets)").all().map((c) => c.name);
+  if (!targetCols.includes("min_plan")) db.exec("ALTER TABLE share_targets ADD COLUMN min_plan TEXT NOT NULL DEFAULT 'free'");
   const queueCols = db.prepare("PRAGMA table_info(share_queue)").all().map((c) => c.name);
   if (!queueCols.includes("times")) db.exec("ALTER TABLE share_queue ADD COLUMN times INTEGER NOT NULL DEFAULT 1");
   if (!queueCols.includes("sent_count")) db.exec("ALTER TABLE share_queue ADD COLUMN sent_count INTEGER NOT NULL DEFAULT 0");
+  if (!queueCols.includes("priority")) db.exec("ALTER TABLE share_queue ADD COLUMN priority INTEGER NOT NULL DEFAULT 0");
+  // own = 1 — foydalanuvchining o'z akkaunti nomidan (bizning tarqatuvchi akkaunt emas)
+  if (!queueCols.includes("own")) db.exec("ALTER TABLE share_queue ADD COLUMN own INTEGER NOT NULL DEFAULT 0");
   // To'xtatilganda guruhdan o'chirish: remove — 1 kerak, 2 o'chirildi, 3 o'chirib bo'lmadi
   const sendCols = db.prepare("PRAGMA table_info(share_sends)").all().map((c) => c.name);
   if (!sendCols.includes("remove")) db.exec("ALTER TABLE share_sends ADD COLUMN remove INTEGER NOT NULL DEFAULT 0");
@@ -159,6 +194,8 @@ export function createShareQueries(db, now) {
     name: r.name,
     title: r.title ?? null,
     enabled: r.enabled === 1,
+    minPlan: PLAN_IDS.includes(r.min_plan) ? r.min_plan : "free",
+    closed: isClosedSource(r.name),
     gapSec: r.gap_s,
     slowSec: r.slow_s ?? null,
     canSend: r.can_send == null ? null : r.can_send === 1,
@@ -174,6 +211,90 @@ export function createShareQueries(db, now) {
   const EFFECTIVE_GAP = `MAX(t.gap_s, CASE WHEN COALESCE(t.slow_s, 0) > 0 THEN t.slow_s + ${SLOW_MARGIN_S} ELSE 0 END) * 1000`;
   const effectiveGapMs = (target) => Math.max(target?.gap_s ?? 900, target?.slow_s ? target.slow_s + SLOW_MARGIN_S : 0) * 1000;
   const getTarget = (account, name) => db.prepare("SELECT * FROM share_targets WHERE account = ? AND lower(name) = lower(?)").get(account, name);
+
+  // Guruhlarni O'QIYDIGAN akkauntlar (.env TG_READERS) e'lon yozmaydi: guruhdan chiqarib yuborilsa, o'qishni ham yo'qotamiz
+  const readers = () => (process.env.TG_READERS ?? "").split(/[,\s]+/).filter(Boolean);
+  const low = (x) => String(x ?? "").trim().toLowerCase();
+  const names = (value) => (Array.isArray(value) ? [...new Set(value.filter((x) => typeof x === "string" && validShareTarget(x)).map((x) => x.trim()))].slice(0, 500) : null);
+  const jsonList = (text) => {
+    try {
+      return names(JSON.parse(text ?? "null"));
+    } catch {
+      return null;
+    }
+  };
+  const planCap = (s, plan) => (plan === "max" ? Infinity : plan === "pro" ? s.proMaxTargets : s.freeMaxTargets);
+  const planDelay = (s, plan) => (plan === "max" ? s.maxDelaySec : plan === "pro" ? s.proDelaySec : s.delaySec);
+  const ownCap = (plan) => PLANS[plan].shareOwnTargets;
+
+  // Bizning akkauntlar yozadigan guruhlar, shu obunaga ruxsat etilganlari (a'zolar soni bo'yicha; takrorsiz)
+  const oursFor = (s, plan) => {
+    const rank = planRankOf(plan);
+    const taken = new Set();
+    const out = [];
+    let total = 0;
+    for (const account of s.accounts) {
+      for (const t of db
+        .prepare("SELECT name, title, members, min_plan FROM share_targets WHERE account = ? AND enabled = 1 AND COALESCE(can_send, 1) = 1 ORDER BY COALESCE(members, 0) DESC, added_at ASC")
+        .all(account)) {
+        const key = low(t.name);
+        if (taken.has(key)) continue;
+        taken.add(key);
+        total += 1;
+        const minPlan = PLAN_IDS.includes(t.min_plan) ? t.min_plan : "free";
+        if (planRankOf(minPlan) <= rank) out.push({ account, name: t.name, title: t.title ?? null, members: t.members ?? null, minPlan, closed: isClosedSource(t.name) });
+      }
+    }
+    return { list: out, total, taken };
+  };
+
+  // Foydalanuvchining O'Z bog'lagan akkauntlari a'zo bo'lgan guruhlar (kanallarsiz), bizning akkaunt yozadiganlaridan
+  // tashqari. Asosiy o'quvchi akkaunt va tarqatuvchi akkauntlar bu yerga kirmaydi; yozib bo'lmasligi aniqlangan guruh ham
+  const ownGroupsOf = (s, chatId, skip) => {
+    if (chatId == null) return { linked: false, list: [] };
+    const accounts = db
+      .prepare(
+        `SELECT t.name FROM tg_accounts t LEFT JOIN drivers ON drivers.chat_id = ?
+          WHERE (t.added_by = ? OR (drivers.chat_id IS NOT NULL AND ${OWNS_ACCOUNT_SQL})) AND COALESCE(t.status, 'ok') = 'ok' ORDER BY t.name`,
+      )
+      .all(Number(chatId), Number(chatId))
+      .map((r) => r.name)
+      .filter((name) => name !== MAIN_TG_ACCOUNT && !s.accounts.includes(name) && !readers().includes(name));
+    const ourGroupKey = low(ourGroup());
+    const taken = new Set(skip);
+    const list = [];
+    for (const account of accounts) {
+      const blocked = new Set(db.prepare("SELECT name FROM share_targets WHERE account = ? AND can_send = 0").all(account).map((r) => low(r.name)));
+      for (const r of db.prepare("SELECT peer_id, title, username, members FROM tg_dialogs WHERE account = ? AND type = 'guruh' ORDER BY COALESCE(members, 0) DESC, title").all(account)) {
+        const name = r.username ? `@${r.username}` : r.peer_id;
+        const key = low(name);
+        if (!validShareTarget(name) || taken.has(key) || blocked.has(key) || key === ourGroupKey) continue;
+        taken.add(key);
+        list.push({ account, name, title: r.title ?? null, members: r.members ?? null, closed: isClosedSource(name) });
+      }
+    }
+    return { linked: accounts.length > 0, list };
+  };
+
+  const prefsOf = (chatId) => {
+    const row = chatId == null ? null : db.prepare("SELECT * FROM share_prefs WHERE chat_id = ?").get(Number(chatId));
+    return { targets: jsonList(row?.targets), own: row?.own === 1, ownTargets: jsonList(row?.own_targets) ?? [] };
+  };
+
+  // Shu e'lon qaysi guruhlarga ketadi: bizning akkauntdan (ours) va foydalanuvchining o'z akkauntidan (own).
+  // picked — bir martalik tanlov (so'rovda kelgan), bo'lmasa saqlangan tanlov; null — hammasi (obuna chegarasigacha)
+  const planFor = (s, plan, chatId, picked = null) => {
+    const prefs = prefsOf(chatId);
+    const ours = oursFor(s, plan);
+    const chosen = names(picked) ?? prefs.targets;
+    const wanted = chosen ? new Set(chosen.map(low)) : null;
+    const cap = planCap(s, plan);
+    const oursPicked = (wanted ? ours.list.filter((t) => wanted.has(low(t.name))) : ours.list).slice(0, Number.isFinite(cap) ? cap : undefined);
+    const own = s.own ? ownGroupsOf(s, chatId, ours.taken) : { linked: false, list: [] };
+    const ownWanted = new Set(prefs.ownTargets.map(low));
+    const ownPicked = prefs.own ? own.list.filter((t) => ownWanted.has(low(t.name))).slice(0, ownCap(plan)) : [];
+    return { prefs, ours, cap, oursPicked, wanted, own, ownPicked };
+  };
 
   return {
     shareSettings: settings,
@@ -216,30 +337,32 @@ export function createShareQueries(db, now) {
           .map((r) => [r.name.toLowerCase(), { ...targetRow(r), sentDay: r.sent_day, queued: r.queued }]),
       );
       const out = [];
-      const blank = { enabled: false, gapSec: settings().defaultGapMin * 60, slowSec: null, canSend: null, note: null, scannedAt: null, lastSentAt: null, waitUntil: null, sentDay: 0, queued: 0 };
+      const blank = { enabled: false, minPlan: "free", gapSec: settings().defaultGapMin * 60, slowSec: null, canSend: null, note: null, scannedAt: null, lastSentAt: null, waitUntil: null, sentDay: 0, queued: 0 };
       for (const r of db.prepare("SELECT peer_id, title, username, members FROM tg_dialogs WHERE account = ? AND type = 'guruh' ORDER BY members DESC, title").all(account)) {
         const name = r.username ? `@${r.username}` : r.peer_id;
         const saved = targets.get(name.toLowerCase());
         targets.delete(name.toLowerCase());
-        out.push({ account, ...blank, ...(saved ?? {}), name, title: r.title ?? saved?.title ?? null, members: r.members ?? saved?.members ?? null, member: true });
+        out.push({ account, ...blank, ...(saved ?? {}), name, closed: isClosedSource(name), title: r.title ?? saved?.title ?? null, members: r.members ?? saved?.members ?? null, member: true });
       }
       for (const saved of targets.values()) out.push({ ...saved, member: false }); // akkaunt guruhdan chiqqan (yoki ro'yxat hali yangilanmagan)
       return out.sort((a, b) => Number(b.enabled) - Number(a.enabled) || (b.members ?? 0) - (a.members ?? 0));
     },
 
     // Guruhni belgilash / o'zgartirish. gapMin berilmasa — avvalgisi (yangi guruhda — sozlamadagi standart). → guruh | null
-    saveShareTarget(account, name, { enabled, gapMin, title } = {}) {
+    saveShareTarget(account, name, { enabled, gapMin, title, minPlan } = {}) {
       if (!validShareTarget(name) || typeof account !== "string" || !account) return null;
       const key = name.trim();
       const prev = getTarget(account, key);
       const gap = gapMin === undefined ? (prev?.gap_s ?? settings().defaultGapMin * 60) : int(gapMin, 1, 24 * 60, 15) * 60;
+      const cleanPlan = PLAN_IDS.includes(minPlan) ? minPlan : null;
       if (prev) {
         const on = enabled === undefined ? prev.enabled : enabled ? 1 : 0;
+        const nextPlan = cleanPlan ?? (PLAN_IDS.includes(prev.min_plan) ? prev.min_plan : "free");
         // qayta yoqilganda — qayta tekshiriladi
-        db.prepare("UPDATE share_targets SET enabled = ?, gap_s = ?, title = COALESCE(?, title), rescan = CASE WHEN ? = 1 AND enabled = 0 THEN 1 ELSE rescan END WHERE account = ? AND name = ?").run(on, gap, title ?? null, on, account, prev.name);
+        db.prepare("UPDATE share_targets SET enabled = ?, min_plan = ?, gap_s = ?, title = COALESCE(?, title), rescan = CASE WHEN ? = 1 AND enabled = 0 THEN 1 ELSE rescan END WHERE account = ? AND name = ?").run(on, nextPlan, gap, title ?? null, on, account, prev.name);
         if (!on) db.prepare("UPDATE share_queue SET state = 'skipped', error = 'guruh o''chirildi' WHERE account = ? AND target = ? AND state = 'queued'").run(account, prev.name);
       } else {
-        db.prepare("INSERT INTO share_targets (account, name, title, enabled, gap_s, added_at) VALUES (?, ?, ?, ?, ?, ?)").run(account, key, title ?? null, enabled === false ? 0 : 1, gap, now());
+        db.prepare("INSERT INTO share_targets (account, name, title, enabled, min_plan, gap_s, added_at) VALUES (?, ?, ?, ?, ?, ?, ?)").run(account, key, title ?? null, enabled === false ? 0 : 1, cleanPlan ?? "free", gap, now());
       }
       return targetRow(getTarget(account, key));
     },
@@ -247,38 +370,97 @@ export function createShareQueries(db, now) {
       return db.prepare("UPDATE share_targets SET rescan = 1, wait_until = NULL WHERE account = ? AND name = ?").run(account, name).changes > 0;
     },
 
-    // Yuk beruvchining e'loni qabul qilindi (addDirectPost) — foydalanilayotgan akkauntlarning yoqilgan guruhlari uchun navbatga.
-    // Bir guruh ikki akkauntda yoqilgan bo'lsa — bittasidan (UNIQUE post_id + target). → nechta qo'yildi
-    // Har guruhga BIR MARTA (Azimjon, 2026-12-05: «o'zim to'xtataman rejimini olib tashla — e'loningiz jo'natildi ning o'zi
-    // yetadi»; qayta-qayta yozish akkauntni spamchi qilib ko'rsatardi). chatId — yuk egasi (stopShare uchun yozib qo'yiladi)
-    enqueueShare(postId, postText, { chatId = null } = {}) {
+    // Yuk beruvchiga ko'rsatiladigan holat (ilova / Mini App) va enqueueShare uchun yagona manba: obunaga mos guruhlar,
+    // chegaralar, kechikish va foydalanuvchining saqlangan tanlovi. chatId berilmasa — faqat obuna bo'yicha umumiy ko'rinish
+    sharePlanOptions(plan = "free", chatId = null) {
       const s = settings();
-      if (!s.enabled || !s.accounts.length) return 0;
-      const repeat = false;
-      if (chatId != null) db.prepare("INSERT OR IGNORE INTO share_posts (post_id, chat_id, mode, created_at) VALUES (?, ?, ?, ?)").run(postId, chatId, repeat ? "repeat" : "once", now());
+      const norm = PLAN_IDS.includes(plan) ? plan : "free";
+      const p = planFor(s, norm, chatId);
+      const strip = ({ account: _a, minPlan: _m, ...rest }) => rest;
+      const active = s.enabled && p.ours.total > 0;
+      return {
+        plan: norm,
+        active: active || (s.enabled && p.ownPicked.length > 0),
+        delaySec: planDelay(s, norm),
+        maxTargets: Number.isFinite(p.cap) ? p.cap : null,
+        canSelect: true,
+        totalTargets: p.ours.total,
+        eligibleCount: (active ? p.oursPicked.length : 0) + (s.enabled ? p.ownPicked.length : 0),
+        targets: active ? p.ours.list.map(strip) : [],
+        selected: p.wanted ? p.oursPicked.map((t) => t.name) : null, // null — hammasi
+        own: {
+          enabled: s.enabled && s.own,
+          linked: p.own.linked,
+          consent: p.prefs.own,
+          maxTargets: ownCap(norm),
+          targets: p.own.list.map(strip),
+          selected: p.ownPicked.map((t) => t.name),
+        },
+      };
+    },
+
+    // Tanlovni saqlash (ilova / Mini App «Tarqatish guruhlari»). targets: null — hammasi, [] — hech biri; own — rozilik;
+    // ownTargets — o'z guruhlari. Faqat ruxsat etilgan nomlar va obuna chegarasigacha saqlanadi → yangi holat
+    setSharePrefs(chatId, { targets, own, ownTargets } = {}, plan = "free") {
+      const s = settings();
+      const norm = PLAN_IDS.includes(plan) ? plan : "free";
+      const prev = prefsOf(chatId);
+      const ours = oursFor(s, norm);
+      const cap = planCap(s, norm);
+      let nextTargets = prev.targets;
+      if (targets === null) nextTargets = null;
+      else if (Array.isArray(targets)) {
+        const wanted = new Set((names(targets) ?? []).map(low));
+        nextTargets = ours.list.filter((t) => wanted.has(low(t.name))).map((t) => t.name).slice(0, Number.isFinite(cap) ? cap : undefined);
+      }
+      const nextOwn = own === undefined ? prev.own : Boolean(own);
+      let nextOwnTargets = prev.ownTargets;
+      if (Array.isArray(ownTargets)) {
+        const wanted = new Set((names(ownTargets) ?? []).map(low));
+        nextOwnTargets = ownGroupsOf(s, chatId, ours.taken).list.filter((t) => wanted.has(low(t.name))).map((t) => t.name).slice(0, ownCap(norm));
+      }
+      db.prepare(
+        `INSERT INTO share_prefs (chat_id, targets, own, own_targets, updated_at) VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT (chat_id) DO UPDATE SET targets = excluded.targets, own = excluded.own, own_targets = excluded.own_targets, updated_at = excluded.updated_at`,
+      ).run(Number(chatId), nextTargets ? JSON.stringify(nextTargets) : null, nextOwn ? 1 : 0, JSON.stringify(nextOwn ? nextOwnTargets : []), now());
+      return this.sharePlanOptions(norm, chatId);
+    },
+
+    // Yuk beruvchining e'loni qabul qilindi (addDirectPost) — obunaga qarab kechikish, ustuvorlik (Max → Pro → Free) va
+    // foydalanuvchi tanlagan guruhlar bo'yicha navbatga qo'yiladi: bizning akkaunt a'zo guruhlarga — bizning akkauntdan;
+    // foydalanuvchining o'zi a'zo guruhlarga (roziligi bo'lsa) — uning bog'lagan akkauntidan, havolalarsiz oddiy matn bilan
+    // (guruh adminlari reklama havolasi uchun odamni chiqarib yuboradi). Har guruhga BIR MARTA. → nechta qo'yildi
+    enqueueShare(postId, postText, { chatId = null, plan = "free", targets = null } = {}) {
+      const s = settings();
+      if (!s.enabled) return 0;
+      const norm = PLAN_IDS.includes(plan) ? plan : "free";
+      const rank = planRankOf(norm);
+      const p = planFor(s, norm, chatId, targets);
+      const ours = s.accounts.length ? p.oursPicked : [];
+      if (!ours.length && !p.ownPicked.length) return 0;
       const text = shareText(postText, { footer: s.footer, bot: setting("bot_username"), group: s.groupLink ? ourGroup() : "" });
+      const plain = shareText(postText, { footer: false });
       if (!text) return 0;
-      const insert = db.prepare("INSERT OR IGNORE INTO share_queue (post_id, account, target, text, due_at, created_at, times) VALUES (?, ?, ?, ?, ?, ?, ?)");
+      if (chatId != null) db.prepare("INSERT OR IGNORE INTO share_posts (post_id, chat_id, mode, created_at) VALUES (?, ?, 'once', ?)").run(postId, chatId, now());
+      const dueAt = now() + planDelay(s, norm) * 1000;
+      const insert = db.prepare("INSERT OR IGNORE INTO share_queue (post_id, account, target, text, due_at, created_at, times, priority, own) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)");
       let count = 0;
-      const taken = new Set(); // guruh nomi (kichik harfda) — ikkinchi akkauntdan takror yuborilmasin
-      for (const account of s.accounts) {
-        for (const t of db.prepare("SELECT name FROM share_targets WHERE account = ? AND enabled = 1 AND COALESCE(can_send, 1) = 1").all(account)) {
-          const key = t.name.toLowerCase();
-          if (taken.has(key)) continue;
-          taken.add(key);
-          count += insert.run(postId, account, t.name, text, now() + s.delaySec * 1000, now(), repeat ? s.times : 1).changes;
-        }
+      for (const t of ours) count += insert.run(postId, t.account, t.name, text, dueAt, now(), rank, 0).changes;
+      for (const t of p.ownPicked) {
+        // Guruh holati (kutish, yozib bo'lmasligi) shu jadvalda saqlanadi; enabled = 0 — bizning ro'yxatga kirmaydi
+        db.prepare("INSERT OR IGNORE INTO share_targets (account, name, title, enabled, gap_s, rescan, added_at) VALUES (?, ?, ?, 0, ?, 0, ?)").run(t.account, t.name, t.title, OWN_SHARE.groupGapSec, now());
+        count += insert.run(postId, t.account, t.name, plain, dueAt, now(), rank, 1).changes;
       }
       return count;
     },
 
     // Collector (shu akkaunt jarayoni): hozir yuborsa bo'ladigan bitta xabar → { id, target, text, postId } | null.
-    // Tartib: vaqti kelgan, guruhining oralig'i o'tgan; avval hali bir marta ham ketmaganlari, ular orasida ENG YANGI e'lon;
-    // keyin qayta jo'natishlar. Vaqti kelganiga maxAgeMin bo'lsa ham yuborib bo'lmagani tashlanadi (bir marta ham ketmagani —
-    // «skipped», ketgani — «sent»). Sutkalik chegara va ikki yuborish orasidagi vaqt — har akkauntga alohida
+    // Tartib: vaqti kelgan, guruhining oralig'i o'tgan; avval yuqori obuna (Max → Pro → Free), keyin eng yangi e'lon.
     nextShare(account) {
       const s = settings();
-      if (!s.enabled || !s.accounts.includes(account)) return null;
+      if (!s.enabled) return null;
+      const ours = s.accounts.includes(account);
+      if (!ours && !s.own) return null;
       const time = now();
       // Eskirgan deb faqat UZOQ kutgani tashlanadi: vaqti kelganiga maxAgeMin + shu guruhning ikki oralig'i o'tgan bo'lsa.
       // Guruhning cheklovi (sekin rejim, «kuting») tugashini kutib turgan e'lon tashlanmaydi — cheklov tugashi bilan ketadi
@@ -288,17 +470,17 @@ export function createShareQueries(db, now) {
          WHERE state = 'queued' AND due_at + COALESCE((SELECT 2 * ${EFFECTIVE_GAP} FROM share_targets t WHERE t.account = share_queue.account AND t.name = share_queue.target), 0) < ?`,
       ).run(time - s.maxAgeMin * MINUTE);
       const lastSent = db.prepare("SELECT MAX(at) AS at FROM share_sends WHERE account = ?").get(account).at ?? 0;
-      if (time - lastSent < s.gapSec * 1000) return null;
-      if (db.prepare("SELECT COUNT(*) AS n FROM share_sends WHERE account = ? AND at > ?").get(account, time - DAY).n >= s.perDay) return null;
+      if (time - lastSent < (ours ? s.gapSec : OWN_SHARE.gapSec) * 1000) return null;
+      if (db.prepare("SELECT COUNT(*) AS n FROM share_sends WHERE account = ? AND at > ?").get(account, time - DAY).n >= (ours ? s.perDay : OWN_SHARE.perDay)) return null;
       const row = db
         .prepare(
           `SELECT q.id, q.target, q.text, q.post_id FROM share_queue q JOIN share_targets t ON t.account = q.account AND t.name = q.target
-            WHERE q.account = ? AND q.state = 'queued' AND q.due_at <= ? AND t.enabled = 1 AND COALESCE(t.can_send, 1) = 1
+            WHERE q.account = ? AND q.state = 'queued' AND q.due_at <= ? AND q.own = ? AND (q.own = 1 OR t.enabled = 1) AND COALESCE(t.can_send, 1) = 1
               AND COALESCE(t.wait_until, 0) <= ?
               AND COALESCE(t.last_sent_at, 0) + ${EFFECTIVE_GAP} <= ?
-            ORDER BY q.sent_count, q.created_at DESC, q.id DESC LIMIT 1`,
+            ORDER BY q.sent_count, q.priority DESC, q.created_at DESC, q.id DESC LIMIT 1`,
         )
-        .get(account, time, time, time);
+        .get(account, time, ours ? 0 : 1, time, time);
       return row ? { id: row.id, target: row.target, text: row.text, postId: row.post_id } : null;
     },
 

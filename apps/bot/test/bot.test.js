@@ -1534,10 +1534,10 @@ test("yuk beruvchi: tushunilmadi / bo'sh mashina / boshqa yo'nalish / AI band / 
   assert.match(await reply("Andijondan Moskvaga 20 tonna"), /Bu yo'nalish hozircha qo'llanmaydi: Andijon → Rossiya, Moskva./);
   result = null;
   assert.match(await reply("Andijondan Toshkentga 20 tonna"), /tushuna olmadim/);
-  // 24 soatda 20 ta — keyingisi qabul qilinmaydi
-  for (let i = 0; i < 20; i++) store.addDirectPost({ chatId: 42, text: `yuk ${i}`, loads: [{ ...LOAD, phones: ["+998900000001"] }] });
+  // Free obunada 24 soatda 10 ta — keyingisi qabul qilinmaydi; Pro/Max ko'proq yuboradi
+  for (let i = 0; i < 10; i++) store.addDirectPost({ chatId: 42, text: `yuk ${i}`, loads: [{ ...LOAD, phones: ["+998900000001"] }] });
   result = { ok: true, postType: "yuk_bor", loads: [{ ...LOAD, phones: ["+998900000001"] }] };
-  assert.match(await reply("Andijondan Toshkentga 20 tonna"), /24 soatda 20 ta yuk yubordingiz/);
+  assert.match(await reply("Andijondan Toshkentga 20 tonna"), /24 soatda 10 ta yuk yubordingiz/);
 
   // Haydovchi oddiy matn yozsa — yuk deb o'qilmaydi
   const driver = shipperSetup(result);

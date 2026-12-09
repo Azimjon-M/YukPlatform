@@ -49,11 +49,52 @@ export const PLANS = {
   // maxAllSources — «📣 Tanlangan guruhlardagi hamma xabarlar» rejimida nechta guruh (2026-12-04, Azimjon: 3 / 10 / 20)
   // delayMs — e'lon guruhda chiqqanidan keyin shu obunaga ENG ERTA qachon beriladi (2026-12-05, Azimjon: «Max — 10 soniya
   // ichida; Pro — 20 s, lekin 10 soniyadan avval emas; Free — 30 s, lekin 20 soniyadan avval emas; guruhimiz = Free»).
-  // Vaqt e'lonning guruhdagi vaqtidan sanaladi: e'lon bizga 12 soniyada yetib kelgan bo'lsa, Pro darhol, Free yana 8 s kutadi.
+  // shipperDaily / shareDelaySec / shareMaxTargets — yuk beruvchi e'lon berganida obunaga qarab kunlik chegara,
+  // tashqi guruhlarga tarqatish kechikishi va nechta guruhga chiqishi (2026-12-07). shareOwnTargets — foydalanuvchining O'Z
+  // akkaunti nomidan o'zi a'zo guruhlardan nechtasiga yozilishi (2026-12-09; shaxsiy akkaunt uchun 20 dan oshirilmaydi).
   // speedText — sayt va ilovadagi tarif tavsifi uchun
-  free: { name: "Free", icon: "", maxSources: 30, maxAllSources: 3, agentDaily: 3, delayMs: 20_000, speedText: "E'lon guruhda chiqqanidan ~30 soniyada (20 soniyadan keyin)" },
-  pro: { name: "Pro", icon: "⭐", maxSources: 100, maxAllSources: 10, agentDaily: 20, delayMs: 10_000, speedText: "E'lon ~20 soniyada — Free'dan 10 soniya oldin" },
-  max: { name: "Max", icon: "💎", maxSources: 300, maxAllSources: 20, agentDaily: 50, delayMs: 0, speedText: "E'lon birinchi bo'lib sizda — odatda 10 soniya ichida, kutishsiz" },
+  free: {
+    name: "Free",
+    icon: "",
+    maxSources: 30,
+    maxAllSources: 3,
+    agentDaily: 3,
+    delayMs: 20_000,
+    shipperDaily: 10,
+    shareDelaySec: 120,
+    shareMaxTargets: 5,
+    shareOwnTargets: 3,
+    speedText: "E'lon guruhda chiqqanidan ~30 soniyada (20 soniyadan keyin)",
+    shareNote: "Jamiyatimizga darhol · 5 tagacha guruhga 2 daqiqadan keyin · o'z guruhlaringizdan 3 tasiga",
+  },
+  pro: {
+    name: "Pro",
+    icon: "⭐",
+    maxSources: 100,
+    maxAllSources: 10,
+    agentDaily: 20,
+    delayMs: 10_000,
+    shipperDaily: 30,
+    shareDelaySec: 30,
+    shareMaxTargets: 20,
+    shareOwnTargets: 10,
+    speedText: "E'lon ~20 soniyada — Free'dan 10 soniya oldin",
+    shareNote: "Jamiyatimizga darhol · 20 tagacha guruhga 30 soniyadan keyin · o'z guruhlaringizdan 10 tasiga",
+  },
+  max: {
+    name: "Max",
+    icon: "💎",
+    maxSources: 300,
+    maxAllSources: 20,
+    agentDaily: 50,
+    delayMs: 0,
+    shipperDaily: 100,
+    shareDelaySec: 0,
+    shareMaxTargets: null,
+    shareOwnTargets: 20,
+    speedText: "E'lon birinchi bo'lib sizda — odatda 10 soniya ichida, kutishsiz",
+    shareNote: "Jamiyatimizga va barcha / tanlangan guruhlarga darhol · o'z guruhlaringizdan 20 tasiga",
+  },
 };
 export const AGENT_DAILY_LIMIT = {
   free: PLANS.free.agentDaily,
@@ -63,9 +104,20 @@ export const AGENT_DAILY_LIMIT = {
 export const DEFAULT_PLAN = "free";
 export const PLAN_IDS = Object.keys(PLANS);
 export const planOf = (user) => (PLAN_IDS.includes(user?.plan) ? user.plan : DEFAULT_PLAN);
+export const planRankOf = (plan) => Math.max(0, PLAN_IDS.indexOf(PLAN_IDS.includes(plan) ? plan : DEFAULT_PLAN));
 // Yuborish tartibi: max → pro → free (bir e'lon ko'p odamga ketsa, har chatga oraliq bor — Max birinchi oladi)
 export const planRank = (user) => PLAN_IDS.indexOf(planOf(user));
 export const byPlan = (a, b) => planRank(b) - planRank(a);
+// Yuk beruvchi kunlik yuk limiti va tashqi guruhlarga tarqatish imkoniyatlari
+export const shipperDailyLimit = (user) => PLANS[planOf(user)].shipperDaily;
+// Guruh tanlash hamma obunada bor (2026-12-09: «haydovchidagi filtr kabi»); obuna faqat nechta guruhga ketishini belgilaydi
+export const canSelectShareTargets = () => true;
+export function shipperLimitText(plan) {
+  const id = PLAN_IDS.includes(plan) ? plan : DEFAULT_PLAN;
+  const limit = PLANS[id].shipperDaily;
+  const more = PLAN_IDS.slice(PLAN_IDS.indexOf(id) + 1).map((p) => `${PLANS[p].name} — ${PLANS[p].shipperDaily} ta`);
+  return `24 soatda ${limit} ta yuk yubordingiz — bu chegara${more.length ? `. ${more.join(", ")}` : ". Birozdan keyin yana yuboring"}`;
+}
 // Nechta guruh tanlay oladi («📌 Faqat men tanlaydigan guruhlar»)
 // mode "guruh_hammasi" bo'lsa — o'sha rejimning (kichik) chegarasi
 const sourcesKey = (mode) => (mode === "guruh_hammasi" ? "maxAllSources" : "maxSources");

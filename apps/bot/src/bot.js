@@ -16,7 +16,6 @@ import {
   ROLES,
   ROLE_IDS,
   ROLE_KIND,
-  SHIPPER_LOAD_LIMIT,
   banText,
   formatContactPhone,
   isAdmin,
@@ -27,6 +26,8 @@ import {
   maxFeedSources,
   OWNER_CONTACT,
   planOf,
+  shipperDailyLimit,
+  shipperLimitText,
   sourcesLimitText,
   normalizeContactPhone,
   phoneText,
@@ -1475,7 +1476,7 @@ export function createBot({
   // (odatda forma serverga — POST /pub/loads — yuboradi). Ma'lumotga ishonmaymiz: sanitizeShipperLoad
   async function loadFromForm(ctx, driver, data) {
     if (roleOf(driver) !== "yuk_beruvchi") return ctx.reply("⚠️ Yuk berish — faqat yuk beruvchilar uchun. Rolni almashtirish: /rol", menu(driver));
-    if (store.shipperPostCount(ctx.chat.id) >= SHIPPER_LOAD_LIMIT) return ctx.reply(LOAD_TEXT.limit(SHIPPER_LOAD_LIMIT), menu(driver));
+    if (store.shipperPostCount(ctx.chat.id) >= shipperDailyLimit(driver)) return ctx.reply(shipperLimitText(planOf(driver)), menu(driver));
     const { load, error } = sanitizeShipperLoad(data?.load, { scope });
     if (error) return ctx.reply(`⚠️ Yuborilmadi: ${error}. Formani qaytadan oching.`, menu(driver));
     store.addDirectPost({ chatId: ctx.chat.id, text: shipperLoadText(load), loads: [load], via: "web", sender: telegramUsername(ctx.from.username) });
@@ -1492,7 +1493,7 @@ export function createBot({
     const driver = rememberUser(ctx);
     const sent = roleOf(driver) === "yuk_beruvchi" ? desk.send(ctx.chat.id, driver, { sender: telegramUsername(ctx.from.username) }) : { ok: false, reason: "stale" };
     if (!sent.ok) {
-      const text = sent.reason === "limit" ? `24 soatda ${SHIPPER_LOAD_LIMIT} ta yuk — chegara. Birozdan keyin yuboring.` : sent.reason === "phone" ? "Avval raqamni yozing" : LOAD_TEXT.stale;
+      const text = sent.reason === "limit" ? shipperLimitText(planOf(driver)) : sent.reason === "phone" ? "Avval raqamni yozing" : LOAD_TEXT.stale;
       await ctx.answerCallbackQuery({ text, show_alert: true });
       if (sent.reason === "stale") await ctx.editMessageReplyMarkup().catch(() => {});
       return;

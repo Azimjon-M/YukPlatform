@@ -5,7 +5,7 @@
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { foldText } from "@yuk/shared";
+import { foldText, shipperDailyLimit } from "@yuk/shared";
 import { fileURLToPath } from "node:url";
 import { createAdminQueries } from "./admin.js";
 import { createUserSourceQueries } from "./userSources.js";
@@ -28,7 +28,7 @@ export { createCallLinks, createSessions, LINK_PERIOD_S, SESSION_TTL_S } from ".
 export { TUNNEL_URL_KEY, tunnelUrl } from "./tunnel.js";
 export { APP_LOGIN_CODE, APP_LOGIN_TTL_MS } from "./appLogins.js";
 export { PUSH_TOKEN } from "./push.js";
-export { APK_PATH, readRelease, sizeText } from "./appRelease.js";
+export { APK_PATH, UPDATE_GRACE_MS, readRelease, releaseUpdateState, sizeText } from "./appRelease.js";
 export { hashPhone, MAIN_TG_ACCOUNT, SCAN_RECHECK, TG_ACCOUNT_NAME } from "./tgAccounts.js";
 export { DEFAULT_INVITE_SETTINGS, INVITE_PREFIX, cleanInviteSettings, inviteCode, inviterOf } from "./referrals.js";
 export { DEFAULT_PLAN_SETTINGS, PAID_PLANS, PAYMENT_OPEN, WEEK_DAYS, cleanPlanSettings, pickOffer, planOffers } from "./plans.js";
@@ -749,7 +749,7 @@ export function openStore({ file = DEFAULT_DB_FILE, now = () => Date.now() } = {
     // yoki formadan yasalgan matn (shipperLoadText); via — "bot" | "web"; sender — username («💬 Lichkasi»).
     // message_id — shu yuk beruvchining navbatdagi raqami (1, 2, 3...; bitta SQL — bot va server bir vaqtda yozsa ham adashmaydi).
     // → { id }
-    addDirectPost({ chatId, text, loads, via = "bot", sender = null }) {
+    addDirectPost({ chatId, text, loads, via = "bot", sender = null, targets = null }) {
       const time = now();
       const source = `shipper:${chatId}`;
       const result = db
@@ -759,18 +759,26 @@ export function openStore({ file = DEFAULT_DB_FILE, now = () => Date.now() } = {
         )
         .run(source, text, textKey(text), time, time, via, sender, chatId, JSON.stringify(loads), foldText(text), source);
       const id = Number(result.lastInsertRowid);
+      const row = db.prepare("SELECT plan, plan_until FROM drivers WHERE chat_id = ?").get(chatId);
+      const plan = row ? effectivePlan(row, time) : "free";
       // Tashqi guruhlarga tarqatish navbati (shares.js; o'chiq bo'lsa hech narsa qilmaydi). Xatosi e'lonni to'xtatmaydi
+      let shareQueued = 0;
       try {
-        this.enqueueShare?.(id, text, { chatId });
+        shareQueued = this.enqueueShare?.(id, text, { chatId, plan, targets }) ?? 0;
       } catch {
         // navbatga qo'yilmadi — e'lon o'zimiznikilarga baribir ketadi
       }
-      return { id };
+      return { id, shareQueued };
     },
 
-    // Oxirgi sinceMs ichida shu yuk beruvchi nechta yuk e'loni yubordi (kunlik limit — @yuk/shared SHIPPER_LOAD_LIMIT)
+    // Oxirgi sinceMs ichida shu yuk beruvchi nechta yuk e'loni yubordi (kunlik limit — @yuk/shared shipperDailyLimit)
     shipperPostCount(chatId, sinceMs = 24 * 60 * 60 * 1000) {
       return db.prepare("SELECT COUNT(*) AS n FROM posts WHERE shipper = ? AND created_at > ?").get(chatId, now() - sinceMs).n;
+    },
+    shipperDailyLimitFor(chatId) {
+      const row = db.prepare("SELECT plan, plan_until FROM drivers WHERE chat_id = ?").get(chatId);
+      const plan = row ? effectivePlan(row, now()) : "free";
+      return shipperDailyLimit({ plan });
     },
 
     // Yuk beruvchining yuborgan yuklari, eng yangisi birinchi: natijasi bilan (status, error — masalan «allaqachon bor»,

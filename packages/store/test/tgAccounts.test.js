@@ -347,3 +347,134 @@ test("tarqatish: guruh cheklovi (sekin rejim) — e'lon tashlanmaydi, cheklov tu
   assert.ok(p3 > p2);
   store.close();
 });
+
+test("obuna ta'siri tarqatishga: Free 2 daq va faqat free guruh, Pro 30 s va pro+free, Max darhol + tanlash + navbat ustuvorligi", () => {
+  let now = 1_800_000_000_000;
+  const store = openStore({ file: ":memory:", now: () => now });
+  const A = "tarqatuvchi";
+  store.saveTgAccount(A, { userId: "777", status: "ok" });
+  store.saveDriver(10, { name: "Free", role: "yuk_beruvchi", plan: "free", active: true });
+  store.saveDriver(20, { name: "Pro", role: "yuk_beruvchi", plan: "pro", active: true });
+  store.saveDriver(30, { name: "Max", role: "yuk_beruvchi", plan: "max", active: true });
+  assert.deepEqual([store.shipperDailyLimitFor(10), store.shipperDailyLimitFor(20), store.shipperDailyLimitFor(30)], [10, 30, 100]);
+
+  store.setShareSettings({ enabled: true, delaySec: 120, proDelaySec: 30, maxDelaySec: 0, freeMaxTargets: 1, proMaxTargets: 2, gapSec: 5, defaultGapMin: 1 });
+  store.setShareAccount(A, true);
+  store.saveShareTarget(A, "@pub_bir", { enabled: true, minPlan: "free", gapMin: 1 });
+  store.saveShareTarget(A, "@pub_ikki", { enabled: true, minPlan: "free", gapMin: 1 });
+  store.saveShareTarget(A, "-100111", { enabled: true, minPlan: "pro", gapMin: 1 });
+  store.saveShareTarget(A, "-100222", { enabled: true, minPlan: "max", gapMin: 1 });
+  for (const name of ["@pub_bir", "@pub_ikki", "-100111", "-100222"]) store.saveShareScan(A, name, { canSend: true, members: 100 });
+
+  // Preview har xil obuna uchun
+  assert.equal(store.sharePlanOptions("free").eligibleCount, 1);
+  assert.equal(store.sharePlanOptions("pro").eligibleCount, 2);
+  assert.equal(store.sharePlanOptions("max").eligibleCount, 4);
+  assert.equal(store.sharePlanOptions("max").canSelect, true);
+
+  // 1. Free: faqat 1 ta guruh (freeMaxTargets=1) va 120 s kechikish
+  const freePost = store.addDirectPost({ chatId: 10, text: "A → B · free", loads: [{}] });
+  assert.equal(freePost.shareQueued, 1);
+  assert.equal(store.nextShare(A), null, "Free uchun 120 s kutiladi");
+
+  // 2. Max darhol (0 s) va faqat tanlangan guruhga (-100222)
+  const maxPost = store.addDirectPost({ chatId: 30, text: "A → B · max", loads: [{}], targets: ["-100222"] });
+  assert.equal(maxPost.shareQueued, 1);
+  const immediate = store.nextShare(A);
+  assert.deepEqual([immediate.postId, immediate.target], [maxPost.id, "-100222"]);
+  store.finishShare(immediate.id, { ok: true, messageId: 1 });
+
+  // 3. Bir vaqtda Pro va Free tayyor bo'lsa — Pro birinchi ketadi (ustuvorlik)
+  now += 150_000;
+  const freeEarly = store.addDirectPost({ chatId: 10, text: "A → B · free2", loads: [{}] });
+  const proPost = store.addDirectPost({ chatId: 20, text: "A → B · pro", loads: [{}] });
+  assert.equal(proPost.shareQueued, 2);
+  now += 125_000;
+  const first = store.nextShare(A);
+  assert.equal(first.postId, proPost.id, "Pro Free'dan oldin navbatdan chiqadi");
+  assert.ok(freeEarly.id > 0);
+  store.close();
+});
+
+test("yuk beruvchi tanlovi: saqlangan guruhlar bo'yicha ketadi; o'z akkauntidan — faqat rozilik bilan, havolasiz, alohida chegara", () => {
+  let now = 1_800_000_000_000;
+  const store = openStore({ file: ":memory:", now: () => now });
+  const A = "tarqatuvchi";
+  const U = "uabc-1"; // foydalanuvchining o'z akkaunti
+  store.saveTgAccount(A, { userId: "777", status: "ok" });
+  store.saveTgAccount(U, { userId: "888", status: "ok" });
+  store.setTgAccountOwner(U, 10);
+  store.setTgDialogs(U, [
+    { id: "-1005550001", title: "O'z guruhim", type: "guruh", members: 900 },
+    { id: "-1005550002", title: "Yana guruh", username: "ozguruh_ikki", type: "guruh", members: 500 },
+    { id: "-1005550003", title: "Kanal", type: "kanal", members: 9000 },
+    { id: "-1005550004", title: "Umumiy", username: "pub_bir", type: "guruh", members: 100 }, // bizning akkaunt ham yozadi
+    { id: "-1005550005", title: "To'rtinchi", type: "guruh", members: 50 },
+    { id: "-1005550006", title: "Beshinchi", type: "guruh", members: 40 },
+  ]);
+  store.saveDriver(10, { name: "Free", role: "yuk_beruvchi", plan: "free", active: true });
+  store.saveDriver(11, { name: "Begona", role: "yuk_beruvchi", plan: "free", active: true });
+  store.setShareSettings({ enabled: true, delaySec: 0, freeMaxTargets: 2, gapSec: 5, defaultGapMin: 1 });
+  store.setShareAccount(A, true);
+  for (const name of ["@pub_bir", "@pub_ikki", "@pub_uch"]) {
+    store.saveShareTarget(A, name, { enabled: true, gapMin: 1 });
+    store.saveShareScan(A, name, { canSend: true, members: 100 });
+  }
+
+  // Boshlang'ich holat: hamma obunada tanlash bor, ro'yxat to'liq, tanlov — «hammasi» (chegara 2)
+  let view = store.sharePlanOptions("free", 10);
+  assert.equal(view.canSelect, true);
+  assert.equal(view.targets.length, 3);
+  assert.equal(view.selected, null);
+  assert.equal(view.eligibleCount, 2);
+  assert.equal(view.own.linked, true);
+  assert.equal(view.own.consent, false);
+  assert.deepEqual(view.own.targets.map((t) => t.name), ["-1005550001", "@ozguruh_ikki", "-1005550005", "-1005550006"], "kanal va bizning guruh kirmaydi");
+  assert.equal(view.targets[0].account, undefined, "akkaunt nomi tashqariga chiqmaydi");
+  assert.equal(store.sharePlanOptions("free", 11).own.linked, false);
+
+  // Rozilik bermasdan o'z guruhini tanlab bo'lmaydi
+  view = store.setSharePrefs(10, { ownTargets: ["-1005550001"] }, "free");
+  assert.deepEqual(view.own.selected, []);
+  // Begona guruh, begona odamning guruhi — saqlanmaydi; Free chegarasi 3 ta
+  view = store.setSharePrefs(10, { targets: ["@pub_uch", "@yoq_guruh"], own: true, ownTargets: ["-1005550001", "@ozguruh_ikki", "-1005550005", "-1005550006", "@pub_bir"] }, "free");
+  assert.deepEqual(view.selected, ["@pub_uch"]);
+  assert.deepEqual(view.own.selected, ["-1005550001", "@ozguruh_ikki", "-1005550005"]);
+  assert.equal(view.eligibleCount, 4);
+  assert.deepEqual(store.setSharePrefs(11, { own: true, ownTargets: ["-1005550001"] }, "free").own.selected, [], "begona akkaunt guruhi");
+
+  const { id, shareQueued } = store.addDirectPost({ chatId: 10, text: "Toshkent → Samarqand · 5 t · +998901112233", loads: [{}] });
+  assert.equal(shareQueued, 4);
+  const ours = store.nextShare(A);
+  assert.equal(ours.target, "@pub_uch");
+  assert.match(ours.text, /Yuk Ekspert/);
+  store.finishShare(ours.id, { ok: true, messageId: 1 });
+  assert.equal(store.nextShare(A), null, "bizning akkaunt o'z guruhlariga tegmaydi");
+
+  const first = store.nextShare(U);
+  assert.equal(first.target, "-1005550005");
+  assert.doesNotMatch(first.text, /Yuk Ekspert|@/, "o'z nomidan — havolasiz oddiy matn");
+  store.finishShare(first.id, { ok: true, messageId: 2 });
+  now += 20_000;
+  assert.equal(store.nextShare(U), null, "ikki guruh orasida 45 s");
+  now += 30_000;
+  const second = store.nextShare(U);
+  assert.equal(second.target, "@ozguruh_ikki");
+  // Guruh yozishga ruxsat bermadi — keyin ro'yxatda ko'rinmaydi
+  store.finishShare(second.id, { forbid: true, error: "CHAT_WRITE_FORBIDDEN" });
+  assert.ok(!store.sharePlanOptions("free", 10).own.targets.some((t) => t.name === "@ozguruh_ikki"));
+  assert.equal(store.shareStatus(id).groups, 2);
+
+  // Rozilik olib tashlansa — keyingi e'lon faqat bizning akkauntdan
+  store.setSharePrefs(10, { own: false }, "free");
+  now += 10 * 60_000;
+  assert.equal(store.addDirectPost({ chatId: 10, text: "Buxoro → Navoiy · 3 t · +998901112233", loads: [{}] }).shareQueued, 1);
+  // «Hammasi»ga qaytarish
+  assert.equal(store.setSharePrefs(10, { targets: null }, "free").selected, null);
+  // Bosh sozlamada o'chirilsa — o'z akkauntidan yuborilmaydi
+  store.setSharePrefs(10, { own: true, ownTargets: ["-1005550005"] }, "free");
+  store.setShareSettings({ own: false });
+  assert.equal(store.sharePlanOptions("free", 10).own.enabled, false);
+  assert.equal(store.addDirectPost({ chatId: 10, text: "Jizzax → Guliston · 2 t · +998901112233", loads: [{}] }).shareQueued, 2);
+  store.close();
+});

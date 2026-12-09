@@ -628,6 +628,84 @@ export function createAdminQueries(db, now) {
     const media = Object.fromEntries(
       db.prepare("SELECT media, COUNT(*) AS n FROM posts INDEXED BY posts_created WHERE created_at > ? AND media IS NOT NULL GROUP BY media").all(since).map((r) => [r.media, r.n]),
     );
+    const usersOverview = db
+      .prepare(
+        `SELECT COUNT(*) AS total,
+                SUM(CASE WHEN COALESCE(plan, 'free') = 'pro' AND (plan_until IS NULL OR plan_until > ?) THEN 1 ELSE 0 END) AS pro,
+                SUM(CASE WHEN COALESCE(plan, 'free') = 'max' AND (plan_until IS NULL OR plan_until > ?) THEN 1 ELSE 0 END) AS max,
+                SUM(CASE WHEN phone IS NOT NULL THEN 1 ELSE 0 END) AS with_phone,
+                SUM(CASE WHEN seen_at > ? THEN 1 ELSE 0 END) AS seen_24h,
+                SUM(CASE WHEN signed_out_at IS NULL AND paused_at IS NOT NULL THEN 1 ELSE 0 END) AS paused
+           FROM drivers WHERE deleted_at IS NULL`,
+      )
+      .get(time, time, since);
+    const payments = db
+      .prepare(
+        `SELECT SUM(CASE WHEN status IN ('held', 'asked') THEN 1 ELSE 0 END) AS pending,
+                SUM(CASE WHEN status = 'confirmed' AND decided_at > ? THEN 1 ELSE 0 END) AS confirmed_24h,
+                COALESCE(SUM(CASE WHEN status = 'confirmed' AND decided_at > ? THEN COALESCE(amount, price, 0) ELSE 0 END), 0) AS revenue_24h
+           FROM payments`,
+      )
+      .get(since, since);
+    const deviceCutoff = time - 30 * DAY;
+    const appStats = db
+      .prepare(
+        `SELECT COUNT(DISTINCT CASE WHEN revoked_at IS NULL AND created_at >= ? THEN chat_id END) AS users,
+                COUNT(CASE WHEN revoked_at IS NULL AND created_at >= ? THEN 1 END) AS devices,
+                COUNT(DISTINCT CASE WHEN revoked_at IS NULL AND created_at >= ? AND seen_at >= ? THEN chat_id END) AS online,
+                COUNT(DISTINCT CASE WHEN revoked_at IS NULL AND created_at >= ? AND seen_at >= ? THEN chat_id END) AS today
+           FROM app_devices`,
+      )
+      .get(deviceCutoff, deviceCutoff, deviceCutoff, time - 5 * 60_000, deviceCutoff, since);
+    const appPush = count("SELECT COUNT(DISTINCT chat_id) AS n FROM push_tokens");
+    const appVersions = Object.fromEntries(
+      db
+        .prepare("SELECT COALESCE(version, 0) AS version, COUNT(DISTINCT chat_id) AS n FROM app_devices WHERE revoked_at IS NULL AND created_at >= ? GROUP BY version")
+        .all(deviceCutoff)
+        .map((r) => [r.version, r.n]),
+    );
+    const chats = db
+      .prepare(
+        `SELECT COUNT(*) AS messages_24h,
+                SUM(CASE WHEN audio IS NOT NULL THEN 1 ELSE 0 END) AS voice_24h,
+                COUNT(DISTINCT a_id || ':' || b_id) AS pairs_24h
+           FROM direct_messages WHERE created_at > ?`,
+      )
+      .get(since);
+    const chatsUnread = count("SELECT COUNT(*) AS n FROM direct_messages WHERE read_at IS NULL");
+    const sourcesSummary = db
+      .prepare(
+        `SELECT COUNT(*) AS total,
+                SUM(CASE WHEN enabled = 1 THEN 1 ELSE 0 END) AS enabled,
+                SUM(CASE WHEN check_state IN ('probe', 'trial', 'review') THEN 1 ELSE 0 END) AS checking,
+                SUM(CASE WHEN join_state = 'wanted' THEN 1 ELSE 0 END) AS join_wanted
+           FROM sources`,
+      )
+      .get();
+    const tgSummary = db
+      .prepare(
+        `SELECT COUNT(*) AS total,
+                SUM(CASE WHEN status = 'ok' THEN 1 ELSE 0 END) AS ok,
+                SUM(CASE WHEN status IN ('error', 'logged_out') THEN 1 ELSE 0 END) AS broken
+           FROM tg_accounts`,
+      )
+      .get();
+    const shareTargets = db
+      .prepare("SELECT COUNT(*) AS total, SUM(CASE WHEN enabled = 1 AND can_send = 1 THEN 1 ELSE 0 END) AS ready FROM share_targets")
+      .get();
+    const shareQueue = db
+      .prepare(
+        `SELECT SUM(CASE WHEN state = 'queued' THEN 1 ELSE 0 END) AS queued,
+                SUM(CASE WHEN state = 'failed' AND created_at > ? THEN 1 ELSE 0 END) AS failed_24h
+           FROM share_queue`,
+      )
+      .get(since);
+    const shareSent24h = count("SELECT COUNT(*) AS n FROM share_sends WHERE at > ?", since);
+
+    const proUsers = usersOverview.pro ?? 0;
+    const maxUsers = usersOverview.max ?? 0;
+    const totalUsers = usersOverview.total ?? 0;
+
     return {
       now: time,
       hours,
@@ -667,6 +745,52 @@ export function createAdminQueries(db, now) {
       trucks: { total: trucks.total ?? 0, delivered: trucks.delivered ?? 0, messages: trucks.messages ?? 0 },
       drivers: { total: drivers.total ?? 0, active: drivers.active ?? 0 },
       shippers: { total: shippers.total ?? 0, active: shippers.active ?? 0 },
+      users: {
+        total: totalUsers,
+        active24h: usersOverview.seen_24h ?? 0,
+        withPhone: usersOverview.with_phone ?? 0,
+        paused: usersOverview.paused ?? 0,
+      },
+      plans: {
+        free: Math.max(0, totalUsers - proUsers - maxUsers),
+        pro: proUsers,
+        max: maxUsers,
+        pendingPayments: payments.pending ?? 0,
+        confirmed24h: payments.confirmed_24h ?? 0,
+        revenue24h: payments.revenue_24h ?? 0,
+      },
+      app: {
+        users: appStats.users ?? 0,
+        devices: appStats.devices ?? 0,
+        online: appStats.online ?? 0,
+        today: appStats.today ?? 0,
+        pushUsers: appPush,
+        versions: appVersions,
+      },
+      chats: {
+        messages24h: chats.messages_24h ?? 0,
+        voice24h: chats.voice_24h ?? 0,
+        pairs24h: chats.pairs_24h ?? 0,
+        unread: chatsUnread,
+      },
+      sources: {
+        total: sourcesSummary.total ?? 0,
+        enabled: sourcesSummary.enabled ?? 0,
+        checking: sourcesSummary.checking ?? 0,
+        joinWanted: sourcesSummary.join_wanted ?? 0,
+      },
+      tgAccounts: {
+        total: tgSummary.total ?? 0,
+        ok: tgSummary.ok ?? 0,
+        broken: tgSummary.broken ?? 0,
+      },
+      shares: {
+        targets: shareTargets.total ?? 0,
+        readyTargets: shareTargets.ready ?? 0,
+        queued: shareQueue.queued ?? 0,
+        failed24h: shareQueue.failed_24h ?? 0,
+        sent24h: shareSent24h,
+      },
       hourly,
     };
   }

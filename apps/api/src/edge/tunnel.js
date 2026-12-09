@@ -107,12 +107,13 @@ async function main() {
     });
   };
 
+  const proto = String(process.env.CF_TUNNEL_PROTOCOL || "http2").trim() || "http2";
   function startCloudflared() {
     current = "cloudflare";
     log(`Tunnel ochilyapti (Cloudflare, manzil har safar yangi): internet → ${to} ...`);
     let url = null;
     let ready = false;
-    child = launch(cloudflared, ["tunnel", "--no-autoupdate", "--url", to], (line) => {
+    child = launch(cloudflared, ["tunnel", "--no-autoupdate", "--protocol", proto, "--url", to], (line) => {
       const found = parseTunnelUrl(line);
       if (found && found !== url) {
         url = found;
@@ -138,7 +139,7 @@ async function main() {
     const url = `https://${named.hostname}`;
     log(`Tunnel ochilyapti (Cloudflare, doimiy manzil): internet → ${url} → ${to} ...`);
     let ready = false;
-    child = launch(cloudflared, ["tunnel", "--no-autoupdate", "run", "--url", to, named.name], (line) => {
+    child = launch(cloudflared, ["tunnel", "--no-autoupdate", "--protocol", proto, "run", "--url", to, named.name], (line) => {
       const kind = tunnelLineKind(line);
       if (kind === "ready" && !ready) {
         ready = true;

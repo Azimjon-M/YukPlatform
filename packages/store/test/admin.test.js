@@ -128,6 +128,11 @@ test("ko'rsatkichlar: navbat, oxirgi soat, kechikish, soatma-soat", () => {
   assert.equal(m.lastHour.medianDelayMin, 1);
   assert.equal(m.hourly.posts.length, 24);
   assert.equal(m.hourly.posts.at(-1), 2);
+  assert.equal(typeof m.plans.free, "number");
+  assert.equal(typeof m.app.users, "number");
+  assert.equal(typeof m.chats.messages24h, "number");
+  assert.equal(typeof m.sources.total, "number");
+  assert.equal(typeof m.shares.sent24h, "number");
   advance(2 * HOUR);
   const later = store.metrics();
   assert.equal(later.hourly.posts.at(-3), 2, "ikki soat oldingi ustunga o'tdi");

@@ -25,7 +25,7 @@ const keepOldAssets = () => ({
 const publicPort = Number(process.env.PUBLIC_PORT) || 3001;
 
 export default defineConfig({
-  base: "./",
+  base: "/",
   plugins: [react(), keepOldAssets()],
   build: { emptyOutDir: false },
   server: { port: 5173, proxy: { "/pub": `http://127.0.0.1:${publicPort}` } },

@@ -11,7 +11,7 @@
 // Chegara: 24 soatda SHIPPER_LOAD_LIMIT ta e'lon (Azimjon: «Darhol, kunlik limit bilan»; spam — boshqaruv markazidan blok).
 import { InlineKeyboard } from "grammy";
 import { extractPhones } from "@yuk/parser";
-import { SHIPPER_LOAD_LIMIT, formatContactPhone, placeText, routeInScope, scopeCountries } from "@yuk/shared";
+import { formatContactPhone, placeText, planOf, routeInScope, scopeCountries, shipperDailyLimit, shipperLimitText } from "@yuk/shared";
 import { escapeHtml, formatLoad } from "./format.js";
 import { MENU } from "./menu.js";
 
@@ -121,7 +121,9 @@ export const phonesIn = (text) => extractPhones(String(text ?? "")).slice(0, 2);
 // Hamma natija — «ko'rinish»: { text, keyboard?, stage? } — bot uni yuboradi (bot.js). Holat bazada (drivers.load_draft):
 // bot qayta ishga tushsa ham, web forma («Formada tuzatish») ham shu qoralamani ko'radi
 const PARSE_PER_HOUR = 30; // bir odam soatiga nechta matnni tahlilga bera oladi
-export function createLoadDesk({ store, parse, scope, now = Date.now, limit = SHIPPER_LOAD_LIMIT, onQueued = () => {}, editUrl = () => null }) {
+export function createLoadDesk({ store, parse, scope, now = Date.now, limit = null, onQueued = () => {}, editUrl = () => null }) {
+  const limitFor = (user) => (limit != null ? limit : shipperDailyLimit(user));
+  const limitMsg = (user) => (limit != null ? LOAD_TEXT.limit(limit) : shipperLimitText(planOf(user)));
   const attempts = new Map(); // chatId → [vaqt]
   const fresh = (draft) => (draft && now() - (draft.at ?? 0) < DRAFT_TTL_MS ? draft : null);
   const current = (chatId) => fresh(store.loadDraft(chatId));
@@ -150,7 +152,7 @@ export function createLoadDesk({ store, parse, scope, now = Date.now, limit = SH
         // Raqam emas, uzun matn — yangi yuk deb tushunamiz; qisqasi — «raqamni tushunmadim»
         if (text.trim().length < 25) return { text: LOAD_TEXT.badPhone, keyboard: phoneKeyboard(saved(user)), stage: "phone" };
       }
-      if (store.shipperPostCount(chatId) >= limit) return { text: LOAD_TEXT.limit(limit) };
+      if (store.shipperPostCount(chatId) >= limitFor(user)) return { text: limitMsg(user) };
       // Tahlil urinishlari ham chegaralangan (yuborilgan yuklar limiti urinishlarni sanamaydi): har urinish AI so'rovi va
       // bot shu vaqt boshqalarga javob bermaydi — bitta odam ketma-ket yozib botni band qilmasin
       const since = now() - 60 * 60_000;
@@ -185,7 +187,7 @@ export function createLoadDesk({ store, parse, scope, now = Date.now, limit = SH
       const draft = current(chatId);
       if (!draft) return { ok: false, reason: "stale" };
       if (draft.stage !== "confirm" || !draft.loads.every((load) => load.phones?.length)) return { ok: false, reason: "phone" };
-      if (store.shipperPostCount(chatId) >= limit) return { ok: false, reason: "limit" };
+      if (store.shipperPostCount(chatId) >= limitFor(user)) return { ok: false, reason: "limit" };
       const { id } = store.addDirectPost({ chatId, text: draft.text, loads: draft.loads, via: "bot", sender });
       store.setLoadDraft(chatId, null);
       store.setLoadPhones(chatId, draft.loads[0].phones);

@@ -23,8 +23,8 @@ import {
   shipperLoadAreas,
   shipperLoadText,
 } from "@yuk/shared";
-import { getLoadForm, postLoad } from "./api.js";
-import { canSendData, closeApp, haptic, inTelegram, sendToBot, setUnsaved, showAlert, useMainButton } from "./telegram.js";
+import { getLoadForm, postLoad, saveShare } from "./api.js";
+import { canSendData, closeApp, confirmAction, haptic, inTelegram, sendToBot, setUnsaved, showAlert, useMainButton } from "./telegram.js";
 import { Chips, Notice, Section, Segmented, Spinner } from "./ui.jsx";
 
 const EMPTY = {
@@ -182,12 +182,80 @@ function Place({ side, form, areas, error, onChange }) {
   );
 }
 
+// «📣 Tarqatish guruhlari» (2026-12-09, Azimjon: «haydovchidagi filtr kabi — o'z guruhlarini belgilab yoki hammasini tanlab
+// jo'natsin»): tanlov darhol serverda saqlanadi (PUT /pub/me/share) va keyingi hamma e'lonlarga qo'llanadi.
+// Bizning guruhlar — bizning akkaunt yozadi; «O'z guruhlarim» — foydalanuvchi bog'lagan akkaunt nomidan, roziligi bilan
+function SharePicker({ share, plan, onSaved }) {
+  const [busy, setBusy] = useState(false);
+  const own = share.own;
+  const canPick = share.targets.length > 0 || (own.enabled && own.linked);
+  if (!share.active && !canPick) return null;
+  const planName = plan === "max" ? "💎 Max" : plan === "pro" ? "⭐ Pro" : "Free";
+  const delay = share.delaySec === 0 ? "darhol" : share.delaySec >= 60 ? `${Math.round(share.delaySec / 60)} daqiqadan keyin` : `${share.delaySec} soniyadan keyin`;
+  const save = async (prefs) => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      onSaved((await saveShare(prefs)).share);
+      haptic.success?.();
+    } catch (e) {
+      showAlert(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const max = share.maxTargets;
+  const picked = share.selected; // null — hammasi
+  const pick = (id) => {
+    if (id === ANY) return save({ targets: null });
+    const base = picked ?? [];
+    if (!base.includes(id) && max != null && base.length >= max) return showAlert(`${planName} obunada ko'pi bilan ${max} ta guruh.`);
+    save({ targets: base.includes(id) ? base.filter((x) => x !== id) : [...base, id] });
+  };
+  const pickOwn = (id) => {
+    const base = own.selected;
+    if (!base.includes(id) && base.length >= own.maxTargets) return showAlert(`${planName} obunada o'z guruhlaringizdan ko'pi bilan ${own.maxTargets} tasi.`);
+    save({ ownTargets: base.includes(id) ? base.filter((x) => x !== id) : [...base, id] });
+  };
+  const consent = async (on) => {
+    if (on && !(await confirmAction("E'loningiz o'zingiz a'zo guruhlarga SIZNING Telegram akkauntingiz nomidan yoziladi. Bir xil xabarni ko'p guruhga yozgan akkauntni Telegram yoki guruh adminlari cheklashi mumkin — shuning uchun sekin va oz guruhga yuboramiz. Rozimisiz?"))) return;
+    save({ own: on });
+  };
+  const label = (t) => `${t.closed ? "🔒 " : ""}${t.title ?? t.name}`;
+  return (
+    <details className="notice">
+      <summary>
+        📣 <b>{share.eligibleCount ? `${share.eligibleCount} ta guruhga ${delay} tarqatiladi` : "Guruh tanlanmagan"}</b> — tanlash
+      </summary>
+      {share.targets.length > 0 && (
+        <Section id="lf-share" title="📣 Bizning guruhlar" hint={`Bizning akkaunt yozadi. ${max != null ? `${planName}: bitta e'lon ko'pi bilan ${max} ta guruhga.` : `${planName}: cheklovsiz.`}`}>
+          <Chips
+            options={[{ id: ANY, label: max != null && share.targets.length > max ? `Eng katta ${max} tasi` : `Hammasi (${share.targets.length})` }, ...share.targets.map((t) => ({ id: t.name, label: label(t) }))]}
+            selected={(id) => (id === ANY ? picked == null : (picked ?? []).includes(id))}
+            onPick={pick}
+          />
+        </Section>
+      )}
+      {own.enabled && (
+        <Section id="lf-share-own" title="👤 O'z guruhlarim" hint={own.linked ? `O'zingiz a'zo guruhlarga — sizning akkauntingiz nomidan, havolasiz. Ko'pi bilan ${own.maxTargets} ta.` : "Bizning akkaunt a'zo bo'lmagan guruhlaringizga ham yozdirish uchun sozlamalarda Telegram akkauntingizni bog'lang."}>
+          {own.linked && (
+            <label className="check">
+              <input type="checkbox" checked={own.consent} disabled={busy} onChange={(e) => consent(e.target.checked)} /> Mening nomimdan yozilsin
+            </label>
+          )}
+          {own.linked && own.consent && (own.targets.length ? <Chips options={own.targets.map((t) => ({ id: t.name, label: label(t) }))} selected={(id) => own.selected.includes(id)} onPick={pickOwn} /> : <p className="hint">Akkauntingizda bizning ro'yxatda yo'q guruh topilmadi.</p>)}
+        </Section>
+      )}
+    </details>
+  );
+}
+
 // me — serverdagi foydalanuvchi (null — server bilan aloqa yo'q); draft — botdagi qoralamani ochish (?d=1)
 export function LoadFormPage({ me, scope, draft: wantDraft = false, onAuthLost }) {
   const online = Boolean(me);
   const areas = useMemo(() => shipperLoadAreas(scope), [scope]);
   const [form, setForm] = useState(() => withPhones(EMPTY, me?.loadPhones?.length ? me.loadPhones : me?.phone ? [me.phone] : []));
-  const [info, setInfo] = useState(null); // { used, limit, phones }
+  const [info, setInfo] = useState(null); // { used, limit, phones, plan, share }
   const [loading, setLoading] = useState(online);
   const [fromDraft, setFromDraft] = useState(false);
   const [error, setError] = useState(null); // { field, error }
@@ -324,9 +392,10 @@ export function LoadFormPage({ me, scope, draft: wantDraft = false, onAuthLost }
   return (
     <>
       <p className="lead">
-        Yukingizni yozing — mos haydovchilarga darhol boradi, ular sizga o'zlari qo'ng'iroq qilishadi.
-        {left != null && left <= 5 && ` 24 soatda yana ${Math.max(left, 0)} ta yuk yubora olasiz.`}
+        Yukingizni yozing — o'zimizning haydovchilarga darhol boradi, ular sizga o'zlari qo'ng'iroq qilishadi.
+        {info && ` 24 soatda yana ${Math.max(left, 0)} / ${info.limit} ta yuk yubora olasiz.`}
       </p>
+      {info?.share?.own && <SharePicker share={info.share} plan={info.plan} onSaved={(share) => setInfo((i) => ({ ...i, share }))} />}
       {outdated && <div className="notice">⚠️ Yuk berish server qayta ishga tushirilgach ishlaydi. Hozircha yukingizni botga oddiy xabar qilib yozing.</div>}
       {fromDraft && <div className="notice">✏️ Botga yozganingizdan to'ldirildi — tekshiring, kerak bo'lsa tuzating.</div>}
       {!online && !canSendData && (

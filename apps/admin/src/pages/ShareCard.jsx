@@ -58,27 +58,43 @@ function MasterSwitch({ settings: s, summary, onSaved }) {
 
 function SettingsForm({ settings: s, ourGroup, bot, onSaved }) {
   const notify = useToast();
-  const [form, setForm] = useState({ ...s, delayMin: Math.round(s.delaySec / 60) });
+  const [form, setForm] = useState({
+    ...s,
+    proDelaySec: s.proDelaySec ?? 30,
+    maxDelaySec: s.maxDelaySec ?? 0,
+    freeMaxTargets: s.freeMaxTargets ?? 5,
+    proMaxTargets: s.proMaxTargets ?? 20,
+  });
   const [busy, setBusy] = useState(false);
   const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
   const changed =
-    Number(form.delayMin) * 60 !== s.delaySec ||
+    Number(form.delaySec) !== s.delaySec ||
+    Number(form.proDelaySec) !== (s.proDelaySec ?? 30) ||
+    Number(form.maxDelaySec) !== (s.maxDelaySec ?? 0) ||
+    Number(form.freeMaxTargets) !== (s.freeMaxTargets ?? 5) ||
+    Number(form.proMaxTargets) !== (s.proMaxTargets ?? 20) ||
     Number(form.gapSec) !== s.gapSec ||
     Number(form.perDay) !== s.perDay ||
     Number(form.defaultGapMin) !== s.defaultGapMin ||
     form.footer !== s.footer ||
+    Boolean(form.own ?? true) !== Boolean(s.own ?? true) ||
     Boolean(form.groupLink) !== Boolean(s.groupLink);
   async function save(event) {
     event.preventDefault();
     setBusy(true);
     try {
       const saved = await put("/api/share/settings", {
-        delaySec: Number(form.delayMin) * 60,
+        delaySec: Number(form.delaySec),
+        proDelaySec: Number(form.proDelaySec),
+        maxDelaySec: Number(form.maxDelaySec),
+        freeMaxTargets: Number(form.freeMaxTargets),
+        proMaxTargets: Number(form.proMaxTargets),
         groupLink: Boolean(form.groupLink),
         gapSec: Number(form.gapSec),
         perDay: Number(form.perDay),
         defaultGapMin: Number(form.defaultGapMin),
         footer: form.footer,
+        own: Boolean(form.own ?? true),
       });
       notify("Saqlandi", "good");
       onSaved(saved);
@@ -91,8 +107,12 @@ function SettingsForm({ settings: s, ourGroup, bot, onSaved }) {
   return (
     <form className="share-settings" onSubmit={save}>
       <section>
-        <h5>⏱ Qachon yuboriladi</h5>
-        <Row label="Tashqi guruhlarga" note="E'lon berilgach shuncha vaqt faqat o'z foydalanuvchilarimizda turadi" value={form.delayMin} onChange={set("delayMin")} unit="daqiqadan keyin" />
+        <h5>⏱ Obuna bo'yicha tashqi tarqatish</h5>
+        <Row label="Free kechikishi" note="E'lon avval o'zimiznikilarda turadi, keyin ochiq guruhlarga (120 s = 2 daq)" value={form.delaySec} onChange={set("delaySec")} unit="soniya" />
+        <Row label="⭐ Pro kechikishi" note="Pro yuk beruvchi e'loni tashqariga qancha vaqtda chiqsin" value={form.proDelaySec} onChange={set("proDelaySec")} unit="soniya" />
+        <Row label="💎 Max kechikishi" note="Max darhol (0 soniya) va navbatda birinchi o'rinda" value={form.maxDelaySec} onChange={set("maxDelaySec")} unit="soniya" />
+        <Row label="Free guruhlar soni" note="Free foydalanuvchi uchun bitta e'lon ko'pi bilan nechta guruhga ketsin (0 — tashqariga chiqmaydi)" value={form.freeMaxTargets} onChange={set("freeMaxTargets")} unit="ta guruh" />
+        <Row label="⭐ Pro guruhlar soni" note="Pro foydalanuvchi uchun ko'pi bilan nechta guruhga ketsin (Max da cheklovsiz)" value={form.proMaxTargets} onChange={set("proMaxTargets")} unit="ta guruh" />
         <Row
           label="Bir guruhga ikki e'lon orasi"
           note="Har e'lon har guruhga bir marta yoziladi; bu — bitta guruhga ketma-ket ikki XIL e'lon orasidagi eng kam vaqt. O'zgartirilsa hamma guruhga qo'llanadi (keyin biror guruhda alohida o'zgartirsa bo'ladi). Guruhning o'zida Telegram cheklovi (sekin rejim) bo'lsa — o'sha ustun: e'lon cheklov tugashi bilan ketadi"
@@ -106,6 +126,13 @@ function SettingsForm({ settings: s, ourGroup, bot, onSaved }) {
         <h5>🛡 Akkaunt bloklanmasligi uchun</h5>
         <Row label="Har xil ikki e'lon orasi" note="Bir akkaunt istalgan ikki xabarni shundan tez yozmaydi" value={form.gapSec} onChange={set("gapSec")} unit="soniya" min={5} />
         <Row label="Bitta akkaunt 24 soatda" note="Shundan oshsa, ertagacha to'xtaydi" value={form.perDay} onChange={set("perDay")} unit="ta xabar" min={1} />
+      </section>
+      <section>
+        <h5>👤 Foydalanuvchining o'z guruhlari</h5>
+        <label className="check">
+          <input type="checkbox" checked={Boolean(form.own ?? true)} onChange={(e) => setForm((f) => ({ ...f, own: e.target.checked }))} /> Foydalanuvchi o'zi bog'lagan Telegram akkaunti nomidan o'zi a'zo guruhlarga yozdira olsin
+        </label>
+        <p className="muted small">Faqat o'zi rozilik bersa. Xabar havolasiz ketadi; chegaralar o'zgarmas: Free 3 / Pro 10 / Max 20 ta guruh, guruhlar orasi 45 soniya, sutkada 60 ta xabar.</p>
       </section>
       <section>
         <h5>✍️ Xabar matni</h5>
@@ -154,7 +181,7 @@ function GroupRow({ group, onChange }) {
   return (
     <li>
       <div className="share-row">
-        <Toggle checked={group.enabled} busy={busy} hideLabel ariaLabel="Shu guruhga jo'natilsin" onChange={(on) => run(() => save({ enabled: on }))} />
+        <Toggle checked={group.enabled} busy={busy} hideLabel ariaLabel="Shu guruhga jo'natilsin" onChange={(on) => run(() => save({ enabled: on, ...(!group.enabled && on && !group.minPlan ? { minPlan: group.closed ? "pro" : "free" } : !group.enabled && on && group.closed && group.minPlan === "free" ? { minPlan: "pro" } : {}) }))} />
         <div className="share-main">
           <b>{group.title ?? group.name}</b>{" "}
           <span className="muted small">
@@ -177,6 +204,18 @@ function GroupRow({ group, onChange }) {
         </div>
         {group.enabled && (
           <>
+            <select
+              aria-label="Obuna darajasi"
+              className="share-plan-select"
+              value={group.minPlan ?? "free"}
+              disabled={busy}
+              onChange={(e) => run(() => save({ minPlan: e.target.value }))}
+              title="Qaysi obunadan boshlab tarqatiladi"
+            >
+              <option value="free">Free+</option>
+              <option value="pro">⭐ Pro+</option>
+              <option value="max">💎 Max</option>
+            </select>
             <span className="with-unit share-gap" title="Shu guruhga ikki e'lon orasidagi eng kam vaqt">
               <input type="number" min="1" step="1" inputMode="numeric" value={gap} onChange={(e) => setGap(e.target.value)} onBlur={() => Number(gap) !== minutes(group.gapSec) && run(() => save({ gapMin: Number(gap) }))} />
               <span className="unit">daq</span>
@@ -287,7 +326,7 @@ export function ShareCard() {
           <b>E'lon beriladi</b> — yuk beruvchi ilova, Mini App yoki botda yozadi. Avval o'z foydalanuvchilarimiz oladi.
         </li>
         <li>
-          <b>{Math.round(s.delaySec / 60)} daqiqadan keyin</b> — pastda yoqilgan guruhlarga, tanlangan akkaunt nomidan yoziladi. Har guruhga <b>bir marta</b>.
+          <b>Obunaga qarab tarqatish</b> — yuk beruvchi guruhlarni o'zi tanlaydi yoki «hammasi»ni qoldiradi: Free ({s.delaySec} s dan keyin, ko'pi bilan {s.freeMaxTargets ?? 5} ta guruh), ⭐ Pro ({s.proDelaySec ?? 30} s dan keyin, {s.proMaxTargets ?? 20} ta), 💎 Max ({s.maxDelaySec ?? 0} s — darhol, cheklovsiz, navbatda 1-o'rinda). Bizning akkaunt a'zo bo'lmagan guruhiga — o'zi bog'lagan akkaunti nomidan.
         </li>
         <li>
           <b>Yangi guruh qo'shish</b> — akkauntni o'sha guruhga a'zo qiling: 30 daqiqagacha u akkaunt ostidagi ro'yxatda chiqadi, tugmasini yoqasiz. Yozsa bo'ladimi — tizim o'zi tekshiradi.

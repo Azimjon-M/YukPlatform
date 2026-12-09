@@ -6,7 +6,17 @@
 // Qoralama o'sha joyda — drivers.load_draft: botda boshlangani ilovada ham ko'rinadi va aksincha.
 // Javoblar HTMLsiz oddiy matn: ilova o'zi chizadi.
 import { extractPhones } from "@yuk/parser";
-import { SHIPPER_LOAD_LIMIT, formatContactPhone, placeText, routeInScope, scopeCountries, shipperLoadText } from "@yuk/shared";
+import {
+  canSelectShareTargets,
+  formatContactPhone,
+  placeText,
+  planOf,
+  routeInScope,
+  scopeCountries,
+  shipperDailyLimit,
+  shipperLimitText,
+  shipperLoadText,
+} from "@yuk/shared";
 
 export const DRAFT_TTL_MS = 60 * 60_000; // bot bilan bir xil
 export const MAX_DRAFT_LOADS = 5;
@@ -99,7 +109,9 @@ export function chatParser({ rules, ai = async () => null }) {
 const cardOf = (load) => shipperLoadText(load).split(" · ");
 
 // parse(text) → { ok, postType, loads, by } | null (AI band). store — @yuk/store
-export function createLoadChat({ store, parse, scope, now = Date.now, limit = SHIPPER_LOAD_LIMIT }) {
+export function createLoadChat({ store, parse, scope, now = Date.now, limit = null }) {
+  const limitFor = (user) => (limit != null ? limit : shipperDailyLimit(user));
+  const limitMsg = (user) => (limit != null ? CHAT_TEXT.limit(limit) : shipperLimitText(planOf(user)));
   const fresh = (draft) => (draft?.loads?.length && now() - (draft.at ?? 0) < DRAFT_TTL_MS ? draft : null);
   const current = (chatId) => fresh(store.loadDraft(chatId));
   const saved = (user) => (user?.loadPhones?.length ? user.loadPhones : user?.phone ? [user.phone] : []);
@@ -133,7 +145,7 @@ export function createLoadChat({ store, parse, scope, now = Date.now, limit = SH
         if (phones.length) return show(chatId, withPhones(draft, phones), user);
         if (text.trim().length < 25) return { ...viewOf(draft, user), text: CHAT_TEXT.badPhone };
       }
-      if (store.shipperPostCount(chatId) >= limit) return note(CHAT_TEXT.limit(limit));
+      if (store.shipperPostCount(chatId) >= limitFor(user)) return note(limitMsg(user));
       const editText = text.slice(0, 2000);
       const result = await parse(text);
       if (!result) return note(CHAT_TEXT.busy, { editText });
@@ -162,16 +174,17 @@ export function createLoadChat({ store, parse, scope, now = Date.now, limit = SH
       return show(chatId, withPhones(draft, phones), user);
     },
 
-    // → { ok: true, id } | { ok: false, reason: "stale" | "phone" | "limit" }
-    send(chatId, user, { sender = null } = {}) {
+    // → { ok: true, id, shareQueued } | { ok: false, reason: "stale" | "phone" | "limit" }
+    send(chatId, user, { sender = null, targets = null } = {}) {
       const draft = current(chatId);
       if (!draft) return { ok: false, reason: "stale" };
       if (draft.stage !== "confirm" || !draft.loads.every((load) => load.phones?.length)) return { ok: false, reason: "phone" };
-      if (store.shipperPostCount(chatId) >= limit) return { ok: false, reason: "limit" };
-      const { id } = store.addDirectPost({ chatId, text: draft.text, loads: draft.loads, via: "app", sender });
+      if (store.shipperPostCount(chatId) >= limitFor(user)) return { ok: false, reason: "limit" };
+      const picked = canSelectShareTargets(user) && Array.isArray(targets) ? targets : null;
+      const { id, shareQueued = 0 } = store.addDirectPost({ chatId, text: draft.text, loads: draft.loads, via: "app", sender, targets: picked });
       store.setLoadDraft(chatId, null);
       store.setLoadPhones(chatId, draft.loads[0].phones);
-      return { ok: true, id };
+      return { ok: true, id, shareQueued };
     },
 
     cancel(chatId) {

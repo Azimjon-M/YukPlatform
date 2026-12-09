@@ -205,6 +205,9 @@ export const saveRoute = (from, to, { notify = false } = {}) =>
 export const getLoadForm = () => request("GET", "/pub/me/load-form");
 // Yukni yuborish → { ok, id, load }. Xato maydon — ApiError.field. fromDraft — botdagi qoralama tuzatib yuborildi
 export const postLoad = (load, { fromDraft = false } = {}) => request("POST", "/pub/loads", { body: fromDraft ? { load, fromDraft: true } : { load } });
+// «📣 Tarqatish guruhlari»: e'lon qaysi guruhlarga ketsin (saqlanadi) → { share }. targets: null — hammasi | [...];
+// own — «mening nomimdan» roziligi; ownTargets — o'zi a'zo guruhlardan
+export const saveShare = (prefs) => request("PUT", "/pub/me/share", { body: prefs });
 
 // --- Admin («🛠 Boshqaruv»): server har safar admin ekanini tekshiradi, boshqalarga 403 ---
 export const getAdminOverview = () => request("GET", "/pub/admin/overview");

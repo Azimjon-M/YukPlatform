@@ -817,7 +817,15 @@ test("yuk berish: faqat yuk beruvchi; forma tekshiriladi; navbatga tushadi; raqa
   store.saveDriver(600, { role: "yuk_beruvchi", profile: null, phone: "+998900000009" });
   let form = await call("GET", "/pub/me/load-form", { token });
   assert.equal(form.status, 200);
-  assert.deepEqual(form.body, { draft: null, phones: ["+998900000009"], used: 0, limit: 20 });
+  assert.deepEqual({ draft: form.body.draft, phones: form.body.phones, used: form.body.used, limit: form.body.limit, plan: form.body.plan }, { draft: null, phones: ["+998900000009"], used: 0, limit: 10, plan: "free" });
+  assert.equal(form.body.share.delaySec, 120);
+  // «Tarqatish guruhlari»: tanlovni o'qish / saqlash; bo'sh so'rov — 400
+  const share = await call("GET", "/pub/me/share", { token });
+  assert.deepEqual([share.status, share.body.share.canSelect, share.body.share.selected, share.body.share.own.consent], [200, true, null, false]);
+  assert.equal((await call("PUT", "/pub/me/share", { token, body: {} })).status, 400);
+  const savedShare = await call("PUT", "/pub/me/share", { token, body: { targets: ["@yoq_guruh"], own: true, ownTargets: ["-100999000111"] } });
+  assert.deepEqual([savedShare.status, savedShare.body.share.selected, savedShare.body.share.own.consent, savedShare.body.share.own.selected], [200, [], true, []]);
+  assert.equal((await call("PUT", "/pub/me/share", { token, body: { targets: null, own: false } })).body.share.selected, null);
 
   // Xato maydon — 400 va qaysi maydon
   const bad = await call("POST", "/pub/loads", { token, body: { load: { ...FORM, phones: ["12 345"] } } });
@@ -852,11 +860,16 @@ test("yuk berish: faqat yuk beruvchi; forma tekshiriladi; navbatga tushadi; raqa
   store.setLoadDraft(600, { text: "...", loads: [sent.body.load], at: NOW - 2 * HOUR, stage: "confirm" });
   assert.equal((await call("GET", "/pub/me/load-form", { token })).body.draft, null);
 
-  // Chegara: 24 soatda 20 ta
-  for (let i = 0; i < 18; i++) store.addDirectPost({ chatId: 600, text: `yuk ${i}`, loads: [sent.body.load] });
+  // Chegara: obunaga qarab (Free 24 soatda 10 ta, Pro 30 ta, Max 100 ta)
+  assert.equal(form.body.limit, 10);
+  for (let i = 0; i < 8; i++) store.addDirectPost({ chatId: 600, text: `yuk ${i}`, loads: [sent.body.load] });
   const limit = await call("POST", "/pub/loads", { token, body: { load: FORM } });
   assert.deepEqual([limit.status, limit.body.code], [429, "limit"]);
-  assert.match(limit.body.error, /24 soatda 20 ta yuk/);
+  assert.match(limit.body.error, /24 soatda 10 ta yuk/);
+  // Pro bo'lsa chegarasi 30 ga kengayadi
+  store.saveDriver(600, { plan: "pro" });
+  const asPro = await call("POST", "/pub/loads", { token, body: { load: FORM } });
+  assert.equal(asPro.status, 201);
 });
 
 test("yuk beruvchining yuki haydovchilar ro'yxatida: «yuk egasidan» belgisi bor, uning chat id'si yo'q", async () => {
@@ -1261,4 +1274,46 @@ test("GET/POST /pub/me/sources — ilova va web'dan «➕ Guruh qo'shish»: ochi
   store.saveTgAccount("user_599_1", { status: "ok" });
   const invited = await call("POST", "/pub/me/sources", { ...APP, body: { link: "https://t.me/+AbCdEf12345" } });
   assert.deepEqual([invited.status, invited.body.kind, invited.body.hasAccount], [201, "queued", true]);
+});
+
+test("24 soatlik yangilash o'tish davri: chiqqanidan 24 soatgacha ishlaydi + X-App-Update; 24 soat o'tgach 426 update", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "yuk-apk-grace-"));
+  const releasedAt = NOW - 2 * HOUR; // 2 soat oldin chiqqan -> hali 22 soat bor
+  writeFileSync(path.join(dir, "yuk-ekspert-2.0.0.apk"), "APK2");
+  writeFileSync(
+    path.join(dir, "latest.json"),
+    JSON.stringify({ version: "2.0.0", versionCode: 20, file: "yuk-ekspert-2.0.0.apk", size: 4, builtAt: new Date(releasedAt).toISOString() }),
+  );
+  let clock = NOW;
+  const app = createPublicApp({ store, env, sessions, calls, scope: "qoshni", apkDir: dir, now: () => clock });
+  const srv = await new Promise((resolve) => {
+    const s = app.listen(0, "127.0.0.1", () => resolve(s));
+  });
+  try {
+    const url = `http://127.0.0.1:${srv.address().port}`;
+    const token = sessions.issue(555);
+    // 1. 2 soat o'tgan: /pub/app mandatory=false va remainingMs=22h
+    let r = await fetch(`${url}/pub/app`).then((x) => x.json());
+    assert.equal(r.android.mandatory, false);
+    assert.equal(r.android.remainingMs, 22 * HOUR);
+    assert.equal(r.android.deadlineAt, releasedAt + 24 * HOUR);
+    // Oddiy so'rov ishlaydi (426 emas) va X-App-Update sarlavhasini qaytaradi
+    const okRes = await fetch(`${url}/pub/me`, { headers: { authorization: `Bearer ${token}`, "x-app-version": "19" } });
+    assert.equal(okRes.status, 200);
+    assert.match(okRes.headers.get("x-app-update") ?? "", /^20;2\.0\.0;/);
+
+    // 2. 24 soat o'tganidan keyin -> majburiy 426 update
+    clock = releasedAt + 24 * HOUR + 1000;
+    r = await fetch(`${url}/pub/app`).then((x) => x.json());
+    assert.equal(r.android.mandatory, true);
+    assert.equal(r.android.remainingMs, 0);
+    const blocked = await fetch(`${url}/pub/me`, { headers: { authorization: `Bearer ${token}`, "x-app-version": "19" } });
+    assert.equal(blocked.status, 426);
+    assert.equal((await blocked.json()).code, "update");
+    // Yangi versiyaga hamon ruxsat
+    const fresh = await fetch(`${url}/pub/me`, { headers: { authorization: `Bearer ${token}`, "x-app-version": "20" } });
+    assert.equal(fresh.status, 200);
+  } finally {
+    await new Promise((resolve) => srv.close(resolve));
+  }
 });

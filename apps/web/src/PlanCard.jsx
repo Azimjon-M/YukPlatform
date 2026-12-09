@@ -5,9 +5,9 @@ import { openExternal, openLink } from "./telegram.js";
 import { Section } from "./ui.jsx";
 
 const PLAN_SUMMARY = {
-  free: "Ochiq guruhlardagi matnli e'lonlar · 30 tagacha guruh tanlash · e'lon ~30 soniyada.",
-  pro: "Ovozli e'lonlar + o'z Telegram akkauntingizdagi yopiq guruhlar · 100 tagacha guruh · e'lon ~20 soniyada (Free'dan 10 soniya oldin).",
-  max: "Barcha ochiq va yopiq guruhlar · ovozli e'lonlar · 300 tagacha guruh · e'lon birinchi bo'lib sizda (odatda 10 soniya ichida).",
+  free: "Ochiq guruhlardagi matnli e'lonlar · 30 ta guruh · yuk berish: kuniga 10 ta (tashqi guruhlarga 2 daq keyin).",
+  pro: "Ovozli e'lonlar + o'z yopiq guruhlaringiz · 100 ta guruh (~20 s) · yuk berish: kuniga 30 ta, 20 ta guruhga 30 s da tarqatish.",
+  max: "Hamma ochiq va yopiq guruhlar · 300 ta guruh (10 s ichida) · yuk berish: kuniga 100 ta, barcha/tanlangan guruhlarga darhol.",
 };
 
 export function PlanCard({ me }) {

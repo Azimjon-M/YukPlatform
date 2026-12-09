@@ -69,12 +69,12 @@ import {
   agentDailyLimit,
   agentLimitText,
   canSendVoiceChat,
+  canSelectShareTargets,
   BLOCKED_TEXT,
   FEED_MODES,
   FEED_SOURCES_MAX,
   KIND_MATCHERS,
   KIND_ROLE,
-  SHIPPER_LOAD_LIMIT,
   applyRoute,
   banText,
   distanceKm,
@@ -84,6 +84,8 @@ import {
   OWNER_CONTACT,
   PLANS,
   planOf,
+  shipperDailyLimit,
+  shipperLimitText,
   sourcesLimitText,
   parseAdminIds,
   phoneText,
@@ -109,7 +111,7 @@ import {
   withPrevFeed,
   withRoute,
 } from "@yuk/shared";
-import { APK_PATH, APP_LOGIN_TTL_MS, CHAT_AUDIO_DIR, DEFAULT_PLAN_SETTINGS, MAIN_TG_ACCOUNT, PUSH_TOKEN, WEEK_DAYS, readRelease } from "@yuk/store";
+import { APK_PATH, APP_LOGIN_TTL_MS, CHAT_AUDIO_DIR, DEFAULT_PLAN_SETTINGS, MAIN_TG_ACCOUNT, PUSH_TOKEN, WEEK_DAYS, readRelease, releaseUpdateState } from "@yuk/store";
 import { clientIp } from "./clientIp.js";
 import { createFeedList } from "./feedList.js";
 import { landingPage } from "./landing.js";
@@ -405,6 +407,7 @@ export function createPublicApp({ store, env = process.env, sessions, calls = nu
     res.set({
       "access-control-allow-origin": "*",
       "access-control-allow-headers": "authorization, content-type, ngrok-skip-browser-warning, x-app-version, x-device-name",
+      "access-control-expose-headers": "x-app-update",
       "access-control-allow-methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
       "access-control-max-age": "600",
       "cache-control": "no-store",
@@ -427,7 +430,14 @@ export function createPublicApp({ store, env = process.env, sessions, calls = nu
     const code = Number(req.get("x-app-version"));
     if (!code || /^\/(app|health|config)(\/|$)/.test(req.path)) return next();
     const apk = latestApk();
-    if (apk && code < apk.versionCode) return next(httpError(426, `Ilovaning yangi versiyasi chiqdi (${apk.version}) — yangilang`, "update"));
+    const state = releaseUpdateState(apk, code, now());
+    if (state.outdated) {
+      if (state.mandatory) {
+        return next(httpError(426, `Ilovaning yangi versiyasi chiqdi (${apk.version}) — yangilang`, "update"));
+      }
+      // 24 soatlik o'tish davri: ilova ishlayveradi, lekin sarlavha orqali yangi versiya muddatini oladi
+      res.setHeader("X-App-Update", `${apk.versionCode};${apk.version};${state.deadlineAt};${state.remainingMs}`);
+    }
     next();
   });
 
@@ -467,8 +477,25 @@ export function createPublicApp({ store, env = process.env, sessions, calls = nu
   // Android ilova: versiya va yuklab olish (kirishsiz — havolani istalgan brauzerda ochsa bo'ladi)
   pub.get("/app", (req, res) => {
     const apk = apkDir ? readRelease(apkDir) : null;
+    const time = now();
+    const remainingMs = apk ? Math.max(0, apk.deadlineAt - time) : 0;
     res.set("cache-control", "no-cache").json({
-      android: apk ? { version: apk.version, versionCode: apk.versionCode, size: apk.size, sha256: apk.sha256, builtAt: apk.builtAt, url: APK_PATH } : null,
+      android: apk
+        ? {
+            version: apk.version,
+            versionCode: apk.versionCode,
+            size: apk.size,
+            sha256: apk.sha256,
+            builtAt: apk.builtAt,
+            releasedAt: apk.releasedAt,
+            deadlineAt: apk.deadlineAt,
+            graceMs: apk.graceMs,
+            mandatory: remainingMs === 0,
+            remainingMs,
+            serverNow: time,
+            url: APK_PATH,
+          }
+        : null,
     });
   });
   pub.get("/app/android", (req, res) => {
@@ -1110,35 +1137,68 @@ export function createPublicApp({ store, env = process.env, sessions, calls = nu
   };
 
   // Formani ochganda: draft — botga yozgan, tasdiqlanmagan yuk (bot uni «✏️ Formada tuzatish» bilan shu yerga yuboradi);
-  // phones — oxirgi yukdagi raqamlar, bo'lmasa o'zi ulashgan raqam; used — 24 soatda nechta yubordi
+  // phones — oxirgi yukdagi raqamlar, bo'lmasa o'zi ulashgan raqam; used — 24 soatda nechta yubordi; limit/share — obunaga qarab
+  const shareInfo = (user) => (store.sharePlanOptions ? store.sharePlanOptions(planOf(user), user.chatId) : null);
+  // «Tarqatish guruhlari» (2026-12-09, Azimjon: «haydovchidagi filtr kabi e'lon beruvchi ham o'z guruhlarini belgilab yoki
+  // hammasini tanlab jo'natsin»). GET — ro'yxat va saqlangan tanlov; PUT — saqlash:
+  //   targets: null (hammasi) | ["@guruh", …] — bizning akkaunt yozadigan guruhlardan;
+  //   own: true/false — «mening nomimdan guruhlarimga yozilsin» roziligi; ownTargets: [...] — o'zi a'zo guruhlardan.
+  // Begona nom va obuna chegarasidan ortig'i saqlanmaydi (store.setSharePrefs) — javobda haqiqiy saqlangan holat qaytadi.
+  // Rol tekshirilmaydi: ilovadagi «E'lon berish» chati ham har ikki rolga ochiq
+  pub.get("/me/share", (req, res) => {
+    res.json({ share: shareInfo(req.driver) });
+  });
+  pub.put("/me/share", (req, res) => {
+    const body = req.body ?? {};
+    const list = (value) => (Array.isArray(value) ? value.filter((x) => typeof x === "string").slice(0, 500) : undefined);
+    const patch = {
+      targets: body.targets === null ? null : list(body.targets),
+      own: typeof body.own === "boolean" ? body.own : undefined,
+      ownTargets: list(body.ownTargets),
+    };
+    if (patch.targets === undefined && patch.own === undefined && patch.ownTargets === undefined) throw httpError(400, "Nima o'zgarishi yozilmagan");
+    res.json({ share: store.setSharePrefs(req.driver.chatId, patch, planOf(req.driver)) });
+  });
   pub.get("/me/load-form", (req, res) => {
     shipperOnly(req.driver);
     const { chatId } = req.driver;
     const draft = store.loadDraft(chatId);
     const fresh = draft?.loads?.length && now() - (draft.at ?? 0) < HOUR ? draft : null;
     const phones = req.driver.loadPhones?.length ? req.driver.loadPhones : req.driver.phone ? [req.driver.phone] : [];
+    const plan = planOf(req.driver);
     res.json({
       draft: fresh ? shipperLoadForm(fresh.loads[0], scope) : null,
       phones,
       used: store.shipperPostCount(chatId),
-      limit: SHIPPER_LOAD_LIMIT,
+      limit: shipperDailyLimit(req.driver),
+      plan,
+      share: shareInfo(req.driver),
     });
   });
 
   // Yukni yuborish. Navbatga yoziladi (posts jadvali, guruh e'loni kabi) — haydovchilarga bot ishchisi yuboradi (u boshqa
-  // jarayon: bu server uni chaqira olmaydi, ishchi navbatni har 5 soniyada ko'radi). Natijani bot chatga yozadi
+  // jarayon: bu server uni chaqira olmaydi, ishchi navbatni har 5 soniyada ko'radi). Max foydalanuvchi targets[] tanlay oladi
   pub.post("/loads", (req, res) => {
     shipperOnly(req.driver);
     const { chatId } = req.driver;
-    if (store.shipperPostCount(chatId) >= SHIPPER_LOAD_LIMIT) {
-      throw httpError(429, `24 soatda ${SHIPPER_LOAD_LIMIT} ta yuk yubordingiz — bu chegara. Keyingisini birozdan keyin yuboring`, "limit");
+    const limit = shipperDailyLimit(req.driver);
+    if (store.shipperPostCount(chatId) >= limit) {
+      throw httpError(429, shipperLimitText(planOf(req.driver)), "limit");
     }
     const { load, error, field } = sanitizeShipperLoad(req.body?.load, { scope });
     if (error) return res.status(400).json({ error, field: field ?? null });
-    const { id } = store.addDirectPost({ chatId, text: shipperLoadText(load), loads: [load], via: "web", sender: telegramUsername(req.driver.username) });
+    const targets = canSelectShareTargets(req.driver) && Array.isArray(req.body?.targets) ? req.body.targets : null;
+    const { id, shareQueued = 0 } = store.addDirectPost({
+      chatId,
+      text: shipperLoadText(load),
+      loads: [load],
+      via: "web",
+      sender: telegramUsername(req.driver.username),
+      targets,
+    });
     store.setLoadPhones(chatId, load.phones);
     if (req.body?.fromDraft === true) store.setLoadDraft(chatId, null); // botdagi qoralama formada tuzatib yuborildi
-    res.status(201).json({ ok: true, id, load });
+    res.status(201).json({ ok: true, id, load, shareQueued });
   });
 
   // --- Ilova «📝 E'lon berish» chati ---
@@ -1167,7 +1227,12 @@ export function createPublicApp({ store, env = process.env, sessions, calls = nu
       if (result.done) say(chatId, result.text);
     }
   }
-  const quota = (chatId) => ({ used: store.shipperPostCount(chatId), limit: SHIPPER_LOAD_LIMIT });
+  const quota = (user) => ({
+    used: store.shipperPostCount(user.chatId),
+    limit: shipperDailyLimit(user),
+    plan: planOf(user),
+    share: shareInfo(user),
+  });
 
   // E'lon berish — faqat a'zolarga: yozish, ovoz, raqam, yuborish (o'qish va bekor qilish ochiq)
   pub.use("/me/load-chat", (req, res, next) => {
@@ -1193,7 +1258,7 @@ export function createPublicApp({ store, env = process.env, sessions, calls = nu
     const { chatId } = req.driver;
     settleResults(chatId);
     const after = Number(req.query.after) || 0;
-    res.json({ intro: CHAT_TEXT.intro, messages: chatView(chatId, store.chatMessages(chatId, 100)).filter((m) => m.id > after), ...quota(chatId), member: membershipOf(req.botDriver ?? req.driver) });
+    res.json({ intro: CHAT_TEXT.intro, messages: chatView(chatId, store.chatMessages(chatId, 100)).filter((m) => m.id > after), ...quota(req.driver), member: membershipOf(req.botDriver ?? req.driver) });
   });
   pub.post("/me/load-chat", limited("parse", "parseDay"), async (req, res) => {
     const { chatId } = req.driver;
@@ -1202,7 +1267,7 @@ export function createPublicApp({ store, env = process.env, sessions, calls = nu
     if (text.length > 3000) throw httpError(400, "Matn juda uzun — 3000 belgigacha yozing");
     const me = fromMe(chatId, text);
     said(chatId, await chat.read(chatId, text, req.driver));
-    res.json({ messages: chatView(chatId, store.chatMessages(chatId, 100)).filter((m) => m.id >= me.id), ...quota(chatId) });
+    res.json({ messages: chatView(chatId, store.chatMessages(chatId, 100)).filter((m) => m.id >= me.id), ...quota(req.driver) });
   });
   // Ovozli e'lon: ilova yozib olgan audio (AAC) saqlanadi (keyin o'zi ham, boshqa telefondan ham eshitadi) → Gemini matnga
   // o'giradi (server.js transcribeVoice) → matn kabi davom etadi. Sarlavha X-Duration-Ms — necha ms
@@ -1231,7 +1296,7 @@ export function createPublicApp({ store, env = process.env, sessions, calls = nu
       else if (!view) say(chatId, "🙂 Ovozingizni tushuna olmadim. Qaytadan, aniqroq aytib ko'ring yoki yozib yuboring: qayerdan, qayerga, nima yuk va necha tonna.");
       else said(chatId, view);
     } else said(chatId, view);
-    res.json({ messages: chatView(chatId, store.chatMessages(chatId, 100)).filter((m) => m.id >= me.id), ...quota(chatId) });
+    res.json({ messages: chatView(chatId, store.chatMessages(chatId, 100)).filter((m) => m.id >= me.id), ...quota(req.driver) });
   });
   // Ovozli xabarning o'zi (tinglash uchun) — faqat o'z chatidagi
   pub.get("/me/load-chat/audio/:id", (req, res) => {
@@ -1249,31 +1314,33 @@ export function createPublicApp({ store, env = process.env, sessions, calls = nu
     if (!view) throw httpError(409, CHAT_TEXT.stale, "stale");
     const me = fromMe(chatId, `📞 ${phone}`);
     if (view.stage === "confirm" && req.body?.send === true) {
-      const sent = chat.send(chatId, req.driver, { sender: telegramUsername(req.driver.username) });
+      const targets = Array.isArray(req.body?.targets) ? req.body.targets : null;
+      const sent = chat.send(chatId, req.driver, { sender: telegramUsername(req.driver.username), targets });
       if (sent.ok) say(chatId, CHAT_TEXT.sending, { postId: sent.id, cards: view.cards });
-      else if (sent.reason === "limit") say(chatId, CHAT_TEXT.limit(SHIPPER_LOAD_LIMIT));
+      else if (sent.reason === "limit") say(chatId, shipperLimitText(planOf(req.driver)));
       else said(chatId, view);
     } else said(chatId, view);
-    res.json({ messages: chatView(chatId, store.chatMessages(chatId, 100)).filter((m) => m.id >= me.id), ...quota(chatId) });
+    res.json({ messages: chatView(chatId, store.chatMessages(chatId, 100)).filter((m) => m.id >= me.id), ...quota(req.driver) });
   });
   pub.post("/me/load-chat/send", (req, res) => {
     const { chatId } = req.driver;
-    const sent = chat.send(chatId, req.driver, { sender: telegramUsername(req.driver.username) });
+    const targets = Array.isArray(req.body?.targets) ? req.body.targets : null;
+    const sent = chat.send(chatId, req.driver, { sender: telegramUsername(req.driver.username), targets });
     if (!sent.ok) {
-      if (sent.reason === "limit") throw httpError(429, CHAT_TEXT.limit(SHIPPER_LOAD_LIMIT), "limit");
+      if (sent.reason === "limit") throw httpError(429, shipperLimitText(planOf(req.driver)), "limit");
       if (sent.reason === "phone") throw httpError(409, "Avval raqamni yozing", "phone");
       throw httpError(409, CHAT_TEXT.stale, "stale");
     }
     const me = fromMe(chatId, "✅ Yuborish");
     say(chatId, CHAT_TEXT.sending, { postId: sent.id });
-    res.json({ messages: chatView(chatId, store.chatMessages(chatId, 100)).filter((m) => m.id >= me.id), ...quota(chatId) });
+    res.json({ messages: chatView(chatId, store.chatMessages(chatId, 100)).filter((m) => m.id >= me.id), ...quota(req.driver) });
   });
   pub.delete("/me/load-chat", (req, res) => {
     const { chatId } = req.driver;
     chat.cancel(chatId);
     const me = fromMe(chatId, "❌ Bekor qilish");
     say(chatId, CHAT_TEXT.cancelled);
-    res.json({ messages: chatView(chatId, store.chatMessages(chatId, 100)).filter((m) => m.id >= me.id), ...quota(chatId) });
+    res.json({ messages: chatView(chatId, store.chatMessages(chatId, 100)).filter((m) => m.id >= me.id), ...quota(req.driver) });
   });
 
   // --- Shaxsiy chatlar (Telegramdan tashqari, @username orqali qidiruv va yozishma) ---
@@ -1636,6 +1703,7 @@ export function createPublicApp({ store, env = process.env, sessions, calls = nu
   // Web ilovaning o'zi (npm run web:build → apps/web/dist): shu server orqali http://localhost:3001
   const index = webDist ? path.join(webDist, "index.html") : null;
   if (index && existsSync(index)) {
+    const assetsDir = path.join(webDist, "assets");
     app.use(
       express.static(webDist, {
         index: false,
@@ -1643,6 +1711,12 @@ export function createPublicApp({ store, env = process.env, sessions, calls = nu
         setHeaders: (res, file) => res.set("cache-control", file.endsWith(".html") ? "no-cache" : "public, max-age=604800, immutable"),
       }),
     );
+    // Eski keshlangan ./assets/... so'rovlari chuqur sluglarda (/a/b/assets/...) ham ishlasin
+    app.get(/^\/(?!pub(\/|$)).*\/assets\/([^/]+)$/, (req, res, next) => {
+      const target = path.join(assetsDir, path.basename(req.params[1] ?? ""));
+      if (!existsSync(target)) return next();
+      res.set("cache-control", "public, max-age=604800, immutable").sendFile(target);
+    });
     app.get(/^\/(?!pub(\/|$)).*/, (req, res) => res.set("cache-control", "no-cache").sendFile(index));
   } else {
     app.get("/", (req, res) => res.status(503).type("text").send("Web hali yig'ilmagan. YukPlatform papkasida: npm start (yoki npm run web:build)"));
