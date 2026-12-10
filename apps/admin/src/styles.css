@@ -4945,3 +4945,20 @@ form.list-toolbar {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* Dinamik forma: obuna / muddat tanlash chiplari (PromosPage PricePicker) */
+.promo-picks {
+  flex-wrap: wrap;
+  align-items: center;
+  margin: 4px 0 0;
+  overflow: visible;
+}
+
+.promo-picks .chip:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.promo-days {
+  width: 120px;
+}

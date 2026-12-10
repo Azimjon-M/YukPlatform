@@ -98,6 +98,17 @@ test("chegirma: faqat o'z vaqtida amaldagi narxni tushiradi; chek chegirmali sum
   assert.equal(store.planSettings().prices.pro, 49_000, "tugadi");
 });
 
+test("sovg'a Max: Free → Max; Pro'si bor odamga o'z Pro'si uzayadi (qolgan kunlari yo'qolmaydi)", () => {
+  const { store, now } = setup();
+  store.claimPayment({ chatId: 2, plan: "pro", amount: 49_000, sure: true });
+  const { promo } = store.savePromo(base(now() - HOUR, { kind: "gift", giftDays: 3, giftPlan: "max" }));
+  assert.equal(promo.giftPlan, "max");
+  assert.deepEqual(store.claimPromoSend(promo.id, 1), { plan: "max", until: now() + 3 * DAY });
+  assert.equal(store.getDriver(1).plan, "max");
+  assert.deepEqual(store.claimPromoSend(promo.id, 2), { plan: "pro", until: now() + 33 * DAY });
+  assert.equal(store.savePromo(base(now() + HOUR, { kind: "gift", giftDays: 3 })).promo.giftPlan, "pro", "tanlanmasa — Pro");
+});
+
 test("sinov so'rovi bir marta olinadi; o'chirilgan aksiya bilan yuborilganlar ro'yxati ham ketadi", () => {
   const { store, now } = setup();
   const { promo } = store.savePromo(base(now()));

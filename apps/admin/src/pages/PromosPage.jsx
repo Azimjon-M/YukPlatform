@@ -10,7 +10,7 @@ import { Async, Badge, Button, Card, ConfirmDialog, Empty, ExpandRow, Field, Pag
 const TITLE_MAX = 120;
 const TEXT_MAX = 850;
 const KINDS = [
-  { id: "gift", icon: "🎁", label: "Sovg'a obuna", hint: "Xabar bilan birga Pro obuna beriladi (Free → Pro; muddatli obunasi borlarga ustiga qo'shiladi)" },
+  { id: "gift", icon: "🎁", label: "Sovg'a obuna", hint: "Xabar bilan birga Pro yoki Max obuna sovg'a qilinadi" },
   { id: "discount", icon: "🔥", label: "Chegirma", hint: "Belgilangan vaqt oralig'ida obuna narxi tushadi — sayt, Mini App va yordamchi shu narxni qabul qiladi" },
   { id: "notice", icon: "📣", label: "Faqat xabar", hint: "Hech narsa o'zgarmaydi — faqat e'lon yuboriladi (yangilik, tanlov, eslatma)" },
 ];
@@ -31,6 +31,59 @@ const PRICE_FIELDS = [
   { key: "max", group: "prices", plan: "max", label: "💎 Max — oylik" },
   { key: "weekMax", group: "week", plan: "max", label: "💎 Max — haftalik" },
 ];
+const PLAN_LABEL = { pro: "⭐ Pro", max: "💎 Max" };
+const GIFT_DAYS = [3, 7, 14, 30];
+const NO_PRICES = { pro: "", weekPro: "", max: "", weekMax: "" };
+
+// Dinamik narx tanlagich (chegirma va promokod): avval qaysi obuna / muddat arzonlashishi tanlanadi — faqat tanlanganining
+// narx maydoni chiqadi. Odatdagi narxi belgilanmagan obuna tanlanmaydi. value — { pro, weekPro, max, weekMax } (matn)
+function PricePicker({ base, value, onChange }) {
+  const [open, setOpen] = useState(() => new Set(PRICE_FIELDS.filter((p) => value[p.key] !== "" && value[p.key] != null).map((p) => p.key)));
+  const toggle = (key) => {
+    const next = new Set(open);
+    if (next.has(key)) {
+      next.delete(key);
+      onChange({ ...value, [key]: "" }); // olib tashlangan obuna narxi o'zgarmaydi
+    } else next.add(key);
+    setOpen(next);
+  };
+  return (
+    <>
+      <div className="field-wide">
+        <span className="field-label">Qaysi obunaga? (bir nechtasini tanlash mumkin)</span>
+        <div className="chips promo-picks">
+          {PRICE_FIELDS.map((p) => {
+            const normal = base?.[p.group]?.[p.plan] || 0;
+            return (
+              <button key={p.key} type="button" aria-pressed={open.has(p.key)} disabled={!normal} title={normal ? `odatda ${formatNumber(normal)} so'm` : "Odatdagi narxi belgilanmagan («Obuna sozlamalari»)"} className={`chip ${open.has(p.key) ? "is-active" : ""}`} onClick={() => toggle(p.key)}>
+                {p.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+      {PRICE_FIELDS.filter((p) => open.has(p.key)).map((p) => {
+        const normal = base?.[p.group]?.[p.plan] || 0;
+        const n = Number(value[p.key]) || 0;
+        const off = n > 0 && n < normal ? Math.round((1 - n / normal) * 100) : null;
+        return (
+          <Field key={p.key} label={`${p.label} *`}>
+            <span className="with-unit">
+              <input type="number" min="1" max={normal - 1} step="1000" inputMode="numeric" required value={value[p.key]} onChange={(e) => onChange({ ...value, [p.key]: e.target.value })} placeholder={String(Math.round((normal * 0.6) / 1000) * 1000)} />
+              <span className="unit">so'm</span>
+            </span>
+            <span className="muted small">
+              odatda {formatNumber(normal)} so'm{off != null ? ` · −${off}%` : n >= normal ? " · odatdagidan arzon bo'lishi kerak" : ""}
+            </span>
+          </Field>
+        );
+      })}
+      {open.size === 0 && <p className="muted small field-wide">Kamida bitta obunani tanlang — narx maydoni shunda chiqadi.</p>}
+    </>
+  );
+}
+const pricesBody = (v) => ({ prices: { pro: Number(v.pro) || 0, max: Number(v.max) || 0 }, week: { pro: Number(v.weekPro) || 0, max: Number(v.weekMax) || 0 } });
+
 const kindOf = (id) => KINDS.find((k) => k.id === id) ?? KINDS[2];
 
 // <input type="datetime-local"> qiymati ↔ vaqt (ms). Brauzer shu kompyuterning vaqt mintaqasida ko'rsatadi
@@ -42,7 +95,7 @@ const toInput = (ms) => {
 };
 const fromInput = (text) => (text ? new Date(text).getTime() : null);
 
-const blank = () => ({ kind: "gift", title: "", text: "", audience: "all", startAt: toInput(Date.now() + 10 * 60_000), endAt: "", giftDays: 7, pro: "", weekPro: "", max: "", weekMax: "" });
+const blank = () => ({ kind: "gift", title: "", text: "", audience: "all", startAt: toInput(Date.now() + 10 * 60_000), endAt: "", giftDays: 7, giftPlan: "pro", ...NO_PRICES });
 const formOf = (promo) => ({
   kind: promo.kind,
   title: promo.title,
@@ -51,6 +104,7 @@ const formOf = (promo) => ({
   startAt: toInput(promo.startAt),
   endAt: toInput(promo.endAt),
   giftDays: promo.giftDays ?? 7,
+  giftPlan: promo.giftPlan ?? "pro",
   pro: promo.prices?.prices.pro || "",
   weekPro: promo.prices?.week.pro || "",
   max: promo.prices?.prices.max || "",
@@ -74,7 +128,7 @@ function Preview({ title, text, image, gift }) {
         <b>{title || "Sarlavha"}</b>
         {"\n\n"}
         {text || "Matn"}
-        {gift ? `\n\n🎁 ⭐ Pro obunangiz … gacha faol.` : ""}
+        {gift ? `\n\n🎁 ${PLAN_LABEL[gift] ?? PLAN_LABEL.pro} obunangiz … gacha faol.` : ""}
       </div>
     </div>
   );
@@ -102,7 +156,8 @@ function PromoForm({ editing, base, onDone, onCancel }) {
         startAt: fromInput(form.startAt),
         endAt: fromInput(form.endAt),
         giftDays: Number(form.giftDays),
-        prices: { prices: { pro: Number(form.pro) || 0, max: Number(form.max) || 0 }, week: { pro: Number(form.weekPro) || 0, max: Number(form.weekMax) || 0 } },
+        giftPlan: form.giftPlan,
+        prices: pricesBody(form),
       };
       const saved = editing ? await put(`/api/promos/${editing.id}`, body) : await post("/api/promos", body);
       if (file) await uploadImage(saved.id, file);
@@ -153,35 +208,47 @@ function PromoForm({ editing, base, onDone, onCancel }) {
             </select>
           </Field>
           {form.kind === "gift" && (
-            <Field label="Sovg'a muddati">
-              <span className="with-unit">
-                <input type="number" min="1" max="366" required value={form.giftDays} onChange={set("giftDays")} />
-                <span className="unit">kun Pro</span>
-              </span>
-            </Field>
-          )}
-          {form.kind === "discount" &&
-            PRICE_FIELDS.map((p) => {
-              const normal = base?.[p.group]?.[p.plan] || 0;
-              return (
-                <Field key={p.key} label={p.label}>
-                  <span className="with-unit">
-                    <input type="number" min="0" step="1000" inputMode="numeric" disabled={!normal} value={form[p.key]} onChange={set(p.key)} placeholder={normal ? "chegirmasiz" : "narx yo'q"} />
-                    <span className="unit">so'm</span>
+            <>
+              <div className="field-wide">
+                <span className="field-label">Qaysi obuna sovg'a qilinadi?</span>
+                <div className="chips promo-picks" role="radiogroup" aria-label="Sovg'a obuna">
+                  {["pro", "max"].map((plan) => (
+                    <button key={plan} type="button" role="radio" aria-checked={form.giftPlan === plan} className={`chip ${form.giftPlan === plan ? "is-active" : ""}`} onClick={() => setForm((f) => ({ ...f, giftPlan: plan }))}>
+                      {PLAN_LABEL[plan]}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="field-wide">
+                <span className="field-label">Necha kunga?</span>
+                <div className="chips promo-picks">
+                  {GIFT_DAYS.map((d) => (
+                    <button key={d} type="button" aria-pressed={Number(form.giftDays) === d} className={`chip ${Number(form.giftDays) === d ? "is-active" : ""}`} onClick={() => setForm((f) => ({ ...f, giftDays: d }))}>
+                      {d} kun
+                    </button>
+                  ))}
+                  <span className="with-unit promo-days">
+                    <input type="number" min="1" max="366" required aria-label="Boshqa muddat (kun)" value={form.giftDays} onChange={set("giftDays")} />
+                    <span className="unit">kun</span>
                   </span>
-                  <span className="muted small">{normal ? `odatda ${formatNumber(normal)} so'm` : "odatdagi narx belgilanmagan"}</span>
-                </Field>
-              );
-            })}
+                </div>
+              </div>
+              <p className="muted small field-wide">
+                Free'dagi foydalanuvchi {form.giftDays || "…"} kunga {PLAN_LABEL[form.giftPlan]} oladi. Muddatli pulli obunasi bor odamga o'z obunasining ustiga {form.giftDays || "…"} kun qo'shiladi (qolgan kunlari yo'qolmasin); muddatsiz
+                obunasi borlarga yuborilmaydi.
+              </p>
+            </>
+          )}
+          {form.kind === "discount" && <PricePicker base={base} value={form} onChange={(v) => setForm((f) => ({ ...f, ...v }))} />}
           <p className="muted small field-wide">
             {form.kind === "discount"
-              ? "Chegirma «Boshlanish»dan «Tugash»gacha amal qiladi; bo'sh qoldirilgan narx o'zgarmaydi. Xabar boshlanishda yuboriladi, tugaguncha raqamini endi ulashganlar ham oladi."
+              ? "Chegirma «Boshlanish»dan «Tugash»gacha amal qiladi; tanlanmagan obunaning narxi o'zgarmaydi. Xabar boshlanishda yuboriladi, tugaguncha raqamini endi ulashganlar ham oladi."
               : form.endAt
                 ? "Tugash vaqtigacha raqamini endi ulashgan (yangi mos bo'lgan) foydalanuvchilar ham oladi."
                 : "Tugash belgilanmasa — boshlanish paytidagi mos foydalanuvchilarga bir marta yuboriladi va tugaydi."}
           </p>
         </div>
-        <Preview title={form.title} text={form.text} image={localImage} gift={form.kind === "gift"} />
+        <Preview title={form.title} text={form.text} image={localImage} gift={form.kind === "gift" ? form.giftPlan : null} />
       </div>
 
       <div className="promo-actions">
@@ -205,6 +272,7 @@ function CodeForm({ base, onDone }) {
   const notify = useToast();
   const empty = { code: "", note: "", startAt: "", endAt: "", maxUses: "", pro: "", weekPro: "", max: "", weekMax: "" };
   const [form, setForm] = useState(empty);
+  const [pickerKey, setPickerKey] = useState(0); // saqlangach tanlovlar ham tozalanadi
   const [busy, setBusy] = useState(false);
   const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
   async function save(event) {
@@ -217,10 +285,11 @@ function CodeForm({ base, onDone }) {
         startAt: fromInput(form.startAt),
         endAt: fromInput(form.endAt),
         maxUses: form.maxUses === "" ? null : Number(form.maxUses),
-        prices: { prices: { pro: Number(form.pro) || 0, max: Number(form.max) || 0 }, week: { pro: Number(form.weekPro) || 0, max: Number(form.weekMax) || 0 } },
+        prices: pricesBody(form),
       });
       notify("Promokod yaratildi — yordamchi akkaunt uni darhol qabul qiladi", "good");
       setForm(empty);
+      setPickerKey((k) => k + 1);
       onDone();
     } catch (e) {
       notify(e.message, "critical");
@@ -249,18 +318,7 @@ function CodeForm({ base, onDone }) {
         <Field label="Tugash (bo'sh — muddatsiz)">
           <input type="datetime-local" value={form.endAt} min={form.startAt} onChange={set("endAt")} />
         </Field>
-        {PRICE_FIELDS.map((p) => {
-          const normal = base?.[p.group]?.[p.plan] || 0;
-          return (
-            <Field key={p.key} label={p.label}>
-              <span className="with-unit">
-                <input type="number" min="0" step="1000" inputMode="numeric" disabled={!normal} value={form[p.key]} onChange={set(p.key)} placeholder={normal ? "o'zgarmaydi" : "narx yo'q"} />
-                <span className="unit">so'm</span>
-              </span>
-              <span className="muted small">{normal ? `odatda ${formatNumber(normal)} so'm` : "odatdagi narx belgilanmagan"}</span>
-            </Field>
-          );
-        })}
+        <PricePicker key={pickerKey} base={base} value={form} onChange={(v) => setForm((f) => ({ ...f, ...v }))} />
       </div>
       <div className="promo-actions">
         <Button type="submit" variant="primary" busy={busy}>
@@ -384,7 +442,7 @@ function PromoRow({ promo, onEdit, onChanged }) {
           </p>
           {promo.kind === "gift" && (
             <p>
-              <b>Sovg'a:</b> {promo.giftDays} kun ⭐ Pro
+              <b>Sovg'a:</b> {promo.giftDays} kun {PLAN_LABEL[promo.giftPlan] ?? PLAN_LABEL.pro}
             </p>
           )}
           {cut.length > 0 && (
@@ -417,7 +475,7 @@ function PromoRow({ promo, onEdit, onChanged }) {
             </Button>
           </div>
         </div>
-        <Preview title={promo.title} text={promo.text} image={promo.image ? `/api/promos/${promo.id}/image?v=${promo.image}` : null} gift={promo.kind === "gift"} />
+        <Preview title={promo.title} text={promo.text} image={promo.image ? `/api/promos/${promo.id}/image?v=${promo.image}` : null} gift={promo.kind === "gift" ? promo.giftPlan : null} />
       </div>
       <ConfirmDialog
         open={asking}
