@@ -4962,3 +4962,15 @@ form.list-toolbar {
 .promo-days {
   width: 120px;
 }
+
+.promo-check {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.promo-check input {
+  margin-top: 3px;
+}

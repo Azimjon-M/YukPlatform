@@ -119,6 +119,18 @@ test("sovg'a Max alohida turadi: Free → Max; Pro'si bor odamning Pro muddati o
   assert.equal(store.savePromo(base(now() + HOUR, { kind: "gift", giftDays: 3 })).promo.giftPlan, "pro", "tanlanmasa — Pro");
 });
 
+test("faqat yangilar: raqamini boshlanishdan keyin ulashgan oladi, eskilar yo'q; tugash bo'lmasa ham davom etadi", () => {
+  const { store, advance, now } = setup();
+  const { promo } = store.savePromo(base(now(), { kind: "gift", giftDays: 7, onlyNew: true }));
+  assert.equal(promo.onlyNew, true);
+  advance(2 * HOUR);
+  assert.deepEqual(store.promoPending(promo.id), [], "eski foydalanuvchilar (1, 2) kirmaydi");
+  store.saveDriver(3, { phone: "+998900000003" });
+  assert.deepEqual(store.promoPending(promo.id), [3]);
+  assert.equal(store.claimPromoSend(promo.id, 3).plan, "pro");
+  assert.equal(store.listPromos()[0].state, "run");
+});
+
 test("sinov so'rovi bir marta olinadi; o'chirilgan aksiya bilan yuborilganlar ro'yxati ham ketadi", () => {
   const { store, now } = setup();
   const { promo } = store.savePromo(base(now()));

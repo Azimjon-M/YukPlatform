@@ -88,7 +88,8 @@ export function createPromoLoop({ store, api, log = console.log, now = () => Dat
         // 1) Oldin belgilangan, lekin xabari yetmaganlar (sovg'asi allaqachon berilgan — qayta berilmaydi)
         for (const row of store.promoUnsent(promo.id, batch)) await deliver(row.chatId, row.until ? { plan: row.plan, until: row.until } : {});
         // 2) Yangi mos odamlar. Hozir botda ish qilayotgan (ochiq oyna) odam keyingi aylanishga qoladi
-        const waitHeld = now() - promo.startAt < HELD_WAIT_MS;
+        // «faqat yangilar» aksiyasi kutmaydi: odam raqamini hozir ulashdi — sovg'a shu zahoti kelishi kerak
+        const waitHeld = !promo.onlyNew && now() - promo.startAt < HELD_WAIT_MS;
         const ids = store.promoPending(promo.id, batch);
         let skipped = 0;
         for (const chatId of ids) {
@@ -102,7 +103,7 @@ export function createPromoLoop({ store, api, log = console.log, now = () => Dat
         }
         if (!ids.length && !skipped && store.promoUnsentCount(promo.id) === 0) {
           // Bir martalik aksiya — hamma oldi; muddatli (endAt) — yangi mos odamlarni kutadi
-          if (promo.endAt == null) {
+          if (promo.endAt == null && !promo.onlyNew) {
             store.finishPromo(promo.id);
             log(`Aksiya #${promo.id} «${promo.title}» — yuborish tugadi`);
           }

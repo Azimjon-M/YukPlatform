@@ -95,12 +95,13 @@ const toInput = (ms) => {
 };
 const fromInput = (text) => (text ? new Date(text).getTime() : null);
 
-const blank = () => ({ kind: "gift", title: "", text: "", audience: "all", startAt: toInput(Date.now() + 10 * 60_000), endAt: "", giftDays: 7, giftPlan: "pro", ...NO_PRICES });
+const blank = () => ({ kind: "gift", title: "", text: "", audience: "all", startAt: toInput(Date.now() + 10 * 60_000), endAt: "", giftDays: 7, giftPlan: "pro", onlyNew: false, ...NO_PRICES });
 const formOf = (promo) => ({
   kind: promo.kind,
   title: promo.title,
   text: promo.text,
   audience: promo.audience,
+  onlyNew: promo.onlyNew === true,
   startAt: toInput(promo.startAt),
   endAt: toInput(promo.endAt),
   giftDays: promo.giftDays ?? 7,
@@ -153,6 +154,7 @@ function PromoForm({ editing, base, onDone, onCancel }) {
         title: form.title,
         text: form.text,
         audience: form.audience,
+        onlyNew: form.onlyNew,
         startAt: fromInput(form.startAt),
         endAt: fromInput(form.endAt),
         giftDays: Number(form.giftDays),
@@ -207,6 +209,12 @@ function PromoForm({ editing, base, onDone, onCancel }) {
               ))}
             </select>
           </Field>
+          <label className="field-wide promo-check">
+            <input type="checkbox" checked={form.onlyNew} onChange={(e) => setForm((f) => ({ ...f, onlyNew: e.target.checked }))} />
+            <span>
+              <b>Faqat yangi foydalanuvchilarga</b> — raqamini «Boshlanish»dan keyin ulashganlar oladi (eski foydalanuvchilarga bormaydi). Tugash belgilanmasa, o'zingiz to'xtatmaguningizcha ishlaydi.
+            </span>
+          </label>
           {form.kind === "gift" && (
             <>
               <div className="field-wide">
@@ -246,7 +254,9 @@ function PromoForm({ editing, base, onDone, onCancel }) {
               ? "Chegirma «Boshlanish»dan «Tugash»gacha amal qiladi; tanlanmagan obunaning narxi o'zgarmaydi. Xabar boshlanishda yuboriladi, tugaguncha raqamini endi ulashganlar ham oladi."
               : form.endAt
                 ? "Tugash vaqtigacha raqamini endi ulashgan (yangi mos bo'lgan) foydalanuvchilar ham oladi."
-                : "Tugash belgilanmasa — boshlanish paytidagi mos foydalanuvchilarga bir marta yuboriladi va tugaydi."}
+                : form.onlyNew
+                  ? "Har bir yangi foydalanuvchi raqamini ulashgan zahoti (30 soniya ichida) oladi."
+                  : "Tugash belgilanmasa — boshlanish paytidagi mos foydalanuvchilarga bir marta yuboriladi va tugaydi."}
           </p>
         </div>
         <Preview title={form.title} text={form.text} image={localImage} gift={form.kind === "gift" ? form.giftPlan : null} />
@@ -439,7 +449,7 @@ function PromoRow({ promo, onEdit, onChanged }) {
       <div className="promo-grid">
         <div className="promo-info">
           <p>
-            <b>Kimga:</b> {audience} (raqamini ulashganlar)
+            <b>Kimga:</b> {audience} ({promo.onlyNew ? "faqat yangi — raqamini boshlanishdan keyin ulashganlar" : "raqamini ulashganlar"})
           </p>
           {promo.kind === "gift" && (
             <p>

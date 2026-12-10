@@ -131,7 +131,7 @@ export function cleanPromo(input = {}, base = null) {
   if (!Number.isFinite(startAt) || startAt <= 0) return { error: "Boshlanish vaqtini belgilang" };
   const endAt = input.endAt == null || input.endAt === "" ? null : Math.round(Number(input.endAt));
   if (endAt != null && (!Number.isFinite(endAt) || endAt <= startAt)) return { error: "Tugash vaqti boshlanishdan keyin bo'lishi kerak" };
-  const value = { kind, title, text, audience: PROMO_AUDIENCES.includes(input.audience) ? input.audience : "all", startAt, endAt, giftDays: null, giftPlan: null, prices: null };
+  const value = { kind, title, text, audience: PROMO_AUDIENCES.includes(input.audience) ? input.audience : "all", startAt, endAt, giftDays: null, giftPlan: null, prices: null, onlyNew: input.onlyNew === true };
   if (kind === "gift") {
     const days = Math.round(Number(input.giftDays));
     if (!Number.isFinite(days) || days < 1 || days > 366) return { error: "Sovg'a necha kunligini yozing (1–366)" };
@@ -231,6 +231,9 @@ const promoRow = (row) =>
     image: row.image ?? null,
     tgFile: row.tg_file ?? null,
     audience: row.audience,
+    // Faqat YANGI foydalanuvchilar: raqamini aksiya boshlangandan KEYIN ulashganlar (eski foydalanuvchilarga bormaydi).
+    // Tugash vaqti bo'lmasa — egasi to'xtatmaguncha ishlayveradi («yangi kelganga 1 hafta Pro sovg'a»)
+    onlyNew: row.only_new === 1,
     startAt: row.start_at,
     endAt: row.end_at ?? null,
     giftDays: row.gift_days ?? null,
@@ -250,6 +253,7 @@ export function createPromoQueries(db, now, notBanned = "1") {
   const touch = (id) => db.prepare("UPDATE promos SET updated_at = ? WHERE id = ?").run(now(), id);
 
   if (!db.prepare("PRAGMA table_info(promos)").all().some((c) => c.name === "gift_plan")) db.exec("ALTER TABLE promos ADD COLUMN gift_plan TEXT"); // NULL — pro
+  if (!db.prepare("PRAGMA table_info(promos)").all().some((c) => c.name === "only_new")) db.exec("ALTER TABLE promos ADD COLUMN only_new INTEGER NOT NULL DEFAULT 0");
   // Eski bazalar: tries ustuni keyin qo'shilgan
   if (!db.prepare("PRAGMA table_info(promo_sends)").all().some((c) => c.name === "tries")) db.exec("ALTER TABLE promo_sends ADD COLUMN tries INTEGER NOT NULL DEFAULT 0");
   const codeRow = (row, time) => {
@@ -267,6 +271,7 @@ export function createPromoQueries(db, now, notBanned = "1") {
     SELECT drivers.chat_id FROM drivers
     WHERE drivers.phone IS NOT NULL AND drivers.deleted_at IS NULL AND drivers.chat_id > 0 AND ${notBanned}
       ${promo.audience === "all" ? "" : "AND drivers.role = ?"}
+      ${promo.onlyNew ? `AND drivers.phone_at >= ${Number(promo.startAt)}` : ""}
       ${promo.kind === "gift" ? `AND NOT (drivers.plan_until IS NULL AND drivers.plan IN (${promo.giftPlan === "max" ? "'max'" : "'pro', 'max'"}))` : ""}
       AND NOT EXISTS (SELECT 1 FROM promo_sends s WHERE s.promo_id = ? AND s.chat_id = drivers.chat_id)
     ORDER BY drivers.chat_id`;
@@ -299,13 +304,13 @@ export function createPromoQueries(db, now, notBanned = "1") {
       const cleaned = cleanPromo(input, this.planSettingsBase?.() ?? null);
       if (cleaned.error) return { ok: false, error: cleaned.error };
       const v = cleaned.value;
-      const args = [v.kind, v.title, v.text, v.audience, v.startAt, v.endAt, v.giftDays, v.giftPlan, v.prices ? JSON.stringify(v.prices) : null, time];
+      const args = [v.kind, v.title, v.text, v.audience, v.startAt, v.endAt, v.giftDays, v.giftPlan, v.prices ? JSON.stringify(v.prices) : null, v.onlyNew ? 1 : 0, time];
       if (old) {
-        db.prepare("UPDATE promos SET kind = ?, title = ?, text = ?, audience = ?, start_at = ?, end_at = ?, gift_days = ?, gift_plan = ?, prices = ?, updated_at = ? WHERE id = ?").run(...args, id);
+        db.prepare("UPDATE promos SET kind = ?, title = ?, text = ?, audience = ?, start_at = ?, end_at = ?, gift_days = ?, gift_plan = ?, prices = ?, only_new = ?, updated_at = ? WHERE id = ?").run(...args, id);
         return { ok: true, promo: get(id) };
       }
       const newId = db
-        .prepare("INSERT INTO promos (kind, title, text, audience, start_at, end_at, gift_days, gift_plan, prices, updated_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+        .prepare("INSERT INTO promos (kind, title, text, audience, start_at, end_at, gift_days, gift_plan, prices, only_new, updated_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
         .run(...args, time).lastInsertRowid;
       return { ok: true, promo: get(Number(newId)) };
     },
