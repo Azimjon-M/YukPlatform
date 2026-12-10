@@ -1716,7 +1716,9 @@ export function createPublicApp({ store, env = process.env, sessions, calls = nu
         const key = `${from}|${to}|${cargo}`;
         if (seen.has(key)) continue;
         seen.add(key);
-        const price = load.price != null ? priceText(load) : null;
+        // «5 500 000 000 so'm» kabi aniq xato o'qilgan narx ochiq sahifada ko'rsatilmaydi
+        const absurd = load.price > 200_000_000 && !["USD", "RUB", "KZT"].includes(load.currency);
+        const price = load.price != null && !absurd ? priceText(load) : null;
         rows.push({ from, to, cargo, vehicle: vehicleText(load) || null, price, at: post.postedAt ?? createdAt, fromRegion: load.fromRegion ?? null });
       }
       value = { rows, total: list.length };
