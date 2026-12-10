@@ -234,8 +234,9 @@ function PromoForm({ editing, base, onDone, onCancel }) {
                 </div>
               </div>
               <p className="muted small field-wide">
-                Free'dagi foydalanuvchi {form.giftDays || "…"} kunga {PLAN_LABEL[form.giftPlan]} oladi. Muddatli pulli obunasi bor odamga o'z obunasining ustiga {form.giftDays || "…"} kun qo'shiladi (qolgan kunlari yo'qolmasin); muddatsiz
-                obunasi borlarga yuborilmaydi.
+                {form.giftPlan === "max"
+                  ? `Free va Pro'dagilar ${form.giftDays || "…"} kunga 💎 Max oladi. Sovg'a alohida turadi: Pro'si bor odamning Pro muddati o'zgarmaydi — sovg'a tugagach o'z Pro'si davom etadi. Max'i borlarga ustiga ${form.giftDays || "…"} kun qo'shiladi.`
+                  : `Free'dagilar ${form.giftDays || "…"} kunga ⭐ Pro oladi. Pro yoki Max'i bor odamga o'z obunasining ustiga ${form.giftDays || "…"} kun qo'shiladi.`}
               </p>
             </>
           )}

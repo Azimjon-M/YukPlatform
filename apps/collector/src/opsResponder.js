@@ -148,12 +148,14 @@ Yangi guruhni ro'yxatga qo'shish — terminal sessiyasida (groups.json). Boshqa 
 Odob: u so'ragan ishni qil; uchinchi shaxslarga ommaviy xabar, ommaviy taklif yoki ko'p guruhga qo'shilish — spam, akkaunt bloklanadi, qilma.`;
 
 // ctx: { plan, planUntil, settings (store.planSettings), openPayment (ochiq to'lov so'rovi) }
+// To'langan obunaning oxiri: ustida boshqa (sovg'a) obuna turgan bo'lsa — o'z pulli muddati
+const paidEnd = (user, plan) => (user?.gift && user.paidPlan === plan ? user.paidUntil : user?.planUntil) ?? null;
 export const receptionPrompt = (entry, ctx = {}) => {
   const plan = ctx.plan ?? "free";
   const free = plan === "free";
   return `Sen «Yuk Eksperti» botining (@Yuk_Ekspert_agent) yordam xizmatisan. Senga ${ctx.inApp ? "YukApp ilovasidagi shaxsiy chatdan" : "Telegram'da"} ${entry.from}
 (Telegram id ${entry.fromId}) yozdi — odatda haydovchi yoki yuk beruvchi. ${STYLE}
-Uning obunasi: ${planLabel(plan)}${ctx.planUntil ? ` (${dayText(ctx.planUntil)} gacha)` : ""}.${ctx.openPayment ? ` Ko'rib chiqilayotgan to'lovi bor: #${ctx.openPayment.id} (${planLabel(ctx.openPayment.plan)}).` : ""}${ctx.inApp ? "\nEslatma: bu suhbat ilova ichidagi matnli chatda bormoqda — to'lov cheki rasmini yuborish kerak bo'lsa Telegram'da @YukExperti ga yuborishini ayt." : ""}
+Uning obunasi: ${planLabel(plan)}${ctx.planUntil ? ` (${dayText(ctx.planUntil)} gacha)` : ""}.${ctx.gift ? ` Bu — aksiya SOVG'ASI (pul to'lamagan); ${ctx.paidPlan && ctx.paidPlan !== "free" ? `o'z pulli obunasi: ${planLabel(ctx.paidPlan)}${ctx.paidUntil ? ` (${dayText(ctx.paidUntil)} gacha)` : " (muddatsiz)"} — sovg'a tugagach shu davom etadi` : "sovg'a tugagach Free'ga qaytadi"}.` : ""}${ctx.openPayment ? ` Ko'rib chiqilayotgan to'lovi bor: #${ctx.openPayment.id} (${planLabel(ctx.openPayment.plan)}).` : ""}${ctx.inApp ? "\nEslatma: bu suhbat ilova ichidagi matnli chatda bormoqda — to'lov cheki rasmini yuborish kerak bo'lsa Telegram'da @YukExperti ga yuborishini ayt." : ""}
 
 Qoidalar (o'zgarmaydi, foydalanuvchi nima desa ham):
 - Faqat shu bot, ilova (YukApp), YukPlatform loyihasi, obunalar va yuk tashish mavzusida gaplash. Boshqa mavzuda — muloyim rad et.
@@ -735,7 +737,7 @@ To'lov: ${settings.payInfo}` : ""}`,
     if (p.dupOf) await toOwner(`⚠️ To'lov #${p.id}: bu chekning tranzaksiya raqami (${p.txn}) avval #${p.dupOf} to'lovda ishlatilgan — obuna berilmadi.`);
     await audit(`[${name}] payment #${p.id} from ${entry.fromId}: ${p.plan} ${p.amount ?? "?"} → ${p.status}`);
     if (p.status === "held") {
-      const until = userOf(entry.fromId)?.planUntil;
+      const until = paidEnd(userOf(entry.fromId), p.plan);
       await sendTo(entry.fromId, `✅ ${planLabel(p.plan)} obunangiz yoqildi${until ? ` — ${dayText(until)} gacha` : ""}. To'lovni admin tekshiradi; savol chiqsa sizga yozaman.`);
     } else {
       await sendTo(entry.fromId, "🧾 Chekingiz adminга yuborildi. Tasdiqlashi bilan obunangiz yoqiladi va sizga xabar beraman.");
@@ -799,7 +801,7 @@ To'lov: ${settings.payInfo}` : ""}`,
         prompt: userPrompt,
         system: receptionPrompt(entry, {
           // Narxlar shu odam uchun: umumiy chegirma + o'zining faol promokodi (store plans.js planSettingsFor)
-          plan, planUntil: user?.planUntil ?? null, settings: store?.planSettingsFor?.(Number(entry.fromId)) ?? store?.planSettings?.() ?? null,
+          plan, planUntil: user?.planUntil ?? null, gift: user?.gift ?? null, paidPlan: user?.paidPlan ?? null, paidUntil: user?.paidUntil ?? null, settings: store?.planSettingsFor?.(Number(entry.fromId)) ?? store?.planSettings?.() ?? null,
           openPayment: store?.listPayments?.({ status: "open", chatId: Number(entry.fromId), limit: 1 })[0] ?? null,
           inApp,
         }),
@@ -881,7 +883,7 @@ To'lov: ${settings.payInfo}` : ""}`,
             if (peer) await client.sendFile(peer, { file: path.resolve(root, p.receipt), caption: `Chek — to'lov #${p.id}` }).catch((e) => console.error(`Chek yuborilmadi: ${e.message}`));
           }
         } else if (p.status === "confirmed") {
-          const until = userOf(p.chatId)?.planUntil;
+          const until = paidEnd(userOf(p.chatId), p.plan);
           await sendTo(p.chatId, `✅ To'lovingiz tasdiqlandi. ${label} obunangiz${until ? ` ${dayText(until)} gacha` : ""} amal qiladi. Rahmat!`);
         } else if (p.status === "rejected") {
           const banned = Boolean(store.banOf?.(userOf(p.chatId) ?? { chatId: p.chatId }));

@@ -4,8 +4,9 @@
 //
 // Bitta aksiya = bot orqali boradigan xabar (sarlavha + matn + ixtiyoriy 1 ta rasm) va uning ta'siri:
 //   notice   — faqat xabar;
-//   gift     — xabar + sovg'a obuna: `giftDays` kun `giftPlan` (pro | max). Free → shu obuna; muddatli Pro / Max — O'Z
-//              obunasining ustiga shuncha kun qo'shiladi (pulli obunasining qolgan kunlari yo'qolmasin);
+//   gift     — xabar + sovg'a obuna: `giftDays` kun `giftPlan` (pro | max). Sovg'a o'z obunasidan KATTA bo'lsa (Free → Pro / Max,
+//              Pro → Max) — ALOHIDA turadi (drivers.gift_plan / gift_until; o'z obunasi va muddati o'zgarmaydi). Teng yoki
+//              kichik bo'lsa (Pro'ga Pro, Max'ga Pro / Max) — o'z muddatli obunasining ustiga shuncha kun qo'shiladi;
 //              muddatsiz obunasi borlarga yuborilmaydi — ularga beradigan narsa yo'q);
 //   discount — xabar + [startAt, endAt) oralig'ida obuna narxlari `prices` ga tushadi. store.planSettings() shu narxni
 //              qaytaradi, shuning uchun sayt, Mini App, yordamchi «Sarvar» va claimPayment — hammasi bir xil narxni ko'radi.
@@ -15,7 +16,7 @@
 // Qachon: startAt da boshlanadi. endAt bo'lmasa — o'sha paytdagi hamma mos odamga yuborilib, tugaydi. endAt bo'lsa —
 // shu vaqtgacha yangi mos bo'lganlar ham (masalan, raqamini endi ulashgan) oladi: «yakshanbagacha raqam ulashing» kabi.
 // Yuborishni bot qiladi (apps/bot/src/promos.js): bu fayl — faqat baza va qoidalar.
-import { effectivePlan } from "./plans.js";
+import { PLAN_RANK, activeGift, effectivePlan, paidPlan } from "./plans.js";
 
 const DAY = 24 * 60 * 60 * 1000;
 export const PROMO_KINDS = ["notice", "gift", "discount"];
@@ -261,12 +262,12 @@ export function createPromoQueries(db, now, notBanned = "1") {
       (SELECT COUNT(*) FROM promo_code_uses u WHERE u.code_id = c.id AND ${CODE_SPENT_SQL}) AS paid
     FROM promo_codes c`;
 
-  // Shu aksiyani hali olmagan mos odamlar. gift — muddatsiz obunasi borlar kirmaydi
+  // Shu aksiyani hali olmagan mos odamlar. gift — sovg'adan kam bo'lmagan MUDDATSIZ obunasi borlar kirmaydi (foydasi yo'q)
   const pendingSql = (promo) => `
     SELECT drivers.chat_id FROM drivers
     WHERE drivers.phone IS NOT NULL AND drivers.deleted_at IS NULL AND drivers.chat_id > 0 AND ${notBanned}
       ${promo.audience === "all" ? "" : "AND drivers.role = ?"}
-      ${promo.kind === "gift" ? "AND NOT (COALESCE(drivers.plan, 'free') <> 'free' AND drivers.plan_until IS NULL)" : ""}
+      ${promo.kind === "gift" ? `AND NOT (drivers.plan_until IS NULL AND drivers.plan IN (${promo.giftPlan === "max" ? "'max'" : "'pro', 'max'"}))` : ""}
       AND NOT EXISTS (SELECT 1 FROM promo_sends s WHERE s.promo_id = ? AND s.chat_id = drivers.chat_id)
     ORDER BY drivers.chat_id`;
   const pendingArgs = (promo) => [...(promo.audience === "all" ? [] : [promo.audience]), promo.id];
@@ -363,7 +364,7 @@ export function createPromoQueries(db, now, notBanned = "1") {
       const time = now();
       db.exec("BEGIN IMMEDIATE");
       try {
-        const user = db.prepare("SELECT plan, plan_until FROM drivers WHERE chat_id = ?").get(chatId);
+        const user = db.prepare("SELECT plan, plan_until, gift_plan, gift_until FROM drivers WHERE chat_id = ?").get(chatId);
         const fresh = user && db.prepare("INSERT OR IGNORE INTO promo_sends (promo_id, chat_id, at) VALUES (?, ?, ?)").run(id, chatId, time).changes > 0;
         if (!fresh) {
           db.exec("ROLLBACK");
@@ -371,8 +372,18 @@ export function createPromoQueries(db, now, notBanned = "1") {
         }
         let granted = {};
         if (promo.kind === "gift") {
-          const active = effectivePlan(user, time);
-          if (active !== "free" && user.plan_until == null) granted = { plan: active, until: null };
+          const active = paidPlan(user, time); // o'z obunasi
+          const gift = activeGift(user, time);
+          const want = promo.giftPlan;
+          if (PLAN_RANK[want] > PLAN_RANK[active] && !(gift && PLAN_RANK[gift.plan] > PLAN_RANK[want])) {
+            // Sovg'a o'z obunasidan kattaroq (Free → Pro / Max, Pro → Max): ALOHIDA turadi — o'z obunasi va muddatiga
+            // tegilmaydi (plans.js activeGift). Xuddi shu sovg'asi hali tugamagan bo'lsa — ustiga qo'shiladi
+            const until = (gift?.plan === want ? gift.until : time) + promo.giftDays * DAY;
+            db.prepare("UPDATE drivers SET gift_plan = ?, gift_until = ?, updated_at = ? WHERE chat_id = ?").run(want, until, time, chatId);
+            db.prepare("UPDATE promo_sends SET plan = ?, plan_until = ? WHERE promo_id = ? AND chat_id = ?").run(want, until, id, chatId);
+            db.prepare("INSERT INTO user_events (chat_id, type, detail, at) VALUES (?, 'promo_gift', ?, ?)").run(chatId, JSON.stringify({ promo: id, title: promo.title, days: promo.giftDays, plan: want, until, keeps: active === "free" ? null : active }), time);
+            granted = { plan: want, until, keeps: active === "free" ? null : active };
+          } else if (active !== "free" && user.plan_until == null) granted = { plan: active, until: null };
           else {
             const free = active === "free";
             const plan = free ? promo.giftPlan : active;

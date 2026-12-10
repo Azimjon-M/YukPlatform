@@ -13,7 +13,7 @@ import { userEvents } from "./history.js";
 import { createAiQueries } from "./ai.js";
 import { AUTO_PRO_SQL, createTgAccountQueries, hashPhone } from "./tgAccounts.js";
 import { createFeedQueries, migrateFeed } from "./feed.js";
-import { createPlanQueries, effectivePlan, migratePlans } from "./plans.js";
+import { createPlanQueries, effectivePlan, migratePlans, planView } from "./plans.js";
 import { createAppLoginQueries } from "./appLogins.js";
 import { createAppDeviceQueries } from "./appDevices.js";
 import { createPushQueries } from "./push.js";
@@ -499,9 +499,8 @@ function driverRow(row, time = Date.now()) {
     profiles: parse(row.profiles) ?? {},
     draft: parse(row.draft),
     active: row.active === 1,
-    plan: effectivePlan(row, time),
-    planUntil: effectivePlan(row, time) === "free" ? null : (row.plan_until ?? null), // obuna qachongacha (NULL — muddatsiz)
-    planDays: effectivePlan(row, time) === "free" || row.plan_until == null ? null : (row.plan_days ?? null),
+    // plan / planUntil — AMALDAGI obuna (sovg'a kattaroq bo'lsa — sovg'a); paidPlan / paidUntil — o'ziniki; gift — sovg'a
+    ...planView(row, time),
     autoPro: row.auto_pro === 1, // o'z Telegram akkauntini ulagan (AUTO_PRO_SQL; nomi eskidan — 2026-11-27 dan Pro bermaydi)
     isAdmin: row.is_admin === 1,
     phone: row.phone ?? null,
@@ -765,7 +764,7 @@ export function openStore({ file = DEFAULT_DB_FILE, now = () => Date.now() } = {
         )
         .run(source, text, textKey(text), time, time, via, sender, chatId, JSON.stringify(loads), foldText(text), source);
       const id = Number(result.lastInsertRowid);
-      const row = db.prepare("SELECT plan, plan_until FROM drivers WHERE chat_id = ?").get(chatId);
+      const row = db.prepare("SELECT plan, plan_until, gift_plan, gift_until FROM drivers WHERE chat_id = ?").get(chatId);
       const plan = row ? effectivePlan(row, time) : "free";
       // Tashqi guruhlarga tarqatish navbati (shares.js; o'chiq bo'lsa hech narsa qilmaydi). Xatosi e'lonni to'xtatmaydi
       let shareQueued = 0;
@@ -782,7 +781,7 @@ export function openStore({ file = DEFAULT_DB_FILE, now = () => Date.now() } = {
       return db.prepare("SELECT COUNT(*) AS n FROM posts WHERE shipper = ? AND created_at > ?").get(chatId, now() - sinceMs).n;
     },
     shipperDailyLimitFor(chatId) {
-      const row = db.prepare("SELECT plan, plan_until FROM drivers WHERE chat_id = ?").get(chatId);
+      const row = db.prepare("SELECT plan, plan_until, gift_plan, gift_until FROM drivers WHERE chat_id = ?").get(chatId);
       const plan = row ? effectivePlan(row, now()) : "free";
       return shipperDailyLimit({ plan });
     },
@@ -931,6 +930,8 @@ export function openStore({ file = DEFAULT_DB_FILE, now = () => Date.now() } = {
       if (fields.plan !== undefined) {
         columns.plan_until = fields.plan === "free" ? null : (fields.planUntil ?? null);
         columns.plan_days = fields.plan === "free" || columns.plan_until == null ? null : (fields.planDays ?? null);
+        // Egasi qo'lda Free qilsa — sovg'a obuna ham olinadi (aks holda «Free» bosilgani bilan Max'da qolaverardi)
+        if (fields.plan === "free") Object.assign(columns, { gift_plan: null, gift_until: null });
       }
       if ("profile" in fields) columns.profile = json(fields.profile);
       if ("profiles" in fields) columns.profiles = json(fields.profiles);

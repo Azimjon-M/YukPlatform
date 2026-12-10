@@ -276,6 +276,12 @@ export function DriverDetails({ driver, now, onPurged, idleSince = null, hideOpe
             <Item label="Obuna">
               {[PLANS[driver.plan]?.icon, PLANS[driver.plan]?.name ?? driver.plan].filter(Boolean).join(" ")}
               {driver.plan !== "free" && <span className="muted small"> · {driver.planUntil ? `${formatDateTime(driver.planUntil)} gacha` : "muddatsiz"}</span>}
+              {driver.gift && (
+                <span className="muted small">
+                  {" "}
+                  · 🎁 sovg'a{driver.paidPlan && driver.paidPlan !== "free" ? ` (o'zi: ${PLANS[driver.paidPlan]?.name ?? driver.paidPlan}${driver.paidUntil ? `, ${formatDateTime(driver.paidUntil)} gacha` : ", muddatsiz"})` : ""}
+                </span>
+              )}
               {driver.autoPro && <span className="muted small"> · 📡 Telegram akkaunt ulagan</span>}
             </Item>
             {(driver.deletedCount > 0 || shown.deleted) && (

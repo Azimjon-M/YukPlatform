@@ -1,6 +1,6 @@
 import { foldText } from "@yuk/shared";
 import { AUTO_PRO_SQL } from "./tgAccounts.js";
-import { effectivePlan } from "./plans.js";
+import { planView } from "./plans.js";
 // Boshqaruv markazi (apps/api) uchun so'rovlar: yuklar ro'yxati va filtrlar, navbat, haydovchilar, manbalar, ko'rsatkichlar.
 // Bot va collector bularni ishlatmaydi — ular index.js dagi asosiy funksiyalar bilan ishlaydi.
 
@@ -198,8 +198,7 @@ export function createAdminQueries(db, now) {
           profile: parse(row.profile),
           registering: row.profile == null && row.draft != null,
           active: row.active === 1,
-          plan: effectivePlan(row, now()),
-          planUntil: effectivePlan(row, now()) === "free" ? null : (row.plan_until ?? null),
+          ...planView(row, now()),
           autoPro: row.auto_pro === 1,
           isAdmin: row.is_admin === 1,
           // O'z raqami (ixtiyoriy). Faqat boshqaruv markazida (localhost) ko'rsatiladi, Mini App'dagi admin ro'yxatida — yo'q
@@ -634,14 +633,15 @@ export function createAdminQueries(db, now) {
     const usersOverview = db
       .prepare(
         `SELECT COUNT(*) AS total,
-                SUM(CASE WHEN COALESCE(plan, 'free') = 'pro' AND (plan_until IS NULL OR plan_until > ?) THEN 1 ELSE 0 END) AS pro,
-                SUM(CASE WHEN COALESCE(plan, 'free') = 'max' AND (plan_until IS NULL OR plan_until > ?) THEN 1 ELSE 0 END) AS max,
+                SUM(CASE WHEN NOT (gift_plan = 'max' AND gift_until > ?1) AND NOT (COALESCE(plan, 'free') = 'max' AND (plan_until IS NULL OR plan_until > ?1))
+                          AND ((COALESCE(plan, 'free') = 'pro' AND (plan_until IS NULL OR plan_until > ?1)) OR (gift_plan = 'pro' AND gift_until > ?1)) THEN 1 ELSE 0 END) AS pro,
+                SUM(CASE WHEN (COALESCE(plan, 'free') = 'max' AND (plan_until IS NULL OR plan_until > ?1)) OR (gift_plan = 'max' AND gift_until > ?1) THEN 1 ELSE 0 END) AS max,
                 SUM(CASE WHEN phone IS NOT NULL THEN 1 ELSE 0 END) AS with_phone,
                 SUM(CASE WHEN seen_at > ? THEN 1 ELSE 0 END) AS seen_24h,
                 SUM(CASE WHEN signed_out_at IS NULL AND paused_at IS NOT NULL THEN 1 ELSE 0 END) AS paused
            FROM drivers WHERE deleted_at IS NULL`,
       )
-      .get(time, time, since);
+      .get(time, since);
     const payments = db
       .prepare(
         `SELECT SUM(CASE WHEN status IN ('held', 'asked') THEN 1 ELSE 0 END) AS pending,

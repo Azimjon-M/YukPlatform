@@ -39,7 +39,7 @@ test("sovg'a: faqat raqamini ulashganlarga, har kishiga bir marta; Free → Pro,
   assert.deepEqual(store.duePromos().map((p) => p.id), [promo.id]);
   assert.deepEqual(store.promoPending(promo.id), [1, 2], "raqamsiz (3) va muddatsiz Max (4) kirmaydi");
   const first = store.claimPromoSend(promo.id, 1);
-  assert.deepEqual(first, { plan: "pro", until: now() + 7 * DAY });
+  assert.deepEqual(first, { plan: "pro", until: now() + 7 * DAY, keeps: null });
   assert.equal(store.claimPromoSend(promo.id, 1), null, "ikkinchi marta berilmaydi");
   assert.deepEqual([store.getDriver(1).plan, store.getDriver(1).planUntil], ["pro", now() + 7 * DAY]);
   store.finishPromoSend(promo.id, 1, true);
@@ -53,7 +53,7 @@ test("sovg'a: faqat raqamini ulashganlarga, har kishiga bir marta; Free → Pro,
   assert.deepEqual(store.duePromos(), []);
   // Ikkinchi sovg'a: Pro'si bor odamga ustiga qo'shiladi
   const second = store.savePromo(base(now() - 2 * HOUR, { kind: "gift", giftDays: 3 })).promo;
-  assert.deepEqual(store.claimPromoSend(second.id, 1), { plan: "pro", until: now() + 10 * DAY });
+  assert.deepEqual(store.claimPromoSend(second.id, 1), { plan: "pro", until: now() + 10 * DAY, keeps: null });
   advance(11 * DAY);
   assert.equal(store.getDriver(1).plan, "free", "muddat tugadi — Free");
 });
@@ -98,14 +98,24 @@ test("chegirma: faqat o'z vaqtida amaldagi narxni tushiradi; chek chegirmali sum
   assert.equal(store.planSettings().prices.pro, 49_000, "tugadi");
 });
 
-test("sovg'a Max: Free → Max; Pro'si bor odamga o'z Pro'si uzayadi (qolgan kunlari yo'qolmaydi)", () => {
-  const { store, now } = setup();
+test("sovg'a Max alohida turadi: Free → Max; Pro'si bor odamning Pro muddati o'zgarmaydi, sovg'a tugagach Pro davom etadi", () => {
+  const { store, now, advance } = setup();
   store.claimPayment({ chatId: 2, plan: "pro", amount: 49_000, sure: true });
+  const proUntil = store.getDriver(2).planUntil;
   const { promo } = store.savePromo(base(now() - HOUR, { kind: "gift", giftDays: 3, giftPlan: "max" }));
   assert.equal(promo.giftPlan, "max");
-  assert.deepEqual(store.claimPromoSend(promo.id, 1), { plan: "max", until: now() + 3 * DAY });
+  const giftUntil = now() + 3 * DAY;
+  assert.deepEqual(store.claimPromoSend(promo.id, 1), { plan: "max", until: giftUntil, keeps: null });
   assert.equal(store.getDriver(1).plan, "max");
-  assert.deepEqual(store.claimPromoSend(promo.id, 2), { plan: "pro", until: now() + 33 * DAY });
+  assert.deepEqual(store.claimPromoSend(promo.id, 2), { plan: "max", until: giftUntil, keeps: "pro" });
+  const during = store.getDriver(2);
+  assert.deepEqual([during.plan, during.planUntil, during.paidPlan, during.paidUntil, during.gift], ["max", giftUntil, "pro", proUntil, { plan: "max", until: giftUntil }]);
+  // sovg'a paytida Max sotib olsa — pulli Max sovg'a tugagandan boshlanadi
+  assert.equal(store.planEnd({ plan: "free", plan_until: null, gift_plan: "max", gift_until: giftUntil }, "max", 30), giftUntil + 30 * DAY);
+  advance(4 * DAY);
+  const after = store.getDriver(2);
+  assert.deepEqual([after.plan, after.planUntil, after.gift], ["pro", proUntil, null], "sovg'a tugadi — o'z Pro'si o'z muddati bilan");
+  assert.equal(store.getDriver(1).plan, "free");
   assert.equal(store.savePromo(base(now() + HOUR, { kind: "gift", giftDays: 3 })).promo.giftPlan, "pro", "tanlanmasa — Pro");
 });
 

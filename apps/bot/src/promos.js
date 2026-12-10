@@ -18,7 +18,11 @@ const planName = (plan) => (plan === "max" ? "💎 Max" : "⭐ Pro");
 // Xabar matni (HTML). granted — store.claimPromoSend natijasi (gift: { plan, until })
 export function promoText(promo, granted = null) {
   const lines = [`<b>${esc(promo.title)}</b>`, "", esc(promo.text)];
-  if (promo.kind === "gift" && granted?.until) lines.push("", `🎁 ${planName(granted.plan)} obunangiz ${dateText(granted.until)} gacha faol.`);
+  if (promo.kind === "gift" && granted?.until) {
+    lines.push("", `🎁 ${planName(granted.plan)} obunangiz ${dateText(granted.until)} gacha faol.`);
+    // Sovg'a alohida: o'z pulli obunasi joyida qoladi
+    if (granted.keeps) lines.push(`${planName(granted.keeps)} obunangiz o'z muddati bilan davom etadi.`);
+  }
   return lines.join("\n");
 }
 
