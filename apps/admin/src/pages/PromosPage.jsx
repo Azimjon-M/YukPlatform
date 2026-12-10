@@ -522,9 +522,6 @@ export function PromosPage() {
       <Async state={state}>
         {(data) => (
           <div className="stack">
-            <Card title={editing ? `✏️ Tahrirlash: ${editing.title}` : "➕ Yangi aksiya"}>
-              <PromoForm key={`${formKey}:${editing?.id ?? "new"}`} editing={editing} base={data.base} onDone={finish} onCancel={finish} />
-            </Card>
             <Card title={`Aksiyalar (${data.items.length})`}>
               {data.items.length === 0 ? (
                 <Empty title="Hali aksiya yo'q">Yuqoridagi formadan birinchisini rejalashtiring.</Empty>
@@ -543,6 +540,9 @@ export function PromosPage() {
                   ))}
                 </ul>
               )}
+            </Card>
+            <Card title={editing ? `✏️ Tahrirlash: ${editing.title}` : "➕ Yangi aksiya"}>
+              <PromoForm key={`${formKey}:${editing?.id ?? "new"}`} editing={editing} base={data.base} onDone={finish} onCancel={finish} />
             </Card>
             <Card title={`🎟 Promokodlar (${data.codes?.length ?? 0})`}>
               <CodeForm base={data.base} onDone={state.reload} />
