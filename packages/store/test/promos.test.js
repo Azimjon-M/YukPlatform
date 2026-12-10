@@ -110,3 +110,85 @@ test("sinov so'rovi bir marta olinadi; o'chirilgan aksiya bilan yuborilganlar ro
   assert.equal(store.deletePromo(promo.id), true);
   assert.deepEqual(store.listPromos(), []);
 });
+
+test("promokod: faqat yozgan odamga arzon, bitta to'lovga; rad etilsa yana ishlaydi; son va muddat cheklovi", () => {
+  const { store, advance, now } = setup();
+  assert.match(store.savePromoCode({ code: "a b", prices: { prices: { pro: 29_000 } } }).error, /Kod/);
+  assert.match(store.savePromoCode({ code: "yangi", prices: { prices: { pro: 60_000 } } }).error, /arzon/);
+  const made = store.savePromoCode({ code: " yangi2027 ", maxUses: 1, endAt: now() + 5 * DAY, prices: { prices: { pro: 29_000 } } });
+  assert.deepEqual([made.ok, made.code.code, made.code.state], [true, "YANGI2027", "run"]);
+  assert.match(store.savePromoCode({ code: "YANGI2027", prices: { prices: { pro: 20_000 } } }).error, /allaqachon/);
+
+  assert.equal(store.activatePromoCode(1, "yo'q").error, "format");
+  assert.equal(store.activatePromoCode(1, "BOSHQA").error, "unknown");
+  assert.equal(store.activatePromoCode(999, "YANGI2027").error, "no_user");
+  assert.equal(store.activatePromoCode(1, "yangi 2027").ok, true);
+  assert.equal(store.activatePromoCode(1, "YANGI2027").again, true, "qayta yozsa — xato emas");
+  assert.equal(store.activatePromoCode(2, "YANGI2027").error, "full", "1 kishilik kod");
+  // Narx faqat shu odamga
+  assert.equal(store.planSettingsFor(1).prices.pro, 29_000);
+  assert.deepEqual([store.planSettingsFor(1).discount.code, store.planSettingsFor(1).discount.base.prices.pro], ["YANGI2027", 49_000]);
+  assert.equal(store.planSettingsFor(2).prices.pro, 49_000);
+  assert.equal(store.planSettings().prices.pro, 49_000, "umumiy narx o'zgarmaydi");
+  // Boshqa odam 29 ming to'lasa — oylik emas (haftalikka yetadi)
+  assert.equal(store.claimPayment({ chatId: 2, plan: "pro", amount: 29_000, sure: true }).payment.days, 7);
+  const paid = store.claimPayment({ chatId: 1, plan: "pro", amount: 29_000, sure: true }).payment;
+  assert.deepEqual([paid.status, paid.price, paid.days, paid.promoCode], ["held", 29_000, 30, "YANGI2027"]);
+  assert.equal(store.planSettingsFor(1).prices.pro, 49_000, "kod ishlatildi");
+  assert.equal(store.activatePromoCode(1, "YANGI2027").error, "used");
+  assert.deepEqual([store.listPromoCodes()[0].activated, store.listPromoCodes()[0].paid], [1, 1]);
+  // Egasi rad etdi — kod yana ishlaydi
+  store.decidePayment(paid.id, false);
+  assert.equal(store.planSettingsFor(1).prices.pro, 29_000);
+  assert.equal(store.listPromoCodes()[0].paid, 0);
+  // To'liq narx to'lansa kod sarflanmaydi
+  advance(31 * DAY);
+  assert.equal(store.planSettingsFor(1).prices.pro, 49_000, "kod muddati tugadi");
+  assert.equal(store.activatePromoCode(1, "YANGI2027").error, "done");
+  assert.equal(store.listPromoCodes()[0].state, "done");
+});
+
+test("promokod + umumiy chegirma: arzoni olinadi, odatdagi narx (base) saqlanadi; to'xtatilgan kod ishlamaydi", () => {
+  const { store, now } = setup();
+  store.savePromo(base(now() - HOUR, { kind: "discount", endAt: now() + DAY, prices: { prices: { pro: 39_000 } } }));
+  const { code } = store.savePromoCode({ code: "DOST", prices: { prices: { pro: 29_000 }, week: { pro: 10_000 } } });
+  store.activatePromoCode(1, "DOST");
+  const mine = store.planSettingsFor(1);
+  assert.deepEqual([mine.prices.pro, mine.week.pro, mine.discount.base.prices.pro, mine.discount.base.week.pro], [29_000, 10_000, 49_000, 15_000]);
+  assert.equal(store.planSettingsFor(2).prices.pro, 39_000);
+  // Umumiy chegirma narxida to'lasa (39 ming) — kod narxidan yuqori, lekin kodsiz ham yetardi: kod sarflanmaydi
+  const p = store.claimPayment({ chatId: 1, plan: "pro", amount: 39_000, sure: true }).payment;
+  assert.deepEqual([p.status, p.promoCode], ["held", null]);
+  assert.equal(store.planSettingsFor(1).prices.pro, 29_000, "kod hali ishlatilmagan");
+  store.setPromoCodeStatus(code.id, false);
+  assert.equal(store.planSettingsFor(2).prices.pro, 39_000);
+  assert.equal(store.activatePromoCode(2, "DOST").error, "off");
+  assert.equal(store.deletePromoCode(code.id), true);
+  assert.deepEqual(store.listPromoCodes(), []);
+});
+
+test("sovg'a + tasdiq kutayotgan to'lov: chek rad etilsa ham sovg'a kunlari qoladi", () => {
+  const { store, now } = setup();
+  const pay = store.claimPayment({ chatId: 1, plan: "pro", amount: 49_000, sure: true }).payment;
+  assert.equal(pay.status, "held");
+  const { promo } = store.savePromo(base(now() - HOUR, { kind: "gift", giftDays: 7 }));
+  assert.deepEqual(store.claimPromoSend(promo.id, 1), { plan: "pro", until: now() + 37 * DAY });
+  store.decidePayment(pay.id, false);
+  assert.deepEqual([store.getDriver(1).plan, store.getDriver(1).planUntil], ["pro", now() + 7 * DAY]);
+});
+
+test("xabar vaqtinchalik yetmasa: sovg'a qayta berilmaydi, xabar qayta uriniladi, 3-urinishdan keyin «yetmadi»", () => {
+  const { store, advance, now } = setup();
+  const { promo } = store.savePromo(base(now() - HOUR, { kind: "gift", giftDays: 7 }));
+  const granted = store.claimPromoSend(promo.id, 1);
+  store.retryPromoSend(promo.id, 1);
+  assert.deepEqual(store.promoUnsent(promo.id), [], "20 soniya o'tmaguncha qayta olinmaydi");
+  advance(30_000);
+  assert.deepEqual(store.promoUnsent(promo.id), [{ chatId: 1, plan: "pro", until: granted.until }]);
+  assert.equal(store.promoUnsentCount(promo.id), 1);
+  assert.deepEqual(store.promoPending(promo.id), [2], "belgilangan odam qayta navbatga tushmaydi");
+  store.retryPromoSend(promo.id, 1);
+  store.retryPromoSend(promo.id, 1);
+  assert.equal(store.promoUnsentCount(promo.id), 0);
+  assert.equal(store.listPromos()[0].failed, 1);
+});

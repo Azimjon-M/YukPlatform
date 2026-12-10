@@ -66,3 +66,14 @@ test("chegirma: /plan-settings odatdagi narxni beradi (tahrir uchun), discount â
   assert.deepEqual([settings.prices.pro, settings.discount.prices.pro, settings.discount.title], [49_000, 29_000, "Yangi yil"]);
   assert.equal(store.planSettings().prices.pro, 29_000);
 });
+
+test("promokod API: yaratish, takror kod â€” 400, to'xtatish, o'chirish", async () => {
+  const made = await call("POST", "/api/promo-codes", { code: "yangi2027", maxUses: 10, prices: { prices: { pro: 25_000 } } });
+  assert.equal(made.status, 201);
+  const code = made.body.codes[0];
+  assert.deepEqual([code.code, code.state, code.maxUses, code.activated], ["YANGI2027", "run", 10, 0]);
+  assert.equal((await call("POST", "/api/promo-codes", { code: "YANGI2027", prices: { prices: { pro: 20_000 } } })).status, 400);
+  assert.equal((await call("PATCH", `/api/promo-codes/${code.id}`, { on: false })).body.codes[0].state, "off");
+  assert.deepEqual((await call("DELETE", `/api/promo-codes/${code.id}`)).body.codes, []);
+  assert.equal((await call("DELETE", `/api/promo-codes/${code.id}`)).status, 404);
+});

@@ -252,7 +252,7 @@ async function main() {
   // 24 soat kirmaganga — ogohlantirish, 48 soatda — pauza (idle.js; Azimjon, 2026-11-09)
   const idle = createIdleWatcher({ store, api: bot.api, log });
   // Aksiyalar: boshqaruv markazida rejalashtirilgan xabar / sovg'a obuna / chegirma e'loni (promos.js)
-  const promos = createPromoLoop({ store, api: bot.api, log });
+  const promos = createPromoLoop({ store, api: bot.api, log, held: (chatId) => isBusy?.(chatId) ?? false });
 
   const stop = async () => {
     log("To'xtatilyapti...");

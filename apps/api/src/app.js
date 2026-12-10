@@ -404,7 +404,7 @@ export function createApp({
   // Server faqat rejani bazaga yozadi; vaqti kelganda xabarni BOT yuboradi (apps/bot/src/promos.js, har 30 s tekshiradi) —
   // bot alohida jarayon, shuning uchun bu yerda Telegram'ga hech narsa yuborilmaydi. Chegirma narxi esa store.planSettings()
   // ichida hisoblanadi: sayt, Mini App va yordamchi akkaunt uni o'zi ko'radi.
-  const promoView = () => ({ items: store.listPromos(), base: store.planSettingsBase(), days: store.planSettingsBase().days });
+  const promoView = () => ({ items: store.listPromos(), codes: store.listPromoCodes(), base: store.planSettingsBase(), days: store.planSettingsBase().days });
   const promoOf = (req) => {
     const promo = store.getPromo(Number(req.params.id));
     if (!promo) throw httpError(404, "Aksiya topilmadi");
@@ -437,6 +437,20 @@ export function createApp({
   api.post("/promos/:id/test", (req, res) => {
     store.askPromoTest(promoOf(req).id);
     res.json({ ok: true, admins: store.promoTesters().length });
+  });
+  // Promokodlar: kodni foydalanuvchi yordamchi akkauntga yozadi — faqat unga, bitta to'lovga arzon narx
+  api.post("/promo-codes", (req, res) => {
+    const saved = store.savePromoCode(req.body ?? {});
+    if (!saved.ok) throw httpError(400, saved.error);
+    res.status(201).json(promoView());
+  });
+  api.patch("/promo-codes/:id", (req, res) => {
+    if (!store.setPromoCodeStatus(Number(req.params.id), bool(req.body?.on, "on"))) throw httpError(404, "Promokod topilmadi");
+    res.json(promoView());
+  });
+  api.delete("/promo-codes/:id", (req, res) => {
+    if (!store.deletePromoCode(Number(req.params.id))) throw httpError(404, "Promokod topilmadi");
+    res.json(promoView());
   });
   // Rasm: so'rov tanasi — faylning o'zi (JSON emas), shuning uchun express.raw. Turi sarlavhadan emas, fayl boshidagi
   // «imzo» baytlaridan aniqlanadi (boshqa narsa rasm deb yuklanmasin). Telegram rasm chegarasi 10 MB, bizda 5 MB.

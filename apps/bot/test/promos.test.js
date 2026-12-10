@@ -61,3 +61,38 @@ test("sinov: faqat adminlarga, hech kimga sovg'a berilmaydi va hisobga kirmaydi"
   assert.equal(store.getDriver(1).plan, "free");
   assert.equal(store.listPromos()[0].sent, 0);
 });
+
+test("vaqtinchalik xato: sovg'a bir marta beriladi, xabar keyingi aylanishda qayta yuboriladi; band odam kutiladi", async () => {
+  let time = 1_800_000_000_000;
+  const store = openStore({ file: ":memory:", now: () => time });
+  store.saveDriver(1, { name: "Ali", role: "haydovchi", phone: "+998900000001" });
+  store.saveDriver(2, { name: "Band", role: "haydovchi", phone: "+998900000002" });
+  const sent = [];
+  let broken = true;
+  const busy = new Set([2]);
+  const api = {
+    async sendMessage(chatId, text) {
+      if (broken) throw new Error("Too Many Requests: retry after 300");
+      sent.push(chatId);
+      void text;
+    },
+  };
+  const loop = createPromoLoop({ store, api, log: () => {}, now: () => time, gapMs: 0, dir: "/yo'q", held: (id) => busy.has(id) });
+  const { promo } = store.savePromo({ kind: "gift", giftDays: 7, title: "Sovg'a", text: "7 kun Pro", startAt: time - 1000 });
+  await loop.runOnce();
+  const until = store.getDriver(1).planUntil;
+  assert.equal(until, time + 7 * 86_400_000, "sovg'a berildi");
+  assert.equal(store.getDriver(2).plan, "free", "band odamga hali tegilmadi");
+  assert.equal(store.getPromo(promo.id).doneAt, null, "tugamagan");
+  broken = false;
+  time += 60_000;
+  await loop.runOnce();
+  assert.deepEqual(sent, [1]);
+  assert.equal(store.getDriver(1).planUntil, until, "sovg'a ikkinchi marta qo'shilmadi");
+  busy.clear();
+  await loop.runOnce();
+  assert.deepEqual(sent, [1, 2]);
+  await loop.runOnce();
+  assert.notEqual(store.getPromo(promo.id).doneAt, null);
+  assert.deepEqual([store.listPromos()[0].sent, store.listPromos()[0].failed], [2, 0]);
+});

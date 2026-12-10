@@ -48,8 +48,55 @@ CREATE TABLE IF NOT EXISTS promo_sends (
   at INTEGER NOT NULL,
   ok INTEGER,                         -- NULL — yuborilmoqda; 1 — yetdi; 0 — yetmadi (botni bloklagan)
   plan TEXT, plan_until INTEGER,      -- gift: sovg'adan keyingi obuna
+  tries INTEGER NOT NULL DEFAULT 0,   -- xabar necha marta yuborib ko'rildi (vaqtinchalik xato — keyingi aylanishda yana)
   PRIMARY KEY (promo_id, chat_id)
+);
+-- Promokodlar: kodni yordamchi akkauntga («Sarvar») yozgan odamga — faqat unga — narx arzonlashadi, bitta to'lovga
+CREATE TABLE IF NOT EXISTS promo_codes (
+  id INTEGER PRIMARY KEY,
+  code TEXT NOT NULL UNIQUE,          -- KATTA harflarda: YANGI2027
+  note TEXT,                          -- egasining izohi (kimga, nima uchun)
+  prices TEXT NOT NULL,               -- chegirma bilan bir xil shakl
+  start_at INTEGER NOT NULL,
+  end_at INTEGER,                     -- NULL — muddatsiz
+  max_uses INTEGER,                   -- nechta odam faollashtira oladi; NULL — cheklanmagan
+  status TEXT NOT NULL DEFAULT 'on',
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS promo_code_uses (
+  code_id INTEGER NOT NULL,
+  chat_id INTEGER NOT NULL,
+  at INTEGER NOT NULL,                -- qachon faollashtirdi
+  payment_id INTEGER,                 -- shu kod narxi bilan qilingan to'lov (rad etilsa — kod yana ishlaydi)
+  PRIMARY KEY (code_id, chat_id)
 );`;
+
+// Kod yozilishi: bo'sh joysiz, KATTA harflarda; 3–24 belgi (harf, raqam, - va _). → "YANGI2027" | null
+export function normalizePromoCode(text) {
+  const code = String(text ?? "").trim().replace(/\s+/g, "").toUpperCase();
+  return /^[A-Z0-9_-]{3,24}$/.test(code) ? code : null;
+}
+
+// To'lov shu holatlarda «kodni ishlatgan» hisoblanadi (rad etilgan / muddati o'tgan — yo'q: kod yana ishlaydi)
+const CODE_SPENT_SQL = "EXISTS (SELECT 1 FROM payments p WHERE p.id = u.payment_id AND p.status IN ('held', 'asked', 'confirmed'))";
+
+// Shu odamning faol (faollashtirilgan, hali ishlatilmagan, muddati o'tmagan) promokodi → { code, until, prices } | null
+export function userCodeDiscount(db, chatId, time) {
+  let row;
+  try {
+    row = db
+      .prepare(
+        `SELECT c.code, c.end_at, c.prices FROM promo_code_uses u JOIN promo_codes c ON c.id = u.code_id
+         WHERE u.chat_id = ? AND c.status = 'on' AND c.start_at <= ? AND (c.end_at IS NULL OR c.end_at > ?) AND NOT ${CODE_SPENT_SQL}
+         ORDER BY u.at DESC LIMIT 1`,
+      )
+      .get(chatId, time, time);
+  } catch {
+    return null;
+  }
+  return row ? { code: row.code, title: `promokod ${row.code}`, until: row.end_at ?? null, prices: cleanPrices(parse(row.prices)) } : null;
+}
 
 const parse = (text) => {
   try {
@@ -136,7 +183,9 @@ export function applyDiscount(settings, discount) {
     }
   }
   if (!changed) return settings;
-  out.discount = { title: discount.title, until: discount.until, base: { prices: { ...settings.prices }, week: { ...settings.week } } };
+  // Ustma-ust qo'llansa (umumiy chegirma, keyin promokod): base — eng boshidagi odatdagi narx bo'lib qoladi
+  const base = settings.discount?.base ?? { prices: { ...settings.prices }, week: { ...settings.week } };
+  out.discount = { title: discount.title, until: discount.until, base, ...(discount.code ? { code: discount.code } : {}) };
   return out;
 }
 
@@ -146,6 +195,28 @@ export function promoState(promo, time) {
   if (time < promo.startAt) return "wait";
   if (promo.endAt != null) return time < promo.endAt ? "run" : "done";
   return promo.doneAt != null ? "done" : "run";
+}
+
+// Kiritilgan promokod → { value } | { error }
+export function cleanPromoCode(input = {}, base = null, time = Date.now()) {
+  const code = normalizePromoCode(input.code);
+  if (!code) return { error: "Kod 3–24 belgi bo'lsin: lotin harflari, raqam, - yoki _ (masalan YANGI2027)" };
+  const startAt = input.startAt == null || input.startAt === "" ? time : Math.round(Number(input.startAt));
+  if (!Number.isFinite(startAt) || startAt <= 0) return { error: "Boshlanish vaqti noto'g'ri" };
+  const endAt = input.endAt == null || input.endAt === "" ? null : Math.round(Number(input.endAt));
+  if (endAt != null && (!Number.isFinite(endAt) || endAt <= startAt)) return { error: "Tugash vaqti boshlanishdan keyin bo'lishi kerak" };
+  const max = input.maxUses == null || input.maxUses === "" ? null : Math.round(Number(input.maxUses));
+  if (max != null && (!Number.isFinite(max) || max < 1 || max > 1e6)) return { error: "Nechta odamga — 1 dan katta son yozing yoki bo'sh qoldiring" };
+  const prices = cleanPrices(input.prices);
+  const set = PRICE_KEYS.filter(([g, p]) => prices[g][p] > 0);
+  if (!set.length) return { error: "Kamida bitta promokod narxini yozing" };
+  for (const [g, p] of set) {
+    const normal = base?.[g]?.[p] || 0;
+    const name = `${p === "max" ? "Max" : "Pro"} ${g === "week" ? "haftalik" : "oylik"}`;
+    if (!normal) return { error: `${name} obunaning odatdagi narxi belgilanmagan — avval «Obuna sozlamalari»da narx qo'ying` };
+    if (prices[g][p] >= normal) return { error: `${name}: promokod narxi odatdagidan (${normal}) arzon bo'lishi kerak` };
+  }
+  return { value: { code, note: String(input.note ?? "").trim().slice(0, 200) || null, prices, startAt, endAt, maxUses: max } };
 }
 
 const promoRow = (row) =>
@@ -173,6 +244,18 @@ export function createPromoQueries(db, now, notBanned = "1") {
   db.exec(PROMOS_SQL);
   const get = (id) => promoRow(db.prepare("SELECT * FROM promos WHERE id = ?").get(id));
   const touch = (id) => db.prepare("UPDATE promos SET updated_at = ? WHERE id = ?").run(now(), id);
+
+  // Eski bazalar: tries ustuni keyin qo'shilgan
+  if (!db.prepare("PRAGMA table_info(promo_sends)").all().some((c) => c.name === "tries")) db.exec("ALTER TABLE promo_sends ADD COLUMN tries INTEGER NOT NULL DEFAULT 0");
+  const codeRow = (row, time) => {
+    if (!row) return null;
+    const state = row.status !== "on" ? "off" : time < row.start_at ? "wait" : row.end_at != null && time >= row.end_at ? "done" : row.max_uses != null && row.activated >= row.max_uses ? "full" : "run";
+    return { id: row.id, code: row.code, note: row.note ?? null, prices: cleanPrices(parse(row.prices)), startAt: row.start_at, endAt: row.end_at ?? null, maxUses: row.max_uses ?? null, status: row.status, state, activated: row.activated ?? 0, paid: row.paid ?? 0, createdAt: row.created_at };
+  };
+  const CODE_SELECT = `SELECT c.*,
+      (SELECT COUNT(*) FROM promo_code_uses u WHERE u.code_id = c.id) AS activated,
+      (SELECT COUNT(*) FROM promo_code_uses u WHERE u.code_id = c.id AND ${CODE_SPENT_SQL}) AS paid
+    FROM promo_codes c`;
 
   // Shu aksiyani hali olmagan mos odamlar. gift — muddatsiz obunasi borlar kirmaydi
   const pendingSql = (promo) => `
@@ -290,6 +373,14 @@ export function createPromoQueries(db, now, notBanned = "1") {
             const free = active === "free";
             const plan = free ? "pro" : active;
             const until = (free ? time : user.plan_until) + promo.giftDays * DAY;
+            // Tasdiq kutayotgan (held) to'lovi bo'lsa: rad etilganda obuna «to'lovdan oldingi holat»ga qaytadi — sovg'a
+            // o'sha holatga ham qo'shib qo'yiladi, aks holda rad etilgan chek sovg'ani ham o'chirib yuborardi
+            const heldPay = db.prepare("SELECT id, prev_plan, prev_until FROM payments WHERE chat_id = ? AND status = 'held' ORDER BY id DESC LIMIT 1").get(chatId);
+            if (heldPay) {
+              const prevFree = effectivePlan({ plan: heldPay.prev_plan, plan_until: heldPay.prev_until }, time) === "free";
+              if (prevFree) db.prepare("UPDATE payments SET prev_plan = 'pro', prev_until = ? WHERE id = ?").run(time + promo.giftDays * DAY, heldPay.id);
+              else if (heldPay.prev_until != null) db.prepare("UPDATE payments SET prev_until = ? WHERE id = ?").run(heldPay.prev_until + promo.giftDays * DAY, heldPay.id);
+            }
             if (free) db.prepare("UPDATE drivers SET plan = ?, plan_until = ?, plan_days = ?, updated_at = ? WHERE chat_id = ?").run(plan, until, promo.giftDays, time, chatId);
             else db.prepare("UPDATE drivers SET plan_until = ?, updated_at = ? WHERE chat_id = ?").run(until, time, chatId);
             db.prepare("UPDATE promo_sends SET plan = ?, plan_until = ? WHERE promo_id = ? AND chat_id = ?").run(plan, until, id, chatId);
@@ -305,16 +396,80 @@ export function createPromoQueries(db, now, notBanned = "1") {
       }
     },
     finishPromoSend(id, chatId, ok) {
-      db.prepare("UPDATE promo_sends SET ok = ? WHERE promo_id = ? AND chat_id = ?").run(ok ? 1 : 0, id, chatId);
+      db.prepare("UPDATE promo_sends SET ok = ?, tries = tries + 1 WHERE promo_id = ? AND chat_id = ?").run(ok ? 1 : 0, id, chatId);
+    },
+    // Vaqtinchalik xato (Telegram cheklovi, tarmoq): keyingi aylanishda qayta uriniladi; 3-urinishdan keyin — «yetmadi»
+    retryPromoSend(id, chatId) {
+      db.prepare("UPDATE promo_sends SET tries = tries + 1, ok = CASE WHEN tries + 1 >= 3 THEN 0 ELSE NULL END WHERE promo_id = ? AND chat_id = ?").run(id, chatId);
+    },
+    // Belgilangan-u xabari hali yetmaganlar (xato yoki bot o'rtada to'xtagan): [{ chatId, plan, until }] — sovg'a qayta berilmaydi
+    promoUnsent(id, limit = 100) {
+      return db
+        .prepare("SELECT chat_id, plan, plan_until FROM promo_sends WHERE promo_id = ? AND ok IS NULL AND at < ? ORDER BY at LIMIT ?")
+        .all(id, now() - 20_000, limit)
+        .map((r) => ({ chatId: r.chat_id, plan: r.plan ?? null, until: r.plan_until ?? null }));
+    },
+    promoUnsentCount(id) {
+      return db.prepare("SELECT COUNT(*) AS n FROM promo_sends WHERE promo_id = ? AND ok IS NULL").get(id).n;
     },
     // Bir martalik aksiya (endAt yo'q): hamma olib bo'ldi
     finishPromo(id) {
       db.prepare("UPDATE promos SET done_at = ?, updated_at = ? WHERE id = ? AND done_at IS NULL").run(now(), now(), id);
       touch(id);
     },
+    // --- Promokodlar ---
+    listPromoCodes() {
+      const time = now();
+      return db.prepare(`${CODE_SELECT} ORDER BY c.id DESC`).all().map((row) => codeRow(row, time));
+    },
+    // → { ok: true, code } | { ok: false, error }. Tahrir yo'q: narxni o'zgartirish kerak bo'lsa — o'chirib, yangisi
+    savePromoCode(input) {
+      const time = now();
+      const cleaned = cleanPromoCode(input, this.planSettingsBase?.() ?? null, time);
+      if (cleaned.error) return { ok: false, error: cleaned.error };
+      const v = cleaned.value;
+      if (db.prepare("SELECT 1 FROM promo_codes WHERE code = ?").get(v.code)) return { ok: false, error: `«${v.code}» kodi allaqachon bor` };
+      const id = db
+        .prepare("INSERT INTO promo_codes (code, note, prices, start_at, end_at, max_uses, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+        .run(v.code, v.note, JSON.stringify(v.prices), v.startAt, v.endAt, v.maxUses, time, time).lastInsertRowid;
+      return { ok: true, code: codeRow(db.prepare(`${CODE_SELECT} WHERE c.id = ?`).get(Number(id)), time) };
+    },
+    setPromoCodeStatus(id, on) {
+      return db.prepare("UPDATE promo_codes SET status = ?, updated_at = ? WHERE id = ?").run(on ? "on" : "off", now(), id).changes > 0;
+    },
+    deletePromoCode(id) {
+      db.prepare("DELETE FROM promo_code_uses WHERE code_id = ?").run(id);
+      return db.prepare("DELETE FROM promo_codes WHERE id = ?").run(id).changes > 0;
+    },
+    // Foydalanuvchi kodni yozdi (yordamchi akkaunt chaqiradi). Bir odamda bir paytda bitta faol kod: yangisi eskisini
+    // (hali ishlatilmaganini) almashtiradi. → { ok: true, code, again } | { ok: false, error:
+    //   "format" | "no_user" | "unknown" | "off" | "wait" | "done" | "full" | "used" (shu kod bilan allaqachon to'lagan) }
+    activatePromoCode(chatId, text) {
+      const code = normalizePromoCode(text);
+      if (!code) return { ok: false, error: "format" };
+      const time = now();
+      if (!db.prepare("SELECT 1 FROM drivers WHERE chat_id = ?").get(chatId)) return { ok: false, error: "no_user" };
+      const row = codeRow(db.prepare(`${CODE_SELECT} WHERE c.code = ?`).get(code), time);
+      if (!row) return { ok: false, error: "unknown" };
+      const mine = db.prepare(`SELECT u.*, ${CODE_SPENT_SQL} AS spent FROM promo_code_uses u WHERE u.code_id = ? AND u.chat_id = ?`).get(row.id, chatId);
+      if (mine?.spent) return { ok: false, error: "used" };
+      if (row.state === "off" || row.state === "wait" || row.state === "done") return { ok: false, error: row.state };
+      if (!mine && row.state === "full") return { ok: false, error: "full" };
+      db.prepare(`DELETE FROM promo_code_uses AS u WHERE u.chat_id = ? AND u.code_id <> ? AND NOT ${CODE_SPENT_SQL}`).run(chatId, row.id);
+      if (!mine) db.prepare("INSERT INTO promo_code_uses (code_id, chat_id, at) VALUES (?, ?, ?)").run(row.id, chatId, time);
+      else db.prepare("UPDATE promo_code_uses SET at = ?, payment_id = NULL WHERE code_id = ? AND chat_id = ?").run(time, row.id, chatId);
+      db.prepare("UPDATE promo_codes SET updated_at = ? WHERE id = ?").run(time, row.id);
+      return { ok: true, code: row, again: Boolean(mine) };
+    },
+    // claimPayment: to'lov shu kod narxi bilan qabul qilindi
+    markPromoCodePaid(chatId, code, paymentId) {
+      db.prepare("UPDATE promo_code_uses SET payment_id = ? WHERE chat_id = ? AND code_id = (SELECT id FROM promo_codes WHERE code = ?)").run(paymentId, chatId, code);
+    },
+
     // Jonli yangilanish belgisi (admin.js changeMarks)
     promoMark() {
-      return Object.values(db.prepare("SELECT COUNT(*), MAX(updated_at) FROM promos").get()).join("|") + "|" + Object.values(db.prepare("SELECT COUNT(*), SUM(ok) FROM promo_sends").get()).join("|");
+      const codes = Object.values(db.prepare("SELECT COUNT(*), MAX(updated_at) FROM promo_codes").get()).join("|") + "|" + Object.values(db.prepare("SELECT COUNT(*), COUNT(payment_id) FROM promo_code_uses").get()).join("|");
+      return codes + "|" + Object.values(db.prepare("SELECT COUNT(*), MAX(updated_at) FROM promos").get()).join("|") + "|" + Object.values(db.prepare("SELECT COUNT(*), SUM(ok) FROM promo_sends").get()).join("|");
     },
   };
 }

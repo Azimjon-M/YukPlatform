@@ -198,6 +198,151 @@ function PromoForm({ editing, base, onDone, onCancel }) {
   );
 }
 
+const CODE_STATES = { ...STATES, full: { tone: "neutral", icon: "✓", label: "Soni to'lgan" } };
+
+// Promokod: foydalanuvchi kodni yordamchi akkauntga (@YukExperti) yozadi — faqat unga, bitta to'lovga narx arzonlashadi
+function CodeForm({ base, onDone }) {
+  const notify = useToast();
+  const empty = { code: "", note: "", startAt: "", endAt: "", maxUses: "", pro: "", weekPro: "", max: "", weekMax: "" };
+  const [form, setForm] = useState(empty);
+  const [busy, setBusy] = useState(false);
+  const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
+  async function save(event) {
+    event.preventDefault();
+    setBusy(true);
+    try {
+      await post("/api/promo-codes", {
+        code: form.code,
+        note: form.note,
+        startAt: fromInput(form.startAt),
+        endAt: fromInput(form.endAt),
+        maxUses: form.maxUses === "" ? null : Number(form.maxUses),
+        prices: { prices: { pro: Number(form.pro) || 0, max: Number(form.max) || 0 }, week: { pro: Number(form.weekPro) || 0, max: Number(form.weekMax) || 0 } },
+      });
+      notify("Promokod yaratildi — yordamchi akkaunt uni darhol qabul qiladi", "good");
+      setForm(empty);
+      onDone();
+    } catch (e) {
+      notify(e.message, "critical");
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <form className="promo-form" onSubmit={save}>
+      <p className="muted small">
+        Foydalanuvchi kodni yordamchi akkauntga yozadi — narx faqat unga va bitta to'lovga arzonlashadi. Har kishi bir kodni bir marta ishlata oladi; to'lovi rad etilsa, kod yana ishlaydi.
+      </p>
+      <div className="promo-fields">
+        <Field label="Kod * (lotin harflari, raqam)">
+          <input type="text" required minLength={3} maxLength={24} value={form.code} onChange={(e) => setForm((f) => ({ ...f, code: e.target.value.toUpperCase().replace(/\s+/g, "") }))} placeholder="YANGI2027" />
+        </Field>
+        <Field label="Izoh (faqat sizga ko'rinadi)">
+          <input type="text" maxLength={200} value={form.note} onChange={set("note")} placeholder="Masalan: Instagram obunachilari uchun" />
+        </Field>
+        <Field label="Nechta odamga (bo'sh — cheklanmagan)">
+          <input type="number" min="1" inputMode="numeric" value={form.maxUses} onChange={set("maxUses")} placeholder="cheklanmagan" />
+        </Field>
+        <Field label="Boshlanish (bo'sh — hozirdan)">
+          <input type="datetime-local" value={form.startAt} onChange={set("startAt")} />
+        </Field>
+        <Field label="Tugash (bo'sh — muddatsiz)">
+          <input type="datetime-local" value={form.endAt} min={form.startAt} onChange={set("endAt")} />
+        </Field>
+        {PRICE_FIELDS.map((p) => {
+          const normal = base?.[p.group]?.[p.plan] || 0;
+          return (
+            <Field key={p.key} label={p.label}>
+              <span className="with-unit">
+                <input type="number" min="0" step="1000" inputMode="numeric" disabled={!normal} value={form[p.key]} onChange={set(p.key)} placeholder={normal ? "o'zgarmaydi" : "narx yo'q"} />
+                <span className="unit">so'm</span>
+              </span>
+              <span className="muted small">{normal ? `odatda ${formatNumber(normal)} so'm` : "odatdagi narx belgilanmagan"}</span>
+            </Field>
+          );
+        })}
+      </div>
+      <div className="promo-actions">
+        <Button type="submit" variant="primary" busy={busy}>
+          Promokod yaratish
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+function CodeRow({ code, onChanged }) {
+  const notify = useToast();
+  const [busy, setBusy] = useState(null);
+  const [asking, setAsking] = useState(false);
+  const state = CODE_STATES[code.state] ?? STATES.done;
+  const cut = PRICE_FIELDS.filter((p) => code.prices[p.group][p.plan] > 0).map((p) => `${p.label}: ${formatNumber(code.prices[p.group][p.plan])} so'm`);
+  const when = [code.startAt > Date.now() ? `${formatDateTime(code.startAt)} dan` : null, code.endAt ? `${formatDateTime(code.endAt)} gacha` : "muddatsiz"].filter(Boolean).join(" ");
+  async function run(name, action, done) {
+    setBusy(name);
+    try {
+      await action();
+      notify(done, "good");
+      onChanged();
+    } catch (e) {
+      notify(e.message, "critical");
+    } finally {
+      setBusy(null);
+    }
+  }
+  return (
+    <ExpandRow
+      lead={<span className="promo-icon">🎟</span>}
+      title={<code>{code.code}</code>}
+      sub={`${cut.join(" · ")} · ${when}`}
+      side={
+        <Badge tone={state.tone} icon={state.icon}>
+          {state.label}
+        </Badge>
+      }
+    >
+      <div className="promo-info">
+        {code.note && (
+          <p>
+            <b>Izoh:</b> {code.note}
+          </p>
+        )}
+        <p>
+          <b>Narx:</b> {cut.join(" · ")}
+        </p>
+        <p>
+          <b>Faollashtirdi:</b> {formatNumber(code.activated)}
+          {code.maxUses ? ` / ${formatNumber(code.maxUses)}` : ""} kishi · <b>shu kod bilan to'ladi:</b> {formatNumber(code.paid)} kishi
+        </p>
+        <div className="promo-actions">
+          {code.status === "on" ? (
+            <Button busy={busy === "off"} onClick={() => run("off", () => patch(`/api/promo-codes/${code.id}`, { on: false }), "To'xtatildi — kod endi qabul qilinmaydi")}>
+              ⏸ To'xtatish
+            </Button>
+          ) : (
+            <Button busy={busy === "on"} onClick={() => run("on", () => patch(`/api/promo-codes/${code.id}`, { on: true }), "Yoqildi")}>
+              ▶️ Yoqish
+            </Button>
+          )}
+          <Button variant="danger" onClick={() => setAsking(true)}>
+            🗑 O'chirish
+          </Button>
+        </div>
+      </div>
+      <ConfirmDialog
+        open={asking}
+        title="Promokodni o'chirasizmi?"
+        confirmLabel="O'chirish"
+        busy={busy === "del"}
+        onCancel={() => setAsking(false)}
+        onConfirm={() => run("del", () => del(`/api/promo-codes/${code.id}`), "O'chirildi").then(() => setAsking(false))}
+      >
+        <p>«{code.code}» endi qabul qilinmaydi; uni faollashtirib, hali to'lamaganlar odatdagi narxda to'laydi. Qabul qilingan to'lovlar o'zgarmaydi.</p>
+      </ConfirmDialog>
+    </ExpandRow>
+  );
+}
+
 function PromoRow({ promo, onEdit, onChanged }) {
   const notify = useToast();
   const [busy, setBusy] = useState(null);
@@ -304,7 +449,7 @@ export function PromosPage() {
 
   return (
     <>
-      <PageHeader title="Chegirmalar va aksiyalar" subtitle="Belgilangan kuni bot o'zi yuboradigan xabar, sovg'a obuna va vaqtinchalik chegirma narxi" />
+      <PageHeader title="Chegirmalar va aksiyalar" subtitle="Belgilangan kuni bot o'zi yuboradigan xabar, sovg'a obuna, vaqtinchalik chegirma narxi va promokodlar" />
       <Async state={state}>
         {(data) => (
           <div className="stack">
@@ -326,6 +471,16 @@ export function PromosPage() {
                         window.scrollTo({ top: 0, behavior: "smooth" });
                       }}
                     />
+                  ))}
+                </ul>
+              )}
+            </Card>
+            <Card title={`🎟 Promokodlar (${data.codes?.length ?? 0})`}>
+              <CodeForm base={data.base} onDone={state.reload} />
+              {data.codes?.length > 0 && (
+                <ul className="rows">
+                  {data.codes.map((code) => (
+                    <CodeRow key={code.id} code={code} onChanged={state.reload} />
                   ))}
                 </ul>
               )}

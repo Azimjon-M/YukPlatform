@@ -8,7 +8,8 @@ import { PROMO_DIR } from "@yuk/store";
 
 export const PROMO_CHECK_MS = 30_000;
 const BATCH = 60; // bir aylanishda bitta aksiyadan shuncha odam (har xabar orasida GAP_MS)
-const GAP_MS = 60;
+const GAP_MS = 100; // ≈ 10 xabar/s — yuk e'lonlari bilan birga ham Telegram chegarasidan (30/s) ancha past
+const HELD_WAIT_MS = 30 * 60_000; // ochiq oynasi (Filtr, forma) bor odamni shuncha kutamiz, keyin baribir yuboramiz
 
 const esc = (text) => String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const dateText = (ms) => new Date(ms).toLocaleDateString("ru-RU", { timeZone: "Asia/Tashkent", day: "2-digit", month: "2-digit", year: "numeric" });
@@ -22,7 +23,8 @@ export function promoText(promo, granted = null) {
 }
 
 // store — @yuk/store; api — bot.api. dir — rasmlar papkasi (testda boshqa). → { runOnce, start, stop }
-export function createPromoLoop({ store, api, log = console.log, everyMs = PROMO_CHECK_MS, dir = PROMO_DIR, gapMs = GAP_MS, batch = BATCH }) {
+// held(chatId) — bot.js isBusy: odam hozir botda nimadir qilyapti (Filtr oynasi, forma) — xabar o'rtasiga tushmasin
+export function createPromoLoop({ store, api, log = console.log, now = () => Date.now(), everyMs = PROMO_CHECK_MS, dir = PROMO_DIR, gapMs = GAP_MS, batch = BATCH, held = () => false }) {
   let timer = null;
   let running = false;
   const sleep = (ms) => (ms > 0 ? new Promise((resolve) => setTimeout(resolve, ms)) : null);
@@ -64,8 +66,37 @@ export function createPromoLoop({ store, api, log = console.log, everyMs = PROMO
         }
       }
       for (const promo of store.duePromos()) {
+        let sent = 0;
+        let failed = 0;
+        // Yetdi → ok; botni bloklagan → yetmadi; boshqa xato (Telegram cheklovi, tarmoq) → keyingi aylanishda yana (3 martagacha)
+        const deliver = async (chatId, granted) => {
+          try {
+            const ok = await send(promo, chatId, promoText(promo, granted));
+            store.finishPromoSend(promo.id, chatId, ok);
+            if (ok) sent++;
+            else failed++;
+          } catch (error) {
+            store.retryPromoSend(promo.id, chatId);
+            log(`Aksiya #${promo.id} yuborilmadi (${chatId}), keyinroq qayta uriniladi: ${error.description ?? error.message}`);
+          }
+          await sleep(gapMs);
+        };
+        // 1) Oldin belgilangan, lekin xabari yetmaganlar (sovg'asi allaqachon berilgan — qayta berilmaydi)
+        for (const row of store.promoUnsent(promo.id, batch)) await deliver(row.chatId, row.until ? { plan: row.plan, until: row.until } : {});
+        // 2) Yangi mos odamlar. Hozir botda ish qilayotgan (ochiq oyna) odam keyingi aylanishga qoladi
+        const waitHeld = now() - promo.startAt < HELD_WAIT_MS;
         const ids = store.promoPending(promo.id, batch);
-        if (!ids.length) {
+        let skipped = 0;
+        for (const chatId of ids) {
+          if (waitHeld && held(chatId)) {
+            skipped++;
+            continue;
+          }
+          const granted = store.claimPromoSend(promo.id, chatId);
+          if (!granted) continue; // allaqachon olgan
+          await deliver(chatId, granted);
+        }
+        if (!ids.length && !skipped && store.promoUnsentCount(promo.id) === 0) {
           // Bir martalik aksiya — hamma oldi; muddatli (endAt) — yangi mos odamlarni kutadi
           if (promo.endAt == null) {
             store.finishPromo(promo.id);
@@ -73,22 +104,7 @@ export function createPromoLoop({ store, api, log = console.log, everyMs = PROMO
           }
           continue;
         }
-        let sent = 0;
-        let failed = 0;
-        for (const chatId of ids) {
-          const granted = store.claimPromoSend(promo.id, chatId);
-          if (!granted) continue; // allaqachon olgan
-          let ok = false;
-          try {
-            ok = await send(promo, chatId, promoText(promo, granted));
-          } catch (error) {
-            log(`Aksiya #${promo.id} yuborilmadi (${chatId}): ${error.description ?? error.message}`);
-          }
-          store.finishPromoSend(promo.id, chatId, ok);
-          if (ok) sent++;
-          else failed++;
-          await sleep(gapMs);
-        }
+        if (!sent && !failed) continue;
         result.sent += sent;
         result.failed += failed;
         log(`Aksiya #${promo.id} «${promo.title}»: ${sent} kishiga yuborildi${failed ? `, ${failed} kishiga yetmadi` : ""}`);

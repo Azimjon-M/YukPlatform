@@ -103,7 +103,7 @@ export function plansText(settings) {
     `- 💎 Max (${price("max")}): + hamma yopiq guruhlar, 300 tagacha guruh, e'lon birinchi bo'lib yuboriladi, yordamchi kuniga 50 ta xabar va navbatsiz.`,
     // Chegirma (boshqaruv markazi «Chegirmalar»): settings — allaqachon chegirmali narxlar; base — odatdagisi
     settings?.discount
-      ? `🔥 HOZIR CHEGIRMA («${settings.discount.title}», ${dayText(settings.discount.until)} gacha): yuqoridagi narxlar — chegirmali va aynan shu summalar QABUL QILINADI. Odatdagi narx: ${["pro", "max"].map((plan) => `${plan === "max" ? "Max" : "Pro"} — ${[settings.discount.base?.week?.[plan] ? `${sum(settings.discount.base.week[plan])} / 7 kun` : null, settings.discount.base?.prices?.[plan] ? `${sum(settings.discount.base.prices[plan])} / ${settings.days} kun` : null].filter(Boolean).join(", ") || "belgilanmagan"}`).join("; ")}. Chegirma tugagach narx odatdagiga qaytadi.`
+      ? `${settings.discount.code ? `🎟 BU FOYDALANUVCHIDA PROMOKOD FAOL («${settings.discount.code}»${settings.discount.until ? `, ${dayText(settings.discount.until)} gacha` : ""}; bitta to'lovga)` : `🔥 HOZIR CHEGIRMA («${settings.discount.title}», ${dayText(settings.discount.until)} gacha)`}: yuqoridagi narxlar — chegirmali va aynan shu summalar QABUL QILINADI. Odatdagi narx: ${["pro", "max"].map((plan) => `${plan === "max" ? "Max" : "Pro"} — ${[settings.discount.base?.week?.[plan] ? `${sum(settings.discount.base.week[plan])} / 7 kun` : null, settings.discount.base?.prices?.[plan] ? `${sum(settings.discount.base.prices[plan])} / ${settings.days} kun` : null].filter(Boolean).join(", ") || "belgilanmagan"}`).join("; ")}. Chegirma tugagach narx odatdagiga qaytadi.`
       : null,
     settings?.payInfo ? `To'lov: ${settings.payInfo}` : "To'lov rekvizitlari hali kiritilmagan — «egasi tez orada yozadi» de va chek so'rama.",
     `Batafsil: ${SITE}`,
@@ -192,7 +192,15 @@ Obuna sotib olish (foydalanuvchi so'rasa yoki chek yuborsa):
    bunda foydalanuvchi aniq aytmagan bo'lsa, taxmin qilma: «Pro oylikmi yoki Max haftalikmi?» deb so'ra, blok qo'shma.
    Muddatni tizim summaga qarab o'zi belgilaydi (oylik narx to'langan bo'lsa — oy, haftalik narx — hafta).
 4. Blok qo'shgan javobingda natijani O'ZING e'lon qilma («obuna yoqildi» dema) — «chekni qabul qildim» de, natijani tizim keyingi
-   xabarda o'zi yozadi.`;
+   xabarda o'zi yozadi.
+
+Promokod:
+- Foydalanuvchi promokod yozsa (masalan «YANGI2027», «promokodim: …») — javobing OXIRIGA alohida qatorda <<PROMOKOD>>KOD<</PROMOKOD>>
+  qo'sh (kodni u yozganidek, o'zgartirmay). «Promokodim bor» desa-yu kodni yozmagan bo'lsa — kodni so'ra, blok qo'shma.
+- Kodni tizim tekshiradi va natijani (to'g'rimi, narx qancha bo'ldi) keyingi xabarda O'ZI yozadi. Sen kod to'g'ri yoki noto'g'ri
+  ekanini bilmaysan: «qabul qilindi» dema, chegirmali narxni o'zing hisoblama yoki va'da qilma — «kodni tekshiryapman» de.
+- Yuqoridagi narxlar ro'yxatida «PROMOKOD FAOL» deyilmagan bo'lsa — bu odamda faol promokod yo'q: odatdagi narxni ayt.
+- Promokodlar ro'yxatini yoki mavjud kodlarni hech kimga aytma (sen ularni bilmaysan ham).`;
 };
 
 const fixPrompt = (ticket, note) => `Sen YukPlatform loyihasida (shu papka, production server) tasdiqlangan tiketni bajarasan.
@@ -659,11 +667,49 @@ export function createResponder({ client, name, ownerId, opsDir, root, audit, gr
   }
 
   // ---------- Qabulxona ----------
-  const paymentLine = (p) => `#${p.id} ${planLabel(p.plan)} — ${who(p)} · ${p.amount != null ? sum(p.amount) : "summa ?"} · ${PAY_STATUS[p.status] ?? p.status}`;
+  const paymentLine = (p) => `#${p.id} ${planLabel(p.plan)} — ${who(p)} · ${p.amount != null ? sum(p.amount) : "summa ?"}${p.promoCode ? ` · 🎟 ${p.promoCode}` : ""} · ${PAY_STATUS[p.status] ?? p.status}`;
 
   async function otherReceiptDirs() {
     if (!receiptsDir) return [];
     return (await readdir(receiptsDir).catch(() => [])).filter((d) => /^\d+$/.test(d));
+  }
+
+  // <<PROMOKOD>> bloki → kodni tizim tekshiradi va faollashtiradi (Claude emas). → foydalanuvchiga yoziladigan matn
+  function promoCodeAnswer(entry, block) {
+    const chatId = Number(entry.fromId);
+    const result = store?.activatePromoCode?.(chatId, block) ?? { ok: false, error: "unknown" };
+    if (!result.ok) {
+      return {
+        format: "🎟 Promokod noto'g'ri yozilgan — uni o'zgartirmasdan, qanday berilgan bo'lsa shunday yuboring.",
+        no_user: "Avval botga kirib /start bosing: @Yuk_Ekspert_agent — keyin promokodni qayta yuboring.",
+        unknown: "🎟 Bunday promokod topilmadi. Harflarini tekshirib, qayta yuboring.",
+        off: "🎟 Bu promokod hozir ishlamaydi.",
+        wait: "🎟 Bu promokod hali boshlanmagan.",
+        done: "🎟 Bu promokodning muddati tugagan.",
+        full: "🎟 Bu promokoddan foydalanuvchilar soni to'lgan.",
+        used: "🎟 Siz bu promokoddan allaqachon foydalangansiz — u bitta to'lovga beriladi.",
+      }[result.error] ?? "🎟 Promokodni qabul qilib bo'lmadi.";
+    }
+    const settings = store.planSettingsFor(chatId);
+    const normal = settings.discount?.base ?? settings;
+    const lines = [];
+    for (const plan of ["pro", "max"]) {
+      for (const [group, span] of [["week", "7 kun"], ["prices", `${settings.days} kun`]]) {
+        const price = settings[group]?.[plan] || 0;
+        const was = normal[group]?.[plan] || 0;
+        if (price > 0 && settings.discount?.code && result.code.prices[group][plan] > 0 && price < was) lines.push(`• ${planLabel(plan)} / ${span}: ${sum(price)} (odatda ${sum(was)})`);
+      }
+    }
+    Promise.resolve().then(() => audit(`[${name}] promo code ${result.code.code} activated by ${entry.fromId}`)).catch(() => {});
+    // Kod bor, lekin hozirgi umumiy chegirma undan arzon (yoki narx o'zgargan) — kod foyda bermaydi
+    if (!lines.length) return `🎟 «${result.code.code}» promokodi qabul qilindi, lekin hozirgi narxlar undan ham arzon — odatdagi tartibda to'lang.`;
+    return [
+      `✅ «${result.code.code}» promokodi qabul qilindi! Siz uchun narxlar:`,
+      ...lines,
+      "",
+      `Kod bitta to'lovga amal qiladi${result.code.endAt ? `, ${dayText(result.code.endAt)} gacha` : ""}. To'lab, chek rasmini shu chatga yuboring.${settings.payInfo ? `
+To'lov: ${settings.payInfo}` : ""}`,
+    ].join("\n");
   }
 
   // <<TOLOV>> bloki → to'lov so'rovi (obunani KOD beradi, Claude emas): chek fayli shu odamniki va yangi bo'lishi shart
@@ -752,7 +798,8 @@ export function createResponder({ client, name, ownerId, opsDir, root, audit, gr
       const result = await chat(path.join(usersDir, String(entry.fromId)), {
         prompt: userPrompt,
         system: receptionPrompt(entry, {
-          plan, planUntil: user?.planUntil ?? null, settings: store?.planSettings?.() ?? null,
+          // Narxlar shu odam uchun: umumiy chegirma + o'zining faol promokodi (store plans.js planSettingsFor)
+          plan, planUntil: user?.planUntil ?? null, settings: store?.planSettingsFor?.(Number(entry.fromId)) ?? store?.planSettings?.() ?? null,
           openPayment: store?.listPayments?.({ status: "open", chatId: Number(entry.fromId), limit: 1 })[0] ?? null,
           inApp,
         }),
@@ -771,9 +818,12 @@ export function createResponder({ client, name, ownerId, opsDir, root, audit, gr
         }
         return receptionFailed(entry, result.error);
       }
-      const pay = takeBlock(result.text, "TOLOV");
+      const promo = takeBlock(result.text, "PROMOKOD");
+      const pay = takeBlock(promo.text, "TOLOV");
       const { text, block } = takeBlock(pay.text, "TIKET");
       await reply(text);
+      // Avval promokod (o'sha javobda chek ham bo'lsa — to'lov kod narxi bilan hisoblanadi)
+      if (promo.block) await reply(promoCodeAnswer(entry, promo.block));
       if (pay.block && !inApp) await claim(entry, pay.block);
       if (!block || plan === "free") return; // tiket — faqat Pro/Max
       let data;
@@ -812,7 +862,7 @@ export function createResponder({ client, name, ownerId, opsDir, root, audit, gr
         const price = p.price ? ` (narx ${sum(p.price)})` : " (narx belgilanmagan)";
         const how = `Tasdiqlash: /tolov ${p.id} ha\nRad etish: /tolov ${p.id} yoq [sabab]`;
         if (p.status === "held" || p.status === "asked") {
-          const head = `💳 To'lov #${p.id} — ${who(p)} (id ${p.chatId}): ${label} ${p.days} kunga, ${paid}${price}.`;
+          const head = `💳 To'lov #${p.id} — ${who(p)} (id ${p.chatId}): ${label} ${p.days} kunga, ${paid}${price}.${p.promoCode ? ` 🎟 Promokod: ${p.promoCode}.` : ""}`;
           const state = p.status === "held"
             ? `Obuna DARHOL yoqildi. ${dayText(p.holdUntil)} gacha tasdiqlamasangiz — bekor bo'ladi.`
             : "Obuna hali BERILMADI — faqat siz tasdiqlasangiz yoqiladi.";

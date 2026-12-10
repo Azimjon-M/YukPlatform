@@ -12,7 +12,7 @@
 //   rejected  — egasi rad etdi (held bo'lsa — avvalgi obunasi qaytariladi);
 //   lapsed    — held, lekin egasi muddatida tasdiqlamadi — avvalgi obunasi qaytarildi (egasi keyin ham tasdiqlashi mumkin).
 // notified — oxirgi aytilgan holat (yordamchi foydalanuvchiga va egasiga yozadi; ikki marta yozmaslik uchun).
-import { activeDiscount, applyDiscount } from "./promos.js";
+import { activeDiscount, applyDiscount, userCodeDiscount } from "./promos.js";
 
 const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
@@ -90,6 +90,7 @@ export function migratePlans(db) {
   const pay = db.prepare("PRAGMA table_info(payments)").all().map((c) => c.name);
   if (!pay.includes("txn")) db.exec("ALTER TABLE payments ADD COLUMN txn TEXT");
   if (!pay.includes("paid_at")) db.exec("ALTER TABLE payments ADD COLUMN paid_at TEXT");
+  if (!pay.includes("promo_code")) db.exec("ALTER TABLE payments ADD COLUMN promo_code TEXT"); // shu kod narxi bilan to'langan
   // Avvaldan berilgan muddatli obunalar (plan_days ustuni bo'lmagan): oxirgi tasdiqlangan / held to'lov kunini yozish
   db.exec(`UPDATE drivers SET plan_days = (
     SELECT p.days FROM payments p
@@ -112,6 +113,7 @@ const paymentRow = (row) =>
     reason: row.reason ?? null,
     txn: row.txn ?? null,
     paidAt: row.paid_at ?? null,
+    promoCode: row.promo_code ?? null,
     dupOf: row.dup_of ?? null, // shu tranzaksiya raqami avval ishlatilgan to'lov (claimPayment natijasida)
     holdUntil: row.hold_until ?? null,
     createdAt: row.created_at,
@@ -138,10 +140,13 @@ export function createPlanQueries(db, now) {
   // Amaldagi narxlar: hozir chegirma (promos.js) bo'lsa — arzonlashgan narx + discount: { title, until, base }.
   // Sayt, Mini App, yordamchi va claimPayment shuni o'qiydi — chegirma paytida hammasi bir xil narxni ko'radi
   const settings = () => applyDiscount(base(), activeDiscount(db, now()));
+  // Shu odam uchun: umumiy chegirma ustiga o'zining faol promokodi (bo'lsa; discount.code — kod nomi)
+  const settingsFor = (chatId) => applyDiscount(settings(), userCodeDiscount(db, chatId, now()));
 
   return {
     planSettings: settings,
     planSettingsBase: base, // boshqaruv markazidagi tahrir va chegirmani tekshirish uchun
+    planSettingsFor: settingsFor, // yordamchi akkaunt shu odamga aytadigan va chekida qabul qilinadigan narxlar
     setPlanSettings(input) {
       const value = cleanPlanSettings({ ...base(), ...input, prices: { ...base().prices, ...(input?.prices ?? {}) }, week: { ...base().week, ...(input?.week ?? {}) } });
       db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)").run(SETTINGS_KEY, JSON.stringify(value));
@@ -176,7 +181,7 @@ export function createPlanQueries(db, now) {
       const open = db.prepare("SELECT id FROM payments WHERE chat_id = ? AND status IN ('held', 'asked') ORDER BY id DESC").get(chatId);
       if (open) return { ok: false, error: "open", payment: get(open.id) };
       const time = now();
-      const current = settings();
+      const current = settingsFor(chatId);
       const { holdHours, autoGrant } = current;
       const paid = Number.isFinite(Number(amount)) && Number(amount) > 0 ? Math.round(Number(amount)) : null;
       const offer = pickOffer(current, plan, { amount: paid, period });
@@ -194,6 +199,17 @@ export function createPlanQueries(db, now) {
         .run(chatId, plan, days, paid, price, held ? "held" : "asked", receipt, note ? String(note).slice(0, 500) : null, user.plan ?? "free", user.plan_until ?? null, held ? time + holdHours * HOUR : null, time, code, paidAt ? String(paidAt).slice(0, 40) : null)
         .lastInsertRowid;
       if (held) setPlan(chatId, plan, this.planEnd(user, plan, days, time), days);
+      // Promokod: shu to'lov kodsiz narxga yetmagan-u kod narxiga yetgan bo'lsa — kod shu to'lovga «ishlatildi»
+      // (to'lov rad etilsa yoki muddati o'tsa, kod yana ishlaydi — promos.js CODE_SPENT_SQL)
+      const codeName = current.discount?.code ?? null;
+      if (codeName && offer && paid != null && paid >= offer.price) {
+        const group = offer.period === "week" ? "week" : "prices";
+        const plain = settings()[group]?.[plan] || 0;
+        if (plain > offer.price && paid < plain) {
+          db.prepare("UPDATE payments SET promo_code = ? WHERE id = ?").run(codeName, Number(id));
+          this.markPromoCodePaid?.(chatId, codeName, Number(id));
+        }
+      }
       return { ok: true, payment: { ...get(Number(id)), dupOf: dup?.id ?? null } };
     },
 

@@ -291,3 +291,31 @@ test("handleAppMessage: ilovadan Sarvarga yozilganda javob direct_messages ga tu
   assert.match(prompts[0].system, /YukApp ilovasidagi shaxsiy chatdan/);
   store.close();
 });
+
+test("promokod: tizim tekshiradi va narxni o'zi yozadi; keyingi suhbatda narxlar shu odamga; chek kod narxida qabul qilinadi", async () => {
+  const { store, prompts, say, settle, to } = setup({
+    replies: [
+      "Kodni tekshiryapman.\n<<PROMOKOD>>xato1<</PROMOKOD>>",
+      "Kodni tekshiryapman.\n<<PROMOKOD>>dost 2027<</PROMOKOD>>",
+      'Chekni qabul qildim.\n<<TOLOV>>{"plan":"pro","amount":29000,"sure":true,"why":"Click, 29 000"}<</TOLOV>>',
+    ],
+  });
+  store.saveDriver(7, { name: "Ali", role: "haydovchi" });
+  store.savePromoCode({ code: "DOST2027", prices: { prices: { pro: 29_000 } } });
+  await say(7, "promokodim xato1");
+  await settle();
+  assert.deepEqual(to(7), ["Kodni tekshiryapman.", "🎟 Bunday promokod topilmadi. Harflarini tekshirib, qayta yuboring."]);
+  assert.match(prompts[0].system, /Promokod:[\s\S]*<<PROMOKOD>>KOD<<\/PROMOKOD>>/);
+  assert.ok(!prompts[0].system.includes("PROMOKOD FAOL («"), "kodsiz odamga odatdagi narx");
+
+  await say(7, "dost 2027");
+  await settle();
+  assert.match(to(7).at(-1), /^✅ «DOST2027» promokodi qabul qilindi! Siz uchun narxlar:\n• ⭐ Pro \/ 30 kun: 29 000 so'm \(odatda 50 000 so'm\)\n\nKod bitta to'lovga amal qiladi\. To'lab, chek rasmini shu chatga yuboring\.\nTo'lov: Click/);
+
+  await say(7, "to'ladim", { receipt: "receipts/7/5.jpg" });
+  await settle();
+  assert.match(prompts[2].system, /⭐ Pro \(29 000 so'm \/ 30 kun[\s\S]*BU FOYDALANUVCHIDA PROMOKOD FAOL \(«DOST2027»/);
+  assert.deepEqual([store.getDriver(7).plan, store.listPayments()[0].promoCode, store.listPayments()[0].status], ["pro", "DOST2027", "held"]);
+  assert.match(to(OWNER).find((t) => t.startsWith("💳")), /29 000 so'm/);
+  assert.equal(store.planSettingsFor(7).prices.pro, 50_000, "kod ishlatildi — keyingi to'lov odatdagi narxda");
+});

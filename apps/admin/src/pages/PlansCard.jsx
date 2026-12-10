@@ -124,6 +124,7 @@ function PaymentRow({ payment, onChanged }) {
             {payment.txn ? `Tranzaksiya: ${payment.txn}` : ""}
           </span>
         )}
+        {payment.promoCode && <span className="muted small">🎟 Promokod: {payment.promoCode}</span>}
         {payment.note && <span className="muted small">Yordamchi: {payment.note}</span>}
         {payment.reason && <span className="small text-critical">Sabab: {payment.reason}</span>}
       </div>
