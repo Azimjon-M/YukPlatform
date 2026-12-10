@@ -21,6 +21,7 @@ import { createLoadChatQueries } from "./loadChatLog.js";
 import { createDirectChatQueries } from "./directChats.js";
 import { createReferralQueries } from "./referrals.js";
 import { createShareQueries } from "./shares.js";
+import { createPromoQueries } from "./promos.js";
 
 export { acquireRunLock, BEAT_MS, isAlive, readRunLock, removeRunLock, RUN_DIR } from "./lock.js";
 export { decryptText, encryptText, keyHint, loadSecret, SECRET_FILE } from "./secrets.js";
@@ -31,6 +32,7 @@ export { PUSH_TOKEN } from "./push.js";
 export { APK_PATH, UPDATE_GRACE_MS, readRelease, releaseUpdateState, sizeText } from "./appRelease.js";
 export { hashPhone, MAIN_TG_ACCOUNT, SCAN_RECHECK, TG_ACCOUNT_NAME } from "./tgAccounts.js";
 export { DEFAULT_INVITE_SETTINGS, INVITE_PREFIX, cleanInviteSettings, inviteCode, inviterOf } from "./referrals.js";
+export { PROMO_AUDIENCES, PROMO_KINDS, PROMO_TEXT_MAX, PROMO_TITLE_MAX, cleanPromo, promoState } from "./promos.js";
 export { DEFAULT_PLAN_SETTINGS, PAID_PLANS, PAYMENT_OPEN, WEEK_DAYS, cleanPlanSettings, pickOffer, planOffers } from "./plans.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
@@ -43,6 +45,8 @@ export const APK_DIR = path.join(ROOT, "data", "apk");
 // Ilova «E'lon berish» chatidagi ovozli xabarlar (loadChatLog.js): <chat id>/<fayl>
 export const CHAT_AUDIO_DIR = path.join(path.dirname(DEFAULT_DB_FILE), "chat-audio");
 export const AVATAR_DIR = path.join(path.dirname(DEFAULT_DB_FILE), "avatars");
+// Aksiya rasmlari (boshqaruv markazi yuklaydi, bot yuboradi): data/promos/<id>.<jpg|png|webp>
+export const PROMO_DIR = path.join(path.dirname(DEFAULT_DB_FILE), "promos");
 // Ovozli xabar / dumaloq videoning asl fayli (2026-11-20, Azimjon: «audio va dumaloq video bar xato bo'lishi mumkin ekan, demak
 // biz uni asl audio va dumaloq videosini ham qo'shib yo'naltiramiz»): collector media.js yozadi (24 soat turadi), bot
 // haydovchiga shu faylni matni bilan bitta xabarda yuboradi. Ichida odamlarning ovozi — data/ gitignored
@@ -670,6 +674,8 @@ export function openStore({ file = DEFAULT_DB_FILE, now = () => Date.now() } = {
     // Do'stlarni taklif qilish: havola, a'zolik hisobi, Pro mukofoti (referrals.js)
     ...createReferralQueries(db, now),
     ...createShareQueries(db, now),
+    // Aksiyalar va chegirmalar: rejalashtirilgan bot xabari, sovg'a obuna, vaqtinchalik narx (promos.js)
+    ...createPromoQueries(db, now, NOT_BANNED),
 
     // --- E'lonlar navbati ---
     // Yangi e'lonni navbatga qo'yadi. Shu matn dedupeWindowMs ichida bo'lgan bo'lsa — "duplicate", AI'ga bormaydi.

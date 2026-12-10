@@ -297,6 +297,7 @@ export function createAdminQueries(db, now) {
         // (9 mln qatorda 0,5 s — har soniyada; 2026-12-09 da API shu tufayli band bo'lib, sayt sekinlashgan)
         posts: `${one("SELECT MAX(id) FROM posts")}|${one("SELECT MAX(done_at) FROM posts")}`,
         loads: `${one("SELECT MAX(id) FROM loads")}|${deliveries}`,
+        promos: this.promoMark?.() ?? "",
         ai: `${one("SELECT COUNT(*), MAX(updated_at) FROM ai_slots")}|${one("SELECT COUNT(*), MAX(id), SUM(enabled) FROM ai_keys")}`,
         sources: `${one(
           "SELECT COUNT(*), SUM(enabled), SUM(joined), SUM(poll_ms), SUM(watch = 'tops'), SUM(join_state IS NOT NULL), MAX(join_at), MAX(check_at), COUNT(check_state), COUNT(account) FROM sources",

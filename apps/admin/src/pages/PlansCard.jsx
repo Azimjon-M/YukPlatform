@@ -186,7 +186,14 @@ export function PlansCard({ onChanged, collapsible = true }) {
         faqat siz tasdiqlagandan keyin yoqiladi. Chekdagi vaqt va summani bank hisobingiz bilan solishtiring: pul tushmagan bo'lsa —
         «⛔ Pul tushmagan — bloklash» (Telegram'da /tolov N ban). Narx 0 bo'lsa — hech bir chek o'zi yoqilmaydi.
       </p>
-      {priceLine && <p className="small">Hozirgi narxlar — {priceLine}</p>}
+      {priceLine && <p className="small">Odatdagi narxlar — {priceLine}</p>}
+      {settings.data?.discount && (
+        <p className="small">
+          🔥 Hozir chegirma amalda («{settings.data.discount.title}», {formatDateTime(settings.data.discount.until)} gacha):{" "}
+          {["pro", "max"].map((plan) => `${planName(plan)}: ${[settings.data.discount.week?.[plan] ? `${formatNumber(settings.data.discount.week[plan])} so'm / 7 kun` : null, settings.data.discount.prices?.[plan] ? `${formatNumber(settings.data.discount.prices[plan])} so'm / ${settings.data.days} kun` : null].filter(Boolean).join(", ") || "narx yo'q"}`).join(" · ")} — sayt, Mini App va yordamchi shu
+          narxni ko'rsatadi («Chegirmalar» bo'limi).
+        </p>
+      )}
       {settings.data && <SettingsForm key={JSON.stringify(settings.data)} initial={settings.data} onSaved={() => settings.reload()} />}
       {items.length > 0 ? (
         <ul className="payments">

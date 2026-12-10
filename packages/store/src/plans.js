@@ -12,6 +12,8 @@
 //   rejected  — egasi rad etdi (held bo'lsa — avvalgi obunasi qaytariladi);
 //   lapsed    — held, lekin egasi muddatida tasdiqlamadi — avvalgi obunasi qaytarildi (egasi keyin ham tasdiqlashi mumkin).
 // notified — oxirgi aytilgan holat (yordamchi foydalanuvchiga va egasiga yozadi; ikki marta yozmaslik uchun).
+import { activeDiscount, applyDiscount } from "./promos.js";
+
 const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
 const SETTINGS_KEY = "plan_settings";
@@ -125,18 +127,23 @@ export function createPlanQueries(db, now) {
     db
       .prepare("UPDATE drivers SET plan = ?, plan_until = ?, plan_days = ?, updated_at = ? WHERE chat_id = ?")
       .run(plan, until, plan === "free" || until == null ? null : (days ?? null), now(), chatId);
-  const settings = () => {
+  // Odatdagi (egasi belgilagan) narxlar
+  const base = () => {
     try {
       return cleanPlanSettings(JSON.parse(db.prepare("SELECT value FROM settings WHERE key = ?").get(SETTINGS_KEY)?.value ?? "{}"));
     } catch {
       return cleanPlanSettings();
     }
   };
+  // Amaldagi narxlar: hozir chegirma (promos.js) bo'lsa — arzonlashgan narx + discount: { title, until, base }.
+  // Sayt, Mini App, yordamchi va claimPayment shuni o'qiydi — chegirma paytida hammasi bir xil narxni ko'radi
+  const settings = () => applyDiscount(base(), activeDiscount(db, now()));
 
   return {
     planSettings: settings,
+    planSettingsBase: base, // boshqaruv markazidagi tahrir va chegirmani tekshirish uchun
     setPlanSettings(input) {
-      const value = cleanPlanSettings({ ...settings(), ...input, prices: { ...settings().prices, ...(input?.prices ?? {}) }, week: { ...settings().week, ...(input?.week ?? {}) } });
+      const value = cleanPlanSettings({ ...base(), ...input, prices: { ...base().prices, ...(input?.prices ?? {}) }, week: { ...base().week, ...(input?.week ?? {}) } });
       db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)").run(SETTINGS_KEY, JSON.stringify(value));
       return value;
     },

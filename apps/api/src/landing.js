@@ -50,6 +50,8 @@ h2{font-size:clamp(23px,3.2vw,30px);letter-spacing:-.02em;margin:0 0 6px}
 .plan h3{margin:0;font-size:20px}
 .price{margin:8px 0 14px;font-size:27px;font-weight:750;letter-spacing:-.02em}
 .price small{font-size:14px;font-weight:450;color:var(--muted)}
+.price s,.alt s{font-size:15px;font-weight:450;color:var(--muted)}
+.cut{display:inline-block;margin-top:6px;font-size:13px;font-weight:650;color:#c2410c}
 .price{margin-bottom:4px}
 .alt{margin:0 0 14px;color:var(--muted);font-size:14.5px}
 .alt b{color:var(--text)}
@@ -124,14 +126,19 @@ export function landingPage({ settings, stats = null, bot = null, support = null
   const per = (plan) => (plan !== "free" && settings?.prices?.[plan] ? `${days} kunga` : plan === "free" ? "doim" : "");
   // Haftalik narx (bo'lsa): «yoki haftasiga 15 000 so'm»; oylik yo'q bo'lsa — asosiy narx shu
   const weekly = (plan) => (plan !== "free" && settings?.week?.[plan] ? `${sum(settings.week[plan])} so'm` : null);
+  // Chegirma (boshqaruv markazi «Chegirmalar»): settings — chegirmali narx, discount.base — odatdagisi (ustidan chiziladi)
+  const cut = settings?.discount ?? null;
+  const was = (plan, group) => (plan !== "free" && cut?.base?.[group]?.[plan] > (settings?.[group]?.[plan] ?? 0) ? `<s>${esc(sum(cut.base[group][plan]))}</s> ` : "");
+  const cutUntil = cut ? new Date(cut.until).toLocaleDateString("ru-RU", { timeZone: "Asia/Tashkent", day: "2-digit", month: "2-digit" }) : null;
   const botUrl = bot ? `https://t.me/${esc(bot)}` : null;
   const askUrl = (plan) => (support ? `https://t.me/${esc(support)}?text=${encodeURIComponent(`Assalomu alaykum! ${PLANS[plan].name} obunasini olmoqchiman.`)}` : null);
   const card = (plan) => `
       <article class="plan ${plan === "pro" ? "is-main" : ""}">
         ${plan === "pro" ? '<span class="tag">Ko\'pchilik tanlaydi</span>' : ""}
         <h3>${esc([PLANS[plan].icon, PLANS[plan].name].filter(Boolean).join(" "))}</h3>
-        <p class="price">${esc(price(plan))} <small>${esc(per(plan))}</small></p>
-        ${weekly(plan) ? `<p class="alt">yoki 7 kunga — <b>${esc(weekly(plan))}</b></p>` : ""}
+        ${was(plan, "prices") || was(plan, "week") ? `<span class="cut">🔥 Chegirma — ${esc(cutUntil)} gacha</span>` : ""}
+        <p class="price">${was(plan, "prices")}${esc(price(plan))} <small>${esc(per(plan))}</small></p>
+        ${weekly(plan) ? `<p class="alt">yoki 7 kunga — ${was(plan, "week")}<b>${esc(weekly(plan))}</b></p>` : ""}
         <ul>${FEATURES[plan].map((f) => `<li>${esc(f)}</li>`).join("")}</ul>
         ${plan === "free" ? (botUrl ? `<a class="btn ghost" href="${botUrl}">Botni ochish</a>` : "") : askUrl(plan) ? `<a class="btn ${plan === "pro" ? "" : "ghost"}" href="${askUrl(plan)}">${esc(PLANS[plan].name)} olish</a>` : ""}
       </article>`;

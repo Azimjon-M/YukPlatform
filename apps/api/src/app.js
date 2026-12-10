@@ -4,11 +4,11 @@
 import { clientIp } from "./clientIp.js";
 import { REQUIRED_MAX, resolveRequiredChat } from "./requiredChats.js";
 import { readChats } from "./botMessage.js";
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import express from "express";
 import { PLAN_IDS, isAdmin, parseAdminIds } from "@yuk/shared";
-import { MAIN_TG_ACCOUNT, tunnelUrl } from "@yuk/store";
+import { MAIN_TG_ACCOUNT, PROMO_DIR, tunnelUrl } from "@yuk/store";
 import { createAiTools } from "./ai.js";
 import { createAvatars } from "./avatars.js";
 import { COOKIE_NAME, createAdminAuth, requestToken } from "./adminAuth.js";
@@ -97,6 +97,7 @@ export function createApp({
   processes,
   env = process.env,
   adminDist = null,
+  promoDir = PROMO_DIR, // aksiya rasmlari (data/promos) — sinovda vaqtinchalik papka
   receiptsDir = null, // to'lov cheklari (apps/collector/receipts) — «To'lovlar» da ko'rsatish uchun
   ai = createAiTools(),
   secret = null,
@@ -392,8 +393,82 @@ export function createApp({
   // Narx / muddat / rekvizit — sayt (yuk.gtpro.uz), Mini App va yordamchi akkaunt shu sozlamadan o'qiydi.
   // To'lov cheklarini yordamchi qabul qiladi (apps/collector opsResponder.js); qarorni egasi Telegram'da (/tolov N ha|yoq)
   // yoki shu yerda beradi — foydalanuvchiga xabarni baribir yordamchi yozadi (store.paymentNotices, ≤ 1 daqiqa)
-  api.get("/plan-settings", (req, res) => res.json(store.planSettings()));
+  // Tahrir uchun — odatdagi narxlar (chegirmasiz); discount — hozir amal qilayotgan chegirma bo'lsa, amaldagi narxlar
+  api.get("/plan-settings", (req, res) => {
+    const now = store.planSettings();
+    res.json({ ...(store.planSettingsBase?.() ?? now), discount: now.discount ? { title: now.discount.title, until: now.discount.until, prices: now.prices, week: now.week } : null });
+  });
   api.put("/plan-settings", (req, res) => res.json(store.setPlanSettings(req.body ?? {})));
+
+  // --- Aksiyalar va chegirmalar (2026-12-10; @yuk/store promos.js) ---
+  // Server faqat rejani bazaga yozadi; vaqti kelganda xabarni BOT yuboradi (apps/bot/src/promos.js, har 30 s tekshiradi) —
+  // bot alohida jarayon, shuning uchun bu yerda Telegram'ga hech narsa yuborilmaydi. Chegirma narxi esa store.planSettings()
+  // ichida hisoblanadi: sayt, Mini App va yordamchi akkaunt uni o'zi ko'radi.
+  const promoView = () => ({ items: store.listPromos(), base: store.planSettingsBase(), days: store.planSettingsBase().days });
+  const promoOf = (req) => {
+    const promo = store.getPromo(Number(req.params.id));
+    if (!promo) throw httpError(404, "Aksiya topilmadi");
+    return promo;
+  };
+  const dropPromoImage = (promo) => promo.image && rmSync(path.join(promoDir, promo.image), { force: true });
+  api.get("/promos", (req, res) => res.json(promoView()));
+  api.post("/promos", (req, res) => {
+    const saved = store.savePromo(req.body ?? {});
+    if (!saved.ok) throw httpError(400, saved.error);
+    res.status(201).json({ ...promoView(), id: saved.promo.id });
+  });
+  api.put("/promos/:id", (req, res) => {
+    const saved = store.savePromo(req.body ?? {}, promoOf(req).id);
+    if (!saved.ok) throw httpError(400, saved.error);
+    res.json({ ...promoView(), id: saved.promo.id });
+  });
+  // { on: false } — to'xtatish (chegirma narxi darhol odatdagiga qaytadi, yuborilmaganlarga yuborilmaydi); true — davom
+  api.patch("/promos/:id", (req, res) => {
+    store.setPromoStatus(promoOf(req).id, bool(req.body?.on, "on"));
+    res.json(promoView());
+  });
+  api.delete("/promos/:id", (req, res) => {
+    const promo = promoOf(req);
+    dropPromoImage(promo);
+    store.deletePromo(promo.id);
+    res.json(promoView());
+  });
+  // Bot keyingi aylanishda (≤ 30 s) adminlarga sinov nusxasini yuboradi
+  api.post("/promos/:id/test", (req, res) => {
+    store.askPromoTest(promoOf(req).id);
+    res.json({ ok: true, admins: store.promoTesters().length });
+  });
+  // Rasm: so'rov tanasi — faylning o'zi (JSON emas), shuning uchun express.raw. Turi sarlavhadan emas, fayl boshidagi
+  // «imzo» baytlaridan aniqlanadi (boshqa narsa rasm deb yuklanmasin). Telegram rasm chegarasi 10 MB, bizda 5 MB.
+  api.put("/promos/:id/image", express.raw({ type: () => true, limit: "5mb" }), (req, res) => {
+    const promo = promoOf(req);
+    const body = Buffer.isBuffer(req.body) ? req.body : null;
+    const ext = !body || body.length < 12 ? null
+      : body[0] === 0xff && body[1] === 0xd8 ? "jpg"
+      : body.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) ? "png"
+      : body.subarray(0, 4).toString("latin1") === "RIFF" && body.subarray(8, 12).toString("latin1") === "WEBP" ? "webp"
+      : null;
+    if (!ext) throw httpError(400, "Rasm JPG, PNG yoki WEBP bo'lishi kerak");
+    mkdirSync(promoDir, { recursive: true });
+    dropPromoImage(promo);
+    const name = `${promo.id}-${Date.now().toString(36)}.${ext}`; // har safar yangi nom — brauzer eskisini keshdan ko'rsatmaydi
+    writeFileSync(path.join(promoDir, name), body);
+    store.setPromoImage(promo.id, name);
+    res.json(promoView());
+  });
+  api.delete("/promos/:id/image", (req, res) => {
+    const promo = promoOf(req);
+    dropPromoImage(promo);
+    store.setPromoImage(promo.id, null);
+    res.json(promoView());
+  });
+  api.get("/promos/:id/image", (req, res) => {
+    const promo = promoOf(req);
+    const file = promo.image ? path.join(promoDir, path.basename(promo.image)) : null;
+    if (!file || !existsSync(file)) throw httpError(404, "Rasm yo'q");
+    res.set("cache-control", "private, max-age=3600").sendFile(file);
+  });
+
   // Do'stlarni taklif qilish (referrals.js): shartlar (nechta do'stga necha kun Pro) va eng ko'p taklif qilganlar
   api.get("/invite-settings", (req, res) => res.json(store.inviteSettings()));
   api.put("/invite-settings", (req, res) => res.json(store.setInviteSettings(req.body ?? {})));

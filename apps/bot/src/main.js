@@ -11,6 +11,7 @@ import { EXIT_CONFIG, GROUP_DELAY_MS, PLANS, ROUTE_SCOPES, SHIPPER_LOAD_LIMIT, d
 import { DEFAULT_DB_FILE, acquireRunLock, createCallLinks, createSessions, loadSecret, openStore, tunnelUrl } from "@yuk/store";
 import { createBot } from "./bot.js";
 import { createIdleWatcher } from "./idle.js";
+import { createPromoLoop } from "./promos.js";
 import { readConfig, requireContactOn, ruleParserOn, groupAiOn, sortingOffOn } from "./config.js";
 import { formatLoad } from "./format.js";
 import { createWorker, ruleParse } from "./pipeline.js";
@@ -250,11 +251,14 @@ async function main() {
   await group?.start();
   // 24 soat kirmaganga — ogohlantirish, 48 soatda — pauza (idle.js; Azimjon, 2026-11-09)
   const idle = createIdleWatcher({ store, api: bot.api, log });
+  // Aksiyalar: boshqaruv markazida rejalashtirilgan xabar / sovg'a obuna / chegirma e'loni (promos.js)
+  const promos = createPromoLoop({ store, api: bot.api, log });
 
   const stop = async () => {
     log("To'xtatilyapti...");
     worker.stop();
     idle.stop();
+    promos.stop();
     commands.stop();
     notices.stop();
     holdReminder.stop();
@@ -297,6 +301,7 @@ async function main() {
   log(`Obuna tezligi: Max — darhol, Pro — e'lon guruhda chiqqanidan ${PLANS.pro.delayMs / 1000} s, Free va guruhimiz — ${PLANS.free.delayMs / 1000} s keyin`);
   runWorker();
   idle.start();
+  promos.start();
   // «Menu» tugmasi faqat rol tanlaganlarda (commands.js): fonda — bot javob berishini kutib turmasin
   commands.start();
   // Server topshiriqlari (haydovchi web xaritasida yo'nalish tanladi → chatda javob): har 2 soniyada (notices.js)

@@ -101,9 +101,13 @@ export function plansText(settings) {
     "- Free (bepul): ochiq guruhlarning matnli e'lonlari, 30 tagacha guruh tanlash, yordamchiga kuniga 3 ta savol.",
     `- ⭐ Pro (${price("pro")}): + ovozli e'lonlar, + o'z Telegram akkaunti a'zo bo'lgan yopiq guruhlar, 100 tagacha guruh, yordamchi kuniga 20 ta xabar, muammosi egasiga yetkaziladi.`,
     `- 💎 Max (${price("max")}): + hamma yopiq guruhlar, 300 tagacha guruh, e'lon birinchi bo'lib yuboriladi, yordamchi kuniga 50 ta xabar va navbatsiz.`,
+    // Chegirma (boshqaruv markazi «Chegirmalar»): settings — allaqachon chegirmali narxlar; base — odatdagisi
+    settings?.discount
+      ? `🔥 HOZIR CHEGIRMA («${settings.discount.title}», ${dayText(settings.discount.until)} gacha): yuqoridagi narxlar — chegirmali va aynan shu summalar QABUL QILINADI. Odatdagi narx: ${["pro", "max"].map((plan) => `${plan === "max" ? "Max" : "Pro"} — ${[settings.discount.base?.week?.[plan] ? `${sum(settings.discount.base.week[plan])} / 7 kun` : null, settings.discount.base?.prices?.[plan] ? `${sum(settings.discount.base.prices[plan])} / ${settings.days} kun` : null].filter(Boolean).join(", ") || "belgilanmagan"}`).join("; ")}. Chegirma tugagach narx odatdagiga qaytadi.`
+      : null,
     settings?.payInfo ? `To'lov: ${settings.payInfo}` : "To'lov rekvizitlari hali kiritilmagan — «egasi tez orada yozadi» de va chek so'rama.",
     `Batafsil: ${SITE}`,
-  ].join("\n");
+  ].filter((line) => line != null).join("\n");
 }
 
 const FIX_TOOLS = [

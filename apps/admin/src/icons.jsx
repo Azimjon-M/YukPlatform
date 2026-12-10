@@ -27,6 +27,12 @@ const paths = {
       <path d="M2.5 10h19M7 15h4" />
     </>
   ),
+  promos: (
+    <>
+      <path d="M3 12.5V5a2 2 0 0 1 2-2h7.5L21 11.5 12.5 20 3 12.5Z" />
+      <circle cx="8" cy="8" r="1.4" />
+    </>
+  ),
   sources: (
     <>
       <path d="M4 11a9 9 0 0 1 9 9M4 4a16 16 0 0 1 16 16" />

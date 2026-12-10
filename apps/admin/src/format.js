@@ -320,6 +320,8 @@ export function eventView({ type, detail }) {
         ? { icon: "🔒", text: `Kanal/guruhga a'zo emas${list ? `: ${list}` : ""} — bot ishlamaydi` }
         : { icon: "🔒", text: `Kanal/guruhdan chiqdi${list ? `: ${list}` : ""} — yuk yuborilmaydi` };
     }
+    case "promo_gift":
+      return { icon: "🎁", text: `Aksiya sovg'asi: ${d.days} kun ${d.plan === "max" ? "Max" : "Pro"}${d.title ? ` («${d.title}»)` : ""}${d.until ? ` — ${formatDateTime(d.until)} gacha` : ""}` };
     case "sub_joined":
       return { icon: "🔓", text: "Kanal va guruhga a'zo bo'ldi — bot yana ishlaydi" };
     case "banned": {

@@ -472,6 +472,8 @@ export function createPublicApp({ store, env = process.env, sessions, calls = nu
       weekDays: WEEK_DAYS,
       prices: { pro: settings.prices?.pro ?? 0, max: settings.prices?.max ?? 0 },
       week: { pro: settings.week?.pro ?? 0, max: settings.week?.max ?? 0 },
+      // Chegirma amal qilayotgan bo'lsa: prices / week — allaqachon chegirmali; base — odatdagi (ustidan chizib ko'rsatish uchun)
+      discount: settings.discount ? { title: settings.discount.title, until: settings.discount.until, base: settings.discount.base } : null,
       payInfo: settings.payInfo ?? "",
       support: (env.SUPPORT_USERNAME ?? "YukExperti").replace(/^@/, "") || "YukExperti",
       owner: (env.OWNER_USERNAME ?? OWNER_CONTACT).replace(/^@/, "") || null,

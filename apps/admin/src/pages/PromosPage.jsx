@@ -1,0 +1,338 @@
+// «Chegirmalar» (2026-12-10): rejalashtirilgan aksiyalar — bot xabari (sarlavha + matn + 1 ta rasm), sovg'a obuna va
+// vaqtinchalik chegirma narxi. Bu sahifa faqat rejani yozadi: vaqti kelganda xabarni bot o'zi yuboradi (≤ 30 soniya ichida),
+// chegirma narxini esa sayt, Mini App va yordamchi akkaunt o'zi ko'radi (@yuk/store promos.js).
+import { useRef, useState } from "react";
+import { del, get, patch, post, put } from "../api.js";
+import { formatDateTime, formatNumber } from "../format.js";
+import { useApi } from "../hooks.js";
+import { Async, Badge, Button, Card, ConfirmDialog, Empty, ExpandRow, Field, PageHeader, useTitle, useToast } from "../ui.jsx";
+
+const TITLE_MAX = 120;
+const TEXT_MAX = 850;
+const KINDS = [
+  { id: "gift", icon: "🎁", label: "Sovg'a obuna", hint: "Xabar bilan birga Pro obuna beriladi (Free → Pro; muddatli obunasi borlarga ustiga qo'shiladi)" },
+  { id: "discount", icon: "🔥", label: "Chegirma", hint: "Belgilangan vaqt oralig'ida obuna narxi tushadi — sayt, Mini App va yordamchi shu narxni qabul qiladi" },
+  { id: "notice", icon: "📣", label: "Faqat xabar", hint: "Hech narsa o'zgarmaydi — faqat e'lon yuboriladi (yangilik, tanlov, eslatma)" },
+];
+const AUDIENCES = [
+  { id: "all", label: "Hammaga" },
+  { id: "haydovchi", label: "Faqat haydovchilarga" },
+  { id: "yuk_beruvchi", label: "Faqat yuk beruvchilarga" },
+];
+const STATES = {
+  wait: { tone: "info", icon: "🕒", label: "Kutilmoqda" },
+  run: { tone: "good", icon: "●", label: "Amalda" },
+  done: { tone: "neutral", icon: "✓", label: "Tugagan" },
+  off: { tone: "critical", icon: "⏸", label: "To'xtatilgan" },
+};
+const PRICE_FIELDS = [
+  { key: "pro", group: "prices", plan: "pro", label: "⭐ Pro — oylik" },
+  { key: "weekPro", group: "week", plan: "pro", label: "⭐ Pro — haftalik" },
+  { key: "max", group: "prices", plan: "max", label: "💎 Max — oylik" },
+  { key: "weekMax", group: "week", plan: "max", label: "💎 Max — haftalik" },
+];
+const kindOf = (id) => KINDS.find((k) => k.id === id) ?? KINDS[2];
+
+// <input type="datetime-local"> qiymati ↔ vaqt (ms). Brauzer shu kompyuterning vaqt mintaqasida ko'rsatadi
+const pad = (n) => String(n).padStart(2, "0");
+const toInput = (ms) => {
+  if (ms == null) return "";
+  const d = new Date(ms);
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+};
+const fromInput = (text) => (text ? new Date(text).getTime() : null);
+
+const blank = () => ({ kind: "gift", title: "", text: "", audience: "all", startAt: toInput(Date.now() + 10 * 60_000), endAt: "", giftDays: 7, pro: "", weekPro: "", max: "", weekMax: "" });
+const formOf = (promo) => ({
+  kind: promo.kind,
+  title: promo.title,
+  text: promo.text,
+  audience: promo.audience,
+  startAt: toInput(promo.startAt),
+  endAt: toInput(promo.endAt),
+  giftDays: promo.giftDays ?? 7,
+  pro: promo.prices?.prices.pro || "",
+  weekPro: promo.prices?.week.pro || "",
+  max: promo.prices?.prices.max || "",
+  weekMax: promo.prices?.week.max || "",
+});
+
+// Rasm — JSON emas, faylning o'zi yuboriladi (server: express.raw)
+async function uploadImage(id, file) {
+  const response = await fetch(`/api/promos/${id}/image`, { method: "PUT", headers: { "x-yuk-admin": "1", "content-type": file.type || "application/octet-stream" }, body: file });
+  const body = await response.json().catch(() => null);
+  if (!response.ok) throw new Error(body?.error ?? "Rasm yuklanmadi");
+  return body;
+}
+
+// Telegram'da qanday ko'rinishi (taxminan)
+function Preview({ title, text, image, gift }) {
+  return (
+    <div className="promo-preview" aria-label="Xabar ko'rinishi">
+      {image && <img src={image} alt="" />}
+      <div className="promo-preview-text">
+        <b>{title || "Sarlavha"}</b>
+        {"\n\n"}
+        {text || "Matn"}
+        {gift ? `\n\n🎁 ⭐ Pro obunangiz … gacha faol.` : ""}
+      </div>
+    </div>
+  );
+}
+
+function PromoForm({ editing, base, onDone, onCancel }) {
+  const notify = useToast();
+  const [form, setForm] = useState(() => (editing ? formOf(editing) : blank()));
+  const [file, setFile] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const fileRef = useRef(null);
+  const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
+  const kind = kindOf(form.kind);
+  const localImage = file ? URL.createObjectURL(file) : editing?.image ? `/api/promos/${editing.id}/image?v=${editing.image}` : null;
+
+  async function save(event) {
+    event.preventDefault();
+    setBusy(true);
+    try {
+      const body = {
+        kind: form.kind,
+        title: form.title,
+        text: form.text,
+        audience: form.audience,
+        startAt: fromInput(form.startAt),
+        endAt: fromInput(form.endAt),
+        giftDays: Number(form.giftDays),
+        prices: { prices: { pro: Number(form.pro) || 0, max: Number(form.max) || 0 }, week: { pro: Number(form.weekPro) || 0, max: Number(form.weekMax) || 0 } },
+      };
+      const saved = editing ? await put(`/api/promos/${editing.id}`, body) : await post("/api/promos", body);
+      if (file) await uploadImage(saved.id, file);
+      notify(editing ? "Saqlandi" : "Aksiya rejalashtirildi — vaqti kelganda bot o'zi yuboradi", "good");
+      onDone();
+    } catch (e) {
+      notify(e.message, "critical");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form className="promo-form" onSubmit={save}>
+      <div className="chips" role="radiogroup" aria-label="Aksiya turi">
+        {KINDS.map((k) => (
+          <button key={k.id} type="button" role="radio" aria-checked={k.id === form.kind} className={`chip ${k.id === form.kind ? "is-active" : ""}`} onClick={() => setForm((f) => ({ ...f, kind: k.id }))}>
+            {k.icon} {k.label}
+          </button>
+        ))}
+      </div>
+      <p className="muted small">{kind.hint}. Xabar faqat raqamini ulashgan foydalanuvchilarga boradi.</p>
+
+      <div className="promo-grid">
+        <div className="promo-fields">
+          <Field label={`Sarlavha * (${form.title.length}/${TITLE_MAX})`} className="field-wide">
+            <input type="text" required maxLength={TITLE_MAX} value={form.title} onChange={set("title")} placeholder="Masalan: 🎁 Sizga 1 haftalik Pro sovg'a!" />
+          </Field>
+          <Field label={`Matn * (${form.text.length}/${TEXT_MAX})`} className="field-wide">
+            <textarea rows="6" required maxLength={TEXT_MAX} value={form.text} onChange={set("text")} placeholder="Foydalanuvchiga nima deyiladi…" />
+          </Field>
+          <Field label="Rasm (ixtiyoriy, 1 ta — JPG / PNG / WEBP, 5 MB gacha)" className="field-wide">
+            <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+          </Field>
+          <Field label="Boshlanish *">
+            <input type="datetime-local" required value={form.startAt} onChange={set("startAt")} />
+          </Field>
+          <Field label={form.kind === "discount" ? "Tugash *" : "Tugash (ixtiyoriy)"}>
+            <input type="datetime-local" required={form.kind === "discount"} value={form.endAt} min={form.startAt} onChange={set("endAt")} />
+          </Field>
+          <Field label="Kimga">
+            <select value={form.audience} onChange={set("audience")}>
+              {AUDIENCES.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.label}
+                </option>
+              ))}
+            </select>
+          </Field>
+          {form.kind === "gift" && (
+            <Field label="Sovg'a muddati">
+              <span className="with-unit">
+                <input type="number" min="1" max="366" required value={form.giftDays} onChange={set("giftDays")} />
+                <span className="unit">kun Pro</span>
+              </span>
+            </Field>
+          )}
+          {form.kind === "discount" &&
+            PRICE_FIELDS.map((p) => {
+              const normal = base?.[p.group]?.[p.plan] || 0;
+              return (
+                <Field key={p.key} label={p.label}>
+                  <span className="with-unit">
+                    <input type="number" min="0" step="1000" inputMode="numeric" disabled={!normal} value={form[p.key]} onChange={set(p.key)} placeholder={normal ? "chegirmasiz" : "narx yo'q"} />
+                    <span className="unit">so'm</span>
+                  </span>
+                  <span className="muted small">{normal ? `odatda ${formatNumber(normal)} so'm` : "odatdagi narx belgilanmagan"}</span>
+                </Field>
+              );
+            })}
+          <p className="muted small field-wide">
+            {form.kind === "discount"
+              ? "Chegirma «Boshlanish»dan «Tugash»gacha amal qiladi; bo'sh qoldirilgan narx o'zgarmaydi. Xabar boshlanishda yuboriladi, tugaguncha raqamini endi ulashganlar ham oladi."
+              : form.endAt
+                ? "Tugash vaqtigacha raqamini endi ulashgan (yangi mos bo'lgan) foydalanuvchilar ham oladi."
+                : "Tugash belgilanmasa — boshlanish paytidagi mos foydalanuvchilarga bir marta yuboriladi va tugaydi."}
+          </p>
+        </div>
+        <Preview title={form.title} text={form.text} image={localImage} gift={form.kind === "gift"} />
+      </div>
+
+      <div className="promo-actions">
+        <Button type="submit" variant="primary" busy={busy}>
+          {editing ? "Saqlash" : "Rejalashtirish"}
+        </Button>
+        {editing && (
+          <Button type="button" onClick={onCancel} disabled={busy}>
+            Bekor qilish
+          </Button>
+        )}
+      </div>
+    </form>
+  );
+}
+
+function PromoRow({ promo, onEdit, onChanged }) {
+  const notify = useToast();
+  const [busy, setBusy] = useState(null);
+  const [asking, setAsking] = useState(false);
+  const kind = kindOf(promo.kind);
+  const state = STATES[promo.state] ?? STATES.done;
+  const audience = AUDIENCES.find((a) => a.id === promo.audience)?.label ?? "Hammaga";
+
+  async function run(name, action, done) {
+    setBusy(name);
+    try {
+      const result = await action();
+      if (done) notify(typeof done === "function" ? done(result) : done, "good");
+      onChanged();
+    } catch (e) {
+      notify(e.message, "critical");
+    } finally {
+      setBusy(null);
+    }
+  }
+  const cut = promo.prices ? PRICE_FIELDS.filter((p) => promo.prices[p.group][p.plan] > 0).map((p) => `${p.label}: ${formatNumber(promo.prices[p.group][p.plan])} so'm`) : [];
+  const when = promo.endAt ? `${formatDateTime(promo.startAt)} → ${formatDateTime(promo.endAt)}` : formatDateTime(promo.startAt);
+
+  return (
+    <ExpandRow
+      lead={<span className="promo-icon">{kind.icon}</span>}
+      title={promo.title}
+      sub={`${kind.label} · ${when}`}
+      side={
+        <Badge tone={state.tone} icon={state.icon}>
+          {state.label}
+        </Badge>
+      }
+    >
+      <div className="promo-grid">
+        <div className="promo-info">
+          <p>
+            <b>Kimga:</b> {audience} (raqamini ulashganlar)
+          </p>
+          {promo.kind === "gift" && (
+            <p>
+              <b>Sovg'a:</b> {promo.giftDays} kun ⭐ Pro
+            </p>
+          )}
+          {cut.length > 0 && (
+            <p>
+              <b>Chegirmali narx:</b> {cut.join(" · ")}
+            </p>
+          )}
+          <p>
+            <b>Yuborildi:</b> {formatNumber(promo.sent)} kishiga
+            {promo.failed > 0 && ` · ${formatNumber(promo.failed)} kishiga yetmadi (botni bloklagan)`}
+            {promo.waiting > 0 && ` · ${formatNumber(promo.waiting)} kishi ${promo.state === "wait" ? "oladi" : "navbatda"}`}
+          </p>
+          <div className="promo-actions">
+            <Button busy={busy === "test"} onClick={() => run("test", () => post(`/api/promos/${promo.id}/test`), (r) => (r.admins ? `Sinov nusxasi ${r.admins} ta adminga 30 soniya ichida keladi` : "Admin yo'q — avval o'zingizni «Foydalanuvchilar»da admin qiling"))}>
+              🧪 O'zimga sinab yuborish
+            </Button>
+            {promo.state === "wait" && <Button onClick={() => onEdit(promo)}>✏️ Tahrirlash</Button>}
+            {(promo.state === "wait" || promo.state === "run") && (
+              <Button busy={busy === "off"} onClick={() => run("off", () => patch(`/api/promos/${promo.id}`, { on: false }), "To'xtatildi")}>
+                ⏸ To'xtatish
+              </Button>
+            )}
+            {promo.state === "off" && (
+              <Button busy={busy === "on"} onClick={() => run("on", () => patch(`/api/promos/${promo.id}`, { on: true }), "Davom ettirildi")}>
+                ▶️ Davom ettirish
+              </Button>
+            )}
+            <Button variant="danger" onClick={() => setAsking(true)}>
+              🗑 O'chirish
+            </Button>
+          </div>
+        </div>
+        <Preview title={promo.title} text={promo.text} image={promo.image ? `/api/promos/${promo.id}/image?v=${promo.image}` : null} gift={promo.kind === "gift"} />
+      </div>
+      <ConfirmDialog
+        open={asking}
+        title="Aksiyani o'chirasizmi?"
+        confirmLabel="O'chirish"
+        busy={busy === "del"}
+        onCancel={() => setAsking(false)}
+        onConfirm={() => run("del", () => del(`/api/promos/${promo.id}`), "O'chirildi").then(() => setAsking(false))}
+      >
+        <p>
+          «{promo.title}» ro'yxatdan o'chadi. {promo.kind === "discount" && promo.state === "run" ? "Chegirma narxi darhol odatdagiga qaytadi. " : ""}
+          Yuborilgan xabarlar va berilgan sovg'alar qoladi.
+        </p>
+      </ConfirmDialog>
+    </ExpandRow>
+  );
+}
+
+export function PromosPage() {
+  useTitle("Chegirmalar");
+  const state = useApi(() => get("/api/promos"), [], { live: ["promos"], liveGapMs: 2000 });
+  const [editing, setEditing] = useState(null);
+  const [formKey, setFormKey] = useState(0);
+  const finish = () => {
+    setEditing(null);
+    setFormKey((k) => k + 1); // forma tozalanadi
+    state.reload();
+  };
+
+  return (
+    <>
+      <PageHeader title="Chegirmalar va aksiyalar" subtitle="Belgilangan kuni bot o'zi yuboradigan xabar, sovg'a obuna va vaqtinchalik chegirma narxi" />
+      <Async state={state}>
+        {(data) => (
+          <div className="stack">
+            <Card title={editing ? `✏️ Tahrirlash: ${editing.title}` : "➕ Yangi aksiya"}>
+              <PromoForm key={`${formKey}:${editing?.id ?? "new"}`} editing={editing} base={data.base} onDone={finish} onCancel={finish} />
+            </Card>
+            <Card title={`Aksiyalar (${data.items.length})`}>
+              {data.items.length === 0 ? (
+                <Empty title="Hali aksiya yo'q">Yuqoridagi formadan birinchisini rejalashtiring.</Empty>
+              ) : (
+                <ul className="rows">
+                  {data.items.map((promo) => (
+                    <PromoRow
+                      key={promo.id}
+                      promo={promo}
+                      onChanged={state.reload}
+                      onEdit={(p) => {
+                        setEditing(p);
+                        window.scrollTo({ top: 0, behavior: "smooth" });
+                      }}
+                    />
+                  ))}
+                </ul>
+              )}
+            </Card>
+          </div>
+        )}
+      </Async>
+    </>
+  );
+}

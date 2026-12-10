@@ -19,6 +19,7 @@ export const ROUTES = [
   },
   { path: "/ilova", id: "app", title: "Ilova" }, // Android ilova foydalanuvchilari va qurilmalari (2026-12-05)
   { path: "/obuna", id: "plans", title: "Obuna sozlamalari" },
+  { path: "/chegirmalar", id: "promos", title: "Chegirmalar" }, // aksiyalar: rejalashtirilgan xabar, sovg'a obuna, chegirma (2026-12-10)
   { path: "/manbalar", id: "sources", title: "Manbalar" },
   { path: "/azolik", id: "required", title: "A'zolik" },
   { path: "/jarayonlar", id: "processes", title: "Jarayonlar" },
