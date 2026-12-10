@@ -6,7 +6,17 @@ export const ROUTES = [
   { path: "/", id: "overview", title: "Bosh sahifa" },
   { path: "/yuklar", id: "loads", title: "Yuklar" },
   { path: "/elonlar", id: "queue", title: "E'lonlar" }, // 2026-11-20 gacha «Navbat» (/navbat)
-  { path: "/haydovchilar", id: "drivers", title: "Haydovchilar" },
+  {
+    // 2026-12-10 gacha «Haydovchilar» (/haydovchilar). Endi bitta bo'lim, ichida rol bo'yicha ikkita kichik bo'lim;
+    // «Foydalanuvchilar»ning o'zi — hammasi (rol tanlamaganlar ham shu yerda ko'rinadi).
+    path: "/foydalanuvchilar",
+    id: "drivers",
+    title: "Foydalanuvchilar",
+    children: [
+      { path: "/foydalanuvchilar/haydovchilar", role: "haydovchi", title: "Haydovchilar" },
+      { path: "/foydalanuvchilar/yuk-beruvchilar", role: "yuk_beruvchi", title: "Yuk beruvchilar" },
+    ],
+  },
   { path: "/ilova", id: "app", title: "Ilova" }, // Android ilova foydalanuvchilari va qurilmalari (2026-12-05)
   { path: "/obuna", id: "plans", title: "Obuna sozlamalari" },
   { path: "/manbalar", id: "sources", title: "Manbalar" },
@@ -31,13 +41,27 @@ export function pathInApp(pathname, base = BASE) {
 }
 
 // Eski manzillar (saqlab qo'yilgan havolalar ishlayversin)
-const ALIASES = { "/navbat": "/elonlar" };
+const ALIASES = { "/navbat": "/elonlar", "/haydovchilar": "/foydalanuvchilar/haydovchilar" };
 
-// Manzil → sahifa (topilmasa null)
-export function routeFor(pathname, base = BASE) {
+const realPath = (pathname, base) => {
   const path = pathInApp(pathname, base);
-  const real = ALIASES[path] ?? path;
-  return ROUTES.find((r) => r.path === real) ?? null;
+  return ALIASES[path] ?? path;
+};
+
+// Manzil → sahifa (topilmasa null). Kichik bo'lim manzili ham o'z bo'limining sahifasini beradi.
+export function routeFor(pathname, base = BASE) {
+  const real = realPath(pathname, base);
+  return ROUTES.find((r) => r.path === real || r.children?.some((c) => c.path === real)) ?? null;
+}
+
+// Manzil → kichik bo'lim ({ path, role, title }); bo'limning o'zida yoki boshqa sahifada — null
+export function childFor(pathname, base = BASE) {
+  const real = realPath(pathname, base);
+  for (const route of ROUTES) {
+    const child = route.children?.find((c) => c.path === real);
+    if (child) return child;
+  }
+  return null;
 }
 
 // "/yuklar" → "/admin/yuklar", "/" → "/admin/"

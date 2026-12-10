@@ -219,7 +219,7 @@ export function OverviewPage() {
                   label="Foydalanuvchilar"
                   value={formatNumber(users.active24h ?? metrics.drivers.active)}
                   unit={`/ ${formatNumber(users.total ?? metrics.drivers.total)}`}
-                  to="/haydovchilar"
+                  to="/foydalanuvchilar"
                   tone={plans.pendingPayments > 0 ? "warning" : "info"}
                   sub={`24s faol · haydovchi ${formatNumber(metrics.drivers.active)}/${formatNumber(metrics.drivers.total)} · yuk beruvchi ${formatNumber(metrics.shippers.active)}/${formatNumber(metrics.shippers.total)}`}
                   pills={[

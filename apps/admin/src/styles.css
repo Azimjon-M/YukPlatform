@@ -256,6 +256,28 @@ code {
   color: var(--accent);
 }
 
+/* Bo'limning kichik bo'limi ochiq: bo'limning o'zi faqat belgi rangida ajraladi */
+.nav-link.is-open {
+  color: var(--text);
+}
+
+.nav-link.is-open svg {
+  color: var(--accent);
+}
+
+/* Kichik bo'lim («Foydalanuvchilar» ostida): belgi o'rnida bo'sh joy, chapda ingichka chiziq */
+.nav-sub {
+  margin-left: 18px;
+  padding: 6px 10px 6px 14px;
+  border-left: 1px solid var(--border);
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  font-size: 13px;
+}
+
+.nav-sub.is-active {
+  border-left-color: var(--accent);
+}
+
 .nav-count {
   margin-left: auto;
   min-width: 24px;

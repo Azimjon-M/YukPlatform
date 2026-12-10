@@ -5,7 +5,7 @@ import { bucketRanges, labelEvery, labelsCollide, linePath, nearestIndex, niceSt
 import { emptyLog, isNearBottom, mergeLogs } from "../src/logs.js";
 import { configChecklist, throughput } from "../src/metrics.js";
 import { buildQuery, pageInfo } from "../src/query.js";
-import { hrefFor, pathInApp, routeFor, shouldIntercept } from "../src/router.js";
+import { childFor, hrefFor, pathInApp, routeFor, shouldIntercept } from "../src/router.js";
 import { postNote, processActions, processStatus, tabCounts } from "../src/status.js";
 
 test("so'rov qatori bo'sh qiymatlarni tashlaydi", () => {
@@ -35,6 +35,14 @@ test("router: /admin ostidagi sahifalar", () => {
   assert.equal(routeFor("/admin/obuna").id, "plans");
   assert.equal(routeFor("/admin/").id, "overview");
   assert.equal(routeFor("/admin/yoq"), null);
+  assert.equal(routeFor("/admin/foydalanuvchilar").id, "drivers");
+  assert.equal(childFor("/admin/foydalanuvchilar"), null, "bo'limning o'zi — hammasi");
+  assert.equal(routeFor("/admin/foydalanuvchilar/yuk-beruvchilar").id, "drivers");
+  assert.equal(childFor("/admin/foydalanuvchilar/yuk-beruvchilar").role, "yuk_beruvchi");
+  assert.equal(childFor("/admin/foydalanuvchilar/haydovchilar/").role, "haydovchi");
+  assert.equal(routeFor("/admin/haydovchilar").id, "drivers", "eski manzil");
+  assert.equal(childFor("/admin/haydovchilar").role, "haydovchi", "eski manzil — haydovchilar bo'limi");
+  assert.equal(childFor("/admin/yuklar"), null);
   assert.equal(hrefFor("/"), "/admin/");
   assert.equal(hrefFor("/ai"), "/admin/ai");
   assert.equal(shouldIntercept({ button: 0 }), true);

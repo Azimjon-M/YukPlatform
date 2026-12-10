@@ -19,6 +19,8 @@ import {
   isProDriver,
 } from "../format.js";
 import { useApi, useNow, usePaged } from "../hooks.js";
+import { usePathname } from "../navigation.jsx";
+import { childFor } from "../router.js";
 import { Async, Avatar, Badge, Button, ConfirmDialog, Empty, PageHeader, PagedPager, TimeAgo, avatarUrl, useTitle, useToast } from "../ui.jsx";
 import { DriverDetails, OpenWebButton } from "./DriverDetails.jsx";
 
@@ -582,8 +584,18 @@ function Stat({ label, value, tone }) {
   );
 }
 
+// Bo'lim «Foydalanuvchilar» (2026-12-10): o'zi — hammasi; kichik bo'limlari — faqat haydovchilar / faqat yuk beruvchilar.
+// Rol driverShown() dan olinadi: hisobdan chiqqan yoki hisobini o'chirgan odam oxirgi roli bo'yicha o'z bo'limida qoladi.
+const SCOPES = {
+  all: { title: "Foydalanuvchilar", hint: "Botdagi haydovchilar va yuk beruvchilar", empty: "Foydalanuvchilar yo'q", emptyText: "Kimdir botga /start yozganda shu yerda paydo bo'ladi.", sent: "bugun yuk" },
+  haydovchi: { title: "Haydovchilar", hint: "Yuk qidirayotgan haydovchilar", empty: "Haydovchilar yo'q", emptyText: "Haydovchi botga /start yozib, mashinasi va yo'nalishini tanlaganda shu yerda paydo bo'ladi.", sent: "bugun yuk" },
+  yuk_beruvchi: { title: "Yuk beruvchilar", hint: "Yuk e'loni beradigan foydalanuvchilar", empty: "Yuk beruvchilar yo'q", emptyText: "Kimdir botda «Menda yuk bor» rolini tanlaganda shu yerda paydo bo'ladi.", sent: "bugun yuborildi" },
+};
+
 export function DriversPage() {
-  useTitle("Haydovchilar");
+  const role = childFor(usePathname())?.role ?? null;
+  const scope = SCOPES[role ?? "all"];
+  useTitle(scope.title);
   const now = useNow(15_000);
   const state = useApi(() => get("/api/drivers"), [], { live: ["drivers"] });
   const [selectedId, setSelectedId] = useState(null);
@@ -591,14 +603,15 @@ export function DriversPage() {
   const [filter, setFilter] = useState("all");
   const [query, setQuery] = useState("");
 
-  const items = state.data?.items ?? [];
+  const everyone = state.data?.items ?? [];
+  const items = role ? everyone.filter((d) => driverShown(d).role === role) : everyone;
   const registered = items.filter((d) => d.profile);
   const shippers = registered.filter((d) => d.role === "yuk_beruvchi");
   const sentToday = items.reduce((sum, d) => sum + (d.deliveries?.today ?? 0) + (d.deliveries?.raw?.today ?? 0), 0);
   const counts = Object.fromEntries(DRIVER_FILTERS.map((f) => [f.id, items.filter((d) => f.test(d, now)).length]));
   const current = DRIVER_FILTERS.find((f) => f.id === filter) ?? DRIVER_FILTERS[0];
   const shown = items.filter((d) => current.test(d, now) && driverMatches(d, query));
-  const paged = usePaged(shown, `${filter}|${query}`, 30);
+  const paged = usePaged(shown, `${role}|${filter}|${query}`, 30);
 
   // Tanlangan foydalanuvchi joriy ro'yxatda bo'lsa o'shani, aks holda desktopda filtrdagi birinchisini ko'rsatamiz
   const activeDriver = shown.find((d) => d.chatId === selectedId) ?? shown[0] ?? null;
@@ -607,11 +620,13 @@ export function DriversPage() {
   return (
     <>
       <PageHeader
-        title="Haydovchilar"
+        title={scope.title}
         subtitle={
-          state.data
-            ? `${formatNumber(registered.length - shippers.length)} haydovchi · ${formatNumber(shippers.length)} yuk beruvchi · ${formatNumber(items.length - registered.length)} ro'yxatsiz`
-            : "Botdagi haydovchilar va yuk beruvchilar"
+          !state.data
+            ? scope.hint
+            : role
+              ? `${formatNumber(registered.length)} ro'yxatdan o'tgan · ${formatNumber(items.length - registered.length)} ro'yxatsiz yoki chiqqan`
+              : `${formatNumber(registered.length - shippers.length)} haydovchi · ${formatNumber(shippers.length)} yuk beruvchi · ${formatNumber(items.length - registered.length)} ro'yxatsiz`
         }
         actions={
           <Button onClick={state.reload} busy={state.loading && state.data != null}>
@@ -621,15 +636,15 @@ export function DriversPage() {
       />
       <Async state={state}>
         {(data) =>
-          data.items.length === 0 ? (
-            <Empty title="Haydovchilar yo'q">Haydovchi botga /start yozib, mashinasi va yo'nalishini tanlaganda shu yerda paydo bo'ladi.</Empty>
+          items.length === 0 ? (
+            <Empty title={scope.empty}>{scope.emptyText}</Empty>
           ) : (
             <div className="stack">
               <div className="stats">
                 <Stat label="jami" value={items.length} />
                 <Stat label="faol" value={counts.active} tone={counts.active ? "good" : null} />
                 <Stat label="onlayn" value={counts.online} tone={counts.online ? "good" : null} />
-                <Stat label="bugun yuk" value={sentToday} />
+                <Stat label={scope.sent} value={sentToday} />
               </div>
 
               <div className={`tg-shell ${mobileOpen ? "is-detail-open" : ""}`}>
@@ -717,7 +732,7 @@ export function DriversPage() {
                     />
                   ) : (
                     <div className="tg-empty-detail">
-                      <Empty title="Foydalanuvchi tanlanmagan">Ro'yxatdan haydovchini tanlang.</Empty>
+                      <Empty title="Foydalanuvchi tanlanmagan">Ro'yxatdan foydalanuvchini tanlang.</Empty>
                     </div>
                   )}
                 </section>

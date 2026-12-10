@@ -1,5 +1,5 @@
 // Boshqaruv markazi: chapda menyu (tor ekranda — yuqorida), o'ngda tanlangan sahifa.
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { Fragment, useEffect, useState, useSyncExternalStore } from "react";
 import { AccountSettings } from "./AccountSettings.jsx";
 import { get } from "./api.js";
 import { errorText, unseenCount } from "./errorInfo.js";
@@ -23,7 +23,7 @@ import { QueuePage } from "./pages/QueuePage.jsx";
 import { SourcesPage } from "./pages/SourcesPage.jsx";
 import { RequiredChatsPage } from "./pages/RequiredChatsPage.jsx";
 import { AppPage } from "./pages/AppPage.jsx";
-import { ROUTES, routeFor } from "./router.js";
+import { ROUTES, childFor, routeFor } from "./router.js";
 import { ToastProvider, useTitle, useToast } from "./ui.jsx";
 
 const PAGES = {
@@ -75,9 +75,11 @@ function useUnseenErrors(overview) {
   return unseenCount(server, seenAt) + unseenCount(local.filter((e) => e.level === "error").map((e) => e.last), seenAt);
 }
 
-function Sidebar({ current, overview }) {
+function Sidebar({ current, child, overview }) {
   const [open, setOpen] = useState(false);
-  useEffect(() => setOpen(false), [current]);
+  useEffect(() => setOpen(false), [current, child]);
+  // Kichik bo'limlar yonidagi son: ro'yxatdan o'tgan haydovchilar / yuk beruvchilar
+  const roleTotals = { haydovchi: overview.data?.metrics?.drivers?.total, yuk_beruvchi: overview.data?.metrics?.shippers?.total };
   const waiting = overview.data?.metrics?.queue?.waiting;
   const failed = overview.data?.metrics?.queue?.failed ?? 0;
   const online = overview.data && !overview.error;
@@ -107,20 +109,28 @@ function Sidebar({ current, overview }) {
       </div>
       <nav id="main-nav" className="nav" aria-label="Asosiy menyu">
         {ROUTES.map((route) => (
-          <Link key={route.id} to={route.path} className={`nav-link ${current?.id === route.id ? "is-active" : ""}`} aria-current={current?.id === route.id ? "page" : undefined}>
-            <Icon name={route.id} />
-            <span>{route.title}</span>
-            {route.id === "queue" && waiting != null && (
-              <span className={`nav-count ${failed ? "has-failed" : ""}`} title={failed ? `${formatNumber(waiting)} ta navbatda · ${failed} ta xato` : `${formatNumber(waiting)} ta e'lon navbatda`}>
-                {formatNumber(waiting)}
-              </span>
-            )}
-            {route.id === "errors" && unseen > 0 && (
-              <span className="nav-count has-failed" title={`Oxirgi ko'rganingizdan keyin ${unseen} ta yangi xato`}>
-                {formatNumber(unseen)}
-              </span>
-            )}
-          </Link>
+          <Fragment key={route.id}>
+            <Link to={route.path} className={`nav-link ${current?.id === route.id ? (child ? "is-open" : "is-active") : ""}`} aria-current={current?.id === route.id && !child ? "page" : undefined}>
+              <Icon name={route.id} />
+              <span>{route.title}</span>
+              {route.id === "queue" && waiting != null && (
+                <span className={`nav-count ${failed ? "has-failed" : ""}`} title={failed ? `${formatNumber(waiting)} ta navbatda · ${failed} ta xato` : `${formatNumber(waiting)} ta e'lon navbatda`}>
+                  {formatNumber(waiting)}
+                </span>
+              )}
+              {route.id === "errors" && unseen > 0 && (
+                <span className="nav-count has-failed" title={`Oxirgi ko'rganingizdan keyin ${unseen} ta yangi xato`}>
+                  {formatNumber(unseen)}
+                </span>
+              )}
+            </Link>
+            {route.children?.map((sub) => (
+              <Link key={sub.path} to={sub.path} className={`nav-link nav-sub ${child?.path === sub.path ? "is-active" : ""}`} aria-current={child?.path === sub.path ? "page" : undefined}>
+                <span>{sub.title}</span>
+                {roleTotals[sub.role] != null && <span className="nav-count">{formatNumber(roleTotals[sub.role])}</span>}
+              </Link>
+            ))}
+          </Fragment>
         ))}
       </nav>
       {/* Jonli — bot bazaga yozishi bilan sahifa o'zi yangilanadi (live.js); bo'lmasa — eskicha, har 10 s */}
@@ -161,6 +171,7 @@ export function App() {
 function Shell() {
   const pathname = usePathname();
   const route = routeFor(pathname);
+  const child = childFor(pathname);
   const overview = useApi(() => get("/api/overview"), [], {
     interval: OVERVIEW_INTERVAL_MS,
     // Bosh sahifa va yon panel: hamma narsa shu so'rovda (og'irroq) — jonli, lekin 3 s da bir martadan ko'p emas
@@ -177,7 +188,7 @@ function Shell() {
           <a className="skip-link" href="#main">
             Asosiy qismga o'tish
           </a>
-          <Sidebar current={route} overview={overview} />
+          <Sidebar current={route} child={child} overview={overview} />
           <main id="main" className="main" tabIndex={-1}>
             {/* Sahifa yiqilsa — faqat shu qism xato sahifasiga almashadi, menyu ishlab turadi; boshqa bo'limga o'tsangiz — qaytadan */}
             <ErrorBoundary key={route?.id ?? "404"}>
