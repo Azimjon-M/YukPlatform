@@ -5,52 +5,12 @@
 // obuna imkoniyatlari — @yuk/shared PLANS dan: qoida o'zgarsa sahifa ham o'zgaradi.
 import { PLANS } from "@yuk/shared";
 
-const esc = (text) => String(text ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+export const esc = (text) => String(text ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const sum = (n) => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, " ");
 const short = (n) => (n >= 1000 ? `${Math.round(n / 100) / 10}`.replace(".", ",") + " ming" : String(n));
 
-const FEATURES = {
-  free: [`Ochiq guruhlardagi yuk e'lonlari — ~30 soniyada`, "Filtr: transport turi va viloyatlar", `${PLANS.free.maxSources} tagacha guruh tanlash`, "Mini App, xarita va Android ilova", "Yordamchiga kuniga 3 ta savol"],
-  pro: ["Free'dagi hammasi", "Ovozli e'lonlar (matnga o'girilgan)", "O'z Telegram akkauntingizdagi yopiq guruhlar", `${PLANS.pro.maxSources} tagacha guruh tanlash`, PLANS.pro.speedText, "Yordamchi 24/7: kuniga 20 ta xabar, muammoingiz egasiga yetkaziladi"],
-  max: ["Pro'dagi hammasi", "Hamma yopiq guruhlardagi e'lonlar", `${PLANS.max.maxSources} tagacha guruh tanlash`, PLANS.max.speedText, "Yordamchi navbatsiz: kuniga 50 ta xabar"],
-};
-
-// settings — store.planSettings(); stats — { sources, posts, sent } | null; bot / support — username'lar (@ siz); apk — ilova bormi
-export function landingPage({ settings, stats = null, bot = null, support = null, owner = null, apk = false } = {}) {
-  const days = settings?.days ?? 30;
-  const price = (plan) => (plan === "free" ? "Bepul" : settings?.prices?.[plan] ? `${sum(settings.prices[plan])} so'm` : "Narxi tez orada");
-  const per = (plan) => (plan !== "free" && settings?.prices?.[plan] ? `${days} kunga` : plan === "free" ? "doim" : "");
-  // Haftalik narx (bo'lsa): «yoki haftasiga 15 000 so'm»; oylik yo'q bo'lsa — asosiy narx shu
-  const weekly = (plan) => (plan !== "free" && settings?.week?.[plan] ? `${sum(settings.week[plan])} so'm` : null);
-  const botUrl = bot ? `https://t.me/${esc(bot)}` : null;
-  const askUrl = (plan) => (support ? `https://t.me/${esc(support)}?text=${encodeURIComponent(`Assalomu alaykum! ${PLANS[plan].name} obunasini olmoqchiman.`)}` : null);
-  const card = (plan) => `
-      <article class="plan ${plan === "pro" ? "is-main" : ""}">
-        ${plan === "pro" ? '<span class="tag">Ko\'pchilik tanlaydi</span>' : ""}
-        <h3>${esc([PLANS[plan].icon, PLANS[plan].name].filter(Boolean).join(" "))}</h3>
-        <p class="price">${esc(price(plan))} <small>${esc(per(plan))}</small></p>
-        ${weekly(plan) ? `<p class="alt">yoki 7 kunga — <b>${esc(weekly(plan))}</b></p>` : ""}
-        <ul>${FEATURES[plan].map((f) => `<li>${esc(f)}</li>`).join("")}</ul>
-        ${plan === "free" ? (botUrl ? `<a class="btn ghost" href="${botUrl}">Botni ochish</a>` : "") : askUrl(plan) ? `<a class="btn ${plan === "pro" ? "" : "ghost"}" href="${askUrl(plan)}">${esc(PLANS[plan].name)} olish</a>` : ""}
-      </article>`;
-  const numbers = stats
-    ? `<div class="nums">
-        <div><b>${esc(String(stats.sources))}</b><span>yuk guruhi kuzatiladi</span></div>
-        <div><b>${esc(short(stats.posts))}</b><span>yangi e'lon bir kunda</span></div>
-        <div><b>24/7</b><span>to'xtovsiz kuzatuv, e'lon soniyalarda yetadi</span></div>
-      </div>`
-    : "";
-  return `<!doctype html>
-<html lang="uz">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Yuk Ekspert — yuk e'lonlari bir joyda, darhol</title>
-<meta name="description" content="Yuk Ekspert — O'zbekistondagi yuzdan ortiq Telegram yuk guruhidagi e'lonlarni bitta botga yig'ib, haydovchiga darhol yetkazadi. Free, Pro va Max obunalari.">
-<meta name="color-scheme" content="light dark">
-<script>if(location.hash.indexOf("tgWebAppData")>=0)location.replace("/?app=1"+location.hash)</script>
-<style>
-:root{--bg:#f6f7f9;--card:#fff;--text:#14181f;--muted:#5d6877;--line:#e3e7ee;--accent:#2a78d6;--accent-2:#1c5cab;--warm:#eb8a1c;--good:#1f9d57}
+// Sayt sahifalarining umumiy ko'rinishi: bosh sahifa va sitePages.js dagi sahifalar shu bitta uslubdan foydalanadi
+export const SITE_CSS = `:root{--bg:#f6f7f9;--card:#fff;--text:#14181f;--muted:#5d6877;--line:#e3e7ee;--accent:#2a78d6;--accent-2:#1c5cab;--warm:#eb8a1c;--good:#1f9d57}
 @media(prefers-color-scheme:dark){:root{--bg:#10151c;--card:#19212c;--text:#eef2f6;--muted:#9aa6b5;--line:#2a3442;--accent:#4b93ea;--accent-2:#7db2f2;--warm:#f3a544;--good:#43c07c}}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--text);font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-text-size-adjust:100%}
@@ -106,13 +66,111 @@ details p{margin:10px 0 0;color:var(--muted)}
 footer{border-top:1px solid var(--line);margin-top:26px;padding:22px 0 40px;color:var(--muted);font-size:14px;display:flex;flex-wrap:wrap;gap:8px 20px;justify-content:space-between}
 footer a{color:var(--muted)}
 @media(max-width:560px){.nums{grid-template-columns:1fr}.top nav a.hide{display:none}}
-</style>
+.crumbs{font-size:14px;color:var(--muted);margin:0 0 14px}
+.crumbs a{color:var(--muted)}
+.page{padding:26px 0 10px}
+.page h1{font-size:clamp(27px,4.6vw,40px);line-height:1.15;letter-spacing:-.02em;margin:0 0 12px;text-wrap:balance}
+.page p,.page ul.plain{color:var(--muted);max-width:68ch}
+.page h2{margin-top:30px}
+.page ul.plain{padding-left:20px}
+.tags{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0 0}
+.tags a{padding:6px 12px;border:1px solid var(--line);border-radius:999px;background:var(--card);color:var(--text);text-decoration:none;font-size:14.5px}
+.tags a:hover,.tags a.on{border-color:var(--accent);color:var(--accent)}
+.loads{list-style:none;margin:18px 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:10px}
+.load{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px}
+.load h3{margin:0 0 4px;font-size:16.5px}
+.load p{margin:0;font-size:14.5px}
+.load .when{font-size:13px;margin-top:6px}
+.callout{background:var(--card);border:1px solid var(--accent);border-radius:14px;padding:16px 18px;margin:22px 0 0}
+.callout p{margin:0 0 12px;color:var(--text)}`;
+
+// Qidiruv tizimlari (Google, Yandex) va havola ulashilgandagi ko'rinish uchun <head> teglari.
+// site — { base: "https://yuk.gtpro.uz", google, yandex } (tasdiqlash kodlari .env dan, bo'lmasa teg yozilmaydi);
+// jsonLd — schema.org tavsiflari (qidiruvda kengaytirilgan natija chiqishi uchun)
+export function headTags({ title, description, path = "/", site = {}, jsonLd = [] }) {
+  const base = site.base ?? "";
+  const url = `${base}${path}`;
+  const ld = jsonLd.map((item) => `<script type="application/ld+json">${JSON.stringify(item).replace(/</g, "\\u003c")}</script>`).join("\n");
+  return `<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${esc(title)}</title>
+<meta name="description" content="${esc(description)}">
+<link rel="canonical" href="${esc(url)}">
+<meta name="robots" content="index,follow,max-snippet:-1,max-image-preview:large">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Yuk Ekspert">
+<meta property="og:locale" content="uz_UZ">
+<meta property="og:title" content="${esc(title)}">
+<meta property="og:description" content="${esc(description)}">
+<meta property="og:url" content="${esc(url)}">
+<meta property="og:image" content="${esc(base)}/icon.png">
+<meta name="twitter:card" content="summary">
+<link rel="icon" type="image/png" href="/favicon.png">
+<link rel="apple-touch-icon" href="/icon.png">
+<meta name="theme-color" content="#2a78d6">
+<meta name="color-scheme" content="light dark">${site.google ? `\n<meta name="google-site-verification" content="${esc(site.google)}">` : ""}${site.yandex ? `\n<meta name="yandex-verification" content="${esc(site.yandex)}">` : ""}${ld ? `\n${ld}` : ""}`;
+}
+
+const FEATURES = {
+  free: [`Ochiq guruhlardagi yuk e'lonlari — ~30 soniyada`, "Filtr: transport turi va viloyatlar", `${PLANS.free.maxSources} tagacha guruh tanlash`, "Mini App, xarita va Android ilova", "Yordamchiga kuniga 3 ta savol"],
+  pro: ["Free'dagi hammasi", "Ovozli e'lonlar (matnga o'girilgan)", "O'z Telegram akkauntingizdagi yopiq guruhlar", `${PLANS.pro.maxSources} tagacha guruh tanlash`, PLANS.pro.speedText, "Yordamchi 24/7: kuniga 20 ta xabar, muammoingiz egasiga yetkaziladi"],
+  max: ["Pro'dagi hammasi", "Hamma yopiq guruhlardagi e'lonlar", `${PLANS.max.maxSources} tagacha guruh tanlash`, PLANS.max.speedText, "Yordamchi navbatsiz: kuniga 50 ta xabar"],
+};
+
+// settings — store.planSettings(); stats — { sources, posts, sent } | null; bot / support — username'lar (@ siz); apk — ilova bormi
+export function landingPage({ settings, stats = null, bot = null, support = null, owner = null, apk = false, site = {}, regions = [] } = {}) {
+  const days = settings?.days ?? 30;
+  const price = (plan) => (plan === "free" ? "Bepul" : settings?.prices?.[plan] ? `${sum(settings.prices[plan])} so'm` : "Narxi tez orada");
+  const per = (plan) => (plan !== "free" && settings?.prices?.[plan] ? `${days} kunga` : plan === "free" ? "doim" : "");
+  // Haftalik narx (bo'lsa): «yoki haftasiga 15 000 so'm»; oylik yo'q bo'lsa — asosiy narx shu
+  const weekly = (plan) => (plan !== "free" && settings?.week?.[plan] ? `${sum(settings.week[plan])} so'm` : null);
+  const botUrl = bot ? `https://t.me/${esc(bot)}` : null;
+  const askUrl = (plan) => (support ? `https://t.me/${esc(support)}?text=${encodeURIComponent(`Assalomu alaykum! ${PLANS[plan].name} obunasini olmoqchiman.`)}` : null);
+  const card = (plan) => `
+      <article class="plan ${plan === "pro" ? "is-main" : ""}">
+        ${plan === "pro" ? '<span class="tag">Ko\'pchilik tanlaydi</span>' : ""}
+        <h3>${esc([PLANS[plan].icon, PLANS[plan].name].filter(Boolean).join(" "))}</h3>
+        <p class="price">${esc(price(plan))} <small>${esc(per(plan))}</small></p>
+        ${weekly(plan) ? `<p class="alt">yoki 7 kunga — <b>${esc(weekly(plan))}</b></p>` : ""}
+        <ul>${FEATURES[plan].map((f) => `<li>${esc(f)}</li>`).join("")}</ul>
+        ${plan === "free" ? (botUrl ? `<a class="btn ghost" href="${botUrl}">Botni ochish</a>` : "") : askUrl(plan) ? `<a class="btn ${plan === "pro" ? "" : "ghost"}" href="${askUrl(plan)}">${esc(PLANS[plan].name)} olish</a>` : ""}
+      </article>`;
+  const numbers = stats
+    ? `<div class="nums">
+        <div><b>${esc(String(stats.sources))}</b><span>yuk guruhi kuzatiladi</span></div>
+        <div><b>${esc(short(stats.posts))}</b><span>yangi e'lon bir kunda</span></div>
+        <div><b>24/7</b><span>to'xtovsiz kuzatuv, e'lon soniyalarda yetadi</span></div>
+      </div>`
+    : "";
+  const faq = [
+    ["Free'da nimalar cheklangan?", `Yopiq guruhlardagi va ovozli e'lonlar kelmaydi, ${PLANS.free.maxSources} tadan ko'p guruh tanlab bo'lmaydi. Ochiq guruhlardagi matnli e'lonlar esa to'liq keladi.`],
+    ["Yuk beruvchilar uchun ham bormi?", "Ha. Botda «Menda yuk bor» ni tanlang va yukni oddiy matn yoki ovozli xabar bilan yuboring — e'lon mos haydovchilarga boradi."],
+  ];
+  const base = site.base ?? "";
+  const head = headTags({
+    title: "Yuk Ekspert — yuk e'lonlari, yuk tashish va logistika O'zbekistonda",
+    description: "Yuk Ekspert — O'zbekiston bo'ylab yuk e'lonlari bir joyda: yuzdan ortiq Telegram yuk guruhidagi e'lonlar haydovchiga soniyalarda yetadi. Yuk beruvchi e'lonni bepul joylaydi. Bot, sayt va Android ilova.",
+    path: "/",
+    site,
+    jsonLd: [
+      { "@context": "https://schema.org", "@type": "Organization", name: "Yuk Ekspert", url: `${base}/`, logo: `${base}/icon.png`, sameAs: bot ? [`https://t.me/${bot}`] : [] },
+      { "@context": "https://schema.org", "@type": "WebSite", name: "Yuk Ekspert", alternateName: ["Yuk Expert", "Юк Эксперт"], url: `${base}/`, inLanguage: "uz" },
+      ...(apk ? [{ "@context": "https://schema.org", "@type": "SoftwareApplication", name: "Yuk Ekspert", operatingSystem: "Android", applicationCategory: "BusinessApplication", downloadUrl: `${base}/pub/app/android`, offers: { "@type": "Offer", price: "0", priceCurrency: "UZS" } }] : []),
+      { "@context": "https://schema.org", "@type": "FAQPage", mainEntity: faq.map(([q, a]) => ({ "@type": "Question", name: q, acceptedAnswer: { "@type": "Answer", text: a } })) },
+    ],
+  });
+  return `<!doctype html>
+<html lang="uz">
+<head>
+${head}
+<script>if(location.hash.indexOf("tgWebAppData")>=0)location.replace("/?app=1"+location.hash)</script>
+<style>${SITE_CSS}</style>
 </head>
 <body>
 <div class="wrap">
   <header class="top">
     <a class="logo" href="/">🚛 Yuk Ekspert</a>
-    <nav><a class="hide" href="#qanday">Qanday ishlaydi</a><a href="#obunalar">Obunalar</a><a href="/?web=1">Kirish</a></nav>
+    <nav><a href="/yuk-elonlari">Yuk e'lonlari</a><a class="hide" href="/logistika">Logistika</a><a class="hide" href="#obunalar">Obunalar</a><a href="/?web=1">Kirish</a></nav>
   </header>
 
   <main>
@@ -122,7 +180,7 @@ footer a{color:var(--muted)}
       <div class="cta">
         ${botUrl ? `<a class="btn" href="${botUrl}">Telegram botni ochish</a>` : ""}
         ${apk ? '<a class="btn ghost" href="/pub/app/android">Android ilovani yuklab olish</a>' : ""}
-        <a class="btn ghost" href="#obunalar">Obunalarni ko'rish</a>
+        <a class="btn ghost" href="/yuk-elonlari">Bugungi yuk e'lonlari</a>
       </div>
       ${numbers}
     </div>
@@ -149,6 +207,12 @@ footer a{color:var(--muted)}
         <div class="box"><h3>Yordamchi 24/7</h3><p>Bot yoki ilovada qiynalsangiz — yordamchimizga yozing: tushuntiradi, holatingizni tekshiradi, muammoni egasiga yetkazadi.</p></div>
       </div>
     </section>
+
+    ${regions.length ? `<section>
+      <h2>Viloyatlar bo'yicha yuk e'lonlari</h2>
+      <p class="lead">Yuk qayerdan ketishini tanlang — o'sha hududdan chiqqan bugungi e'lonlarni ko'rasiz. Yuk bermoqchi bo'lsangiz — <a href="/yuk-berish">yuk e'lon berish</a>; xizmat haqida — <a href="/logistika">logistika va yuk tashish</a>.</p>
+      <div class="tags">${regions.map((r) => `<a href="/yuk-elonlari/${esc(r.slug)}">${esc(r.from)} yuk</a>`).join("")}</div>
+    </section>` : ""}
 
     <section id="obunalar">
       <h2>Obunalar</h2>
@@ -178,7 +242,7 @@ footer a{color:var(--muted)}
 
   <footer>
     <span>© ${new Date().getFullYear()} Yuk Ekspert</span>
-    <span>${botUrl ? `<a href="${botUrl}">Bot</a> · ` : ""}${support ? `<a href="https://t.me/${esc(support)}">Yordamchi</a> · ` : ""}${owner ? `<a href="https://t.me/${esc(owner)}">Loyiha egasi</a> · ` : ""}<a href="/?web=1">Web ilova</a> · <a href="/admin/">Boshqaruv</a></span>
+    <span>${botUrl ? `<a href="${botUrl}">Bot</a> · ` : ""}${support ? `<a href="https://t.me/${esc(support)}">Yordamchi</a> · ` : ""}${owner ? `<a href="https://t.me/${esc(owner)}">Loyiha egasi</a> · ` : ""}<a href="/yuk-elonlari">Yuk e'lonlari</a> · <a href="/yuk-berish">Yuk berish</a> · <a href="/logistika">Logistika</a> · <a href="/?web=1">Web ilova</a></span>
   </footer>
 </div>
 </body>

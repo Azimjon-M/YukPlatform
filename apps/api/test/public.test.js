@@ -1317,3 +1317,28 @@ test("24 soatlik yangilash o'tish davri: chiqqanidan 24 soatgacha ishlaydi + X-A
     await new Promise((resolve) => srv.close(resolve));
   }
 });
+
+test("qidiruv tizimlari uchun sahifalar (2026-12-10): robots, sitemap, yuk e'lonlari — telefonsiz, yopiq guruhsiz", async () => {
+  const robots = await fetch(`${base}/robots.txt`);
+  assert.match(robots.headers.get("content-type"), /text\/plain/);
+  assert.match(await robots.text(), /Sitemap: /);
+  const map = await fetch(`${base}/sitemap.xml`);
+  assert.match(map.headers.get("content-type"), /xml/);
+  assert.match(await map.text(), /\/yuk-elonlari\/andijon<\/loc>/);
+
+  const open = store.addPost({ source: "@yuk", messageId: 990001, text: "Andijondan Toshkentga piyoz +998901112233", postedAt: NOW - 60_000 });
+  const closed = store.addPost({ source: "-100555", messageId: 990002, text: "Andijondan Buxoroga sir yuk +998901112244", postedAt: NOW - 60_000 });
+  const load = (toCity, toRegion, cargo, phone) => ({ fromCity: "Andijon", fromRegion: "andijon", fromCountry: "O'zbekiston", toCity, toRegion, toCountry: "O'zbekiston", cargo, weightT: 20, phones: [phone] });
+  store.addLoad({ postId: open.id, key: "seo-1", load: load("Toshkent", "toshkent_sh", "piyoz", "+998901112233") });
+  store.addLoad({ postId: closed.id, key: "seo-2", load: load("Buxoro", "buxoro", "siryuk", "+998901112244") });
+
+  const page = await fetch(`${base}/yuk-elonlari/andijon`);
+  const html = await page.text();
+  assert.equal(page.status, 200);
+  assert.match(html, /<h1>Andijondan yuk e'lonlari<\/h1>/);
+  assert.ok(html.includes("piyoz · 20 tonna"), "ochiq guruh e'loni ko'rinadi");
+  assert.ok(!html.includes("siryuk"), "yopiq guruh e'loni chiqmaydi");
+  assert.ok(!html.includes("901112233") && !html.includes("90 111"), "telefon raqami chiqmaydi");
+  assert.equal((await fetch(`${base}/yuk-elonlari/yoq-joy`, { redirect: "manual" })).status, 302);
+  for (const url of ["/yuk-elonlari", "/yuk-berish", "/logistika"]) assert.equal((await fetch(base + url)).status, 200, url);
+});

@@ -91,6 +91,10 @@ import {
   phoneText,
   placePoint,
   placeText,
+  cargoText,
+  priceText,
+  vehicleText,
+  agoText,
   planFilter,
   rawLoadWanted,
   roleOf,
@@ -115,6 +119,7 @@ import { APK_PATH, APP_LOGIN_TTL_MS, CHAT_AUDIO_DIR, DEFAULT_PLAN_SETTINGS, MAIN
 import { clientIp } from "./clientIp.js";
 import { createFeedList } from "./feedList.js";
 import { landingPage } from "./landing.js";
+import { REGION_PAGES, loadsPage, logisticsPage, regionPage, robotsTxt, shipperPage, sitemapXml } from "./sitePages.js";
 import { SESSION_TTL_S, verifyLoginWidget, verifyWebAppData } from "./telegramAuth.js";
 import { readChats } from "./botMessage.js";
 import { listUserSources } from "./userSources.js";
@@ -1684,6 +1689,60 @@ export function createPublicApp({ store, env = process.env, sessions, calls = nu
     landingStats = { at: now(), value };
     return value;
   };
+  // Qidiruv tizimlari uchun (sitePages.js): sayt manzili va Google / Yandex tasdiqlash kodlari .env dan
+  const site = {
+    base: (env.SITE_URL ?? env.PUBLIC_URL ?? "https://yuk.gtpro.uz").replace(/\/+$/, ""),
+    google: env.GOOGLE_SITE_VERIFICATION || null,
+    yandex: env.YANDEX_VERIFICATION || null,
+  };
+  const siteBot = () => (store.getSetting("bot_username") ?? env.BOT_USERNAME ?? "").replace(/^@/, "") || null;
+  const siteApk = () => Boolean(apkDir && readRelease(apkDir));
+  // Ochiq sahifadagi e'lonlar: oxirgi 24 soat, TELEFONSIZ va asl matnsiz (raqam faqat kirgan foydalanuvchiga).
+  // Baza har so'rovda o'qilmaydi — 5 daqiqada bir marta; bir xil yo'nalish + yuk bir marta ko'rsatiladi
+  let siteLoadsCache = { at: -Infinity, value: { rows: [], total: 0 } };
+  const siteLoads = () => {
+    if (now() - siteLoadsCache.at < 5 * 60_000) return siteLoadsCache.value;
+    let value = { rows: [], total: 0 };
+    try {
+      const seen = new Set();
+      const rows = [];
+      const list = store.recentLoads({ sinceMs: 24 * HOUR, limit: 6000, kind: "yuk" });
+      for (const { load, post, createdAt } of list) {
+        if (/^-\d+$/.test(post.source ?? "")) continue; // yopiq (pullik) guruh e'loni ochiq sahifaga chiqmaydi
+        const from = placeText(load, "from");
+        const to = placeText(load, "to");
+        if (from === "?" || to === "?") continue;
+        const cargo = cargoText(load);
+        const key = `${from}|${to}|${cargo}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const price = load.price != null ? priceText(load) : null;
+        rows.push({ from, to, cargo, vehicle: vehicleText(load) || null, price, at: post.postedAt ?? createdAt, fromRegion: load.fromRegion ?? null });
+      }
+      value = { rows, total: list.length };
+    } catch {
+      value = { rows: [], total: 0 }; // baza band yoki eski — sahifa e'lonsiz ham ochiladi
+    }
+    siteLoadsCache = { at: now(), value };
+    return value;
+  };
+  const sitePage = (res, html) => res.set("cache-control", "public, max-age=300").type("html").send(html);
+  const loadRows = (region) => {
+    const { rows, total } = siteLoads();
+    const mine = region ? rows.filter((r) => r.fromRegion === region.id) : rows;
+    return { total: region ? null : total, loads: mine.slice(0, 60).map((r) => ({ ...r, ago: agoText(r.at, now()) })) };
+  };
+  app.get("/robots.txt", (req, res) => res.set("cache-control", "public, max-age=3600").type("text/plain").send(robotsTxt(site.base)));
+  app.get("/sitemap.xml", (req, res) => res.set("cache-control", "public, max-age=3600").type("application/xml").send(sitemapXml(site.base, new Date(now()).toISOString().slice(0, 10))));
+  app.get("/yuk-elonlari", (req, res) => sitePage(res, loadsPage({ ...loadRows(null), site, bot: siteBot(), apk: siteApk() })));
+  app.get("/yuk-elonlari/:slug", (req, res) => {
+    const region = regionPage(req.params.slug);
+    if (!region) return res.redirect(302, "/yuk-elonlari");
+    sitePage(res, loadsPage({ ...loadRows(region), region, site, bot: siteBot(), apk: siteApk() }));
+  });
+  app.get("/yuk-berish", (req, res) => sitePage(res, shipperPage({ site, bot: siteBot(), apk: siteApk() })));
+  app.get("/logistika", (req, res) => sitePage(res, logisticsPage({ site, bot: siteBot(), apk: siteApk(), stats: siteStats() })));
+
   app.get("/login", (req, res) => res.redirect("/?web=1"));
   app.get("/", (req, res, next) => {
     const telegram = /telegram|tgwebapp/i.test(req.get("user-agent") ?? "");
@@ -1692,10 +1751,12 @@ export function createPublicApp({ store, env = process.env, sessions, calls = nu
       landingPage({
         settings: store.planSettings?.() ?? null,
         stats: siteStats(),
-        bot: (store.getSetting("bot_username") ?? env.BOT_USERNAME ?? "").replace(/^@/, "") || null,
+        bot: siteBot(),
         support: (env.SUPPORT_USERNAME ?? "YukExperti").replace(/^@/, "") || null,
         owner: (env.OWNER_USERNAME ?? OWNER_CONTACT).replace(/^@/, "") || null,
-        apk: Boolean(apkDir && readRelease(apkDir)),
+        apk: siteApk(),
+        site,
+        regions: REGION_PAGES,
       }),
     );
   });
