@@ -5,7 +5,8 @@
 // Telefon raqami — ixtiyoriy: profil saqlangach bir marta so'raladi (/raqam — keyin), /ochirish — ma'lumotlarni o'chirish.
 // Kanal va guruhga a'zolik (members.js): .env REQUIRED_CHATS bo'lsa, bot faqat ularning a'zolariga ishlaydi.
 // Boshqaruv markazidan bloklangan (store.banOf: id, username yoki raqam) — har xabarga «Uzr, sizga xizmat ko'rsata olmaymiz!».
-import { existsSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
+import path from "node:path";
 import { autoRetry } from "@grammyjs/auto-retry";
 import { Bot, GrammyError, InlineKeyboard, InputFile } from "grammy";
 import {
@@ -63,6 +64,7 @@ import { ADD_GROUP_ABOUT, ADD_GROUP_TEXT, INTAKE, LINK_RE, createSourceIntake, c
 import { applyAction, applyText, describeProfile, newDraft, profileFromDraft, renderStep } from "./wizard.js";
 
 const LOADS_WINDOW_MS = 24 * 60 * 60 * 1000; // "📋 Mos yuklar" / "🚚 Bo'sh mashinalar" — oxirgi 24 soat
+const MAX_BOT_APK_BYTES = 49 * 1024 * 1024; // Telegram Bot API sendDocument chegarasi (~50 MB)
 const LOADS_SHOWN = 5;
 const LOADS_LIMIT = 5000; // 24 soatda ~4 000 yuk — hammasidan sanaladi (store standarti 500)
 
@@ -1037,34 +1039,56 @@ export function createBot({
   }
   const notices = createNoticeLoop({ store, log, handlers: { route: routeFromWeb, phone_deleted: phoneDeletedFromWeb, banned: bannedFromAdmin, unbanned: unbannedFromAdmin, invite: inviteNews } });
 
-  let apkFileId = null; // bir marta yuklangach, Telegram fayl id'si bilan qayta yuboriladi
+  let apkFileCache = null; // bir marta yuklangach, shu reliz uchun Telegram fayl id'si bilan qayta yuboriladi
+  function resolveBotApk(apk) {
+    if (apk) {
+      const filePath = path.join(apkDir, apk.file);
+      if (!existsSync(filePath)) return null;
+      const bytes = statSync(filePath).size || apk.size;
+      const key = apk.sha256 || `${apk.file}:${apk.versionCode}:${bytes}`;
+      return { key, filePath, fileName: apk.file, bytes, version: apk.version };
+    }
+    if (!config.apkFile) return null;
+    if (!existsSync(config.apkFile)) {
+      log(`APK fayl topilmadi: ${config.apkFile}`);
+      return null;
+    }
+    const bytes = statSync(config.apkFile).size;
+    return { key: `${config.apkFile}:${bytes}`, filePath: config.apkFile, fileName: path.basename(config.apkFile), bytes, version: null };
+  }
+
   async function showApps(ctx) {
     const driver = rememberUser(ctx);
     const link = (url, text) => `<a href="${escapeHtml(url)}">${text}</a>`;
     const lines = ["📱 <b>Yuk Ekspert ilovalari</b>", ""];
-    // Serverda yig'ilgan eng so'nggi APK — sayt orqali yuklab olinadi (botga 25 MB dan kattasi sig'maydi, 2026-11-25)
+    // Serverda yig'ilgan eng so'nggi APK — sayt havolasi ham, 49 MB gacha bo'lsa to'g'ridan-to'g'ri .apk ham yuboriladi
     const apk = readRelease(apkDir);
+    const target = resolveBotApk(apk);
+    const attachable = target && target.bytes > 0 && target.bytes <= MAX_BOT_APK_BYTES ? target : null;
     const base = appUrl();
     const apkUrl = apk && base ? new URL(APK_PATH, base).href : null;
     if (apkUrl) {
       lines.push(`🤖 Android: ${link(apkUrl, "yuklab olish")} — versiya ${escapeHtml(apk.version)}, ${sizeText(apk.size)}`);
       lines.push("   Telefon «noma'lum manbadan o'rnatish» ga ruxsat so'rasa — ruxsat bering. Yangi versiya eskisining ustidan o'rnatiladi.");
-    } else lines.push(`🤖 Android: ${config.androidUrl ? link(config.androidUrl, "yuklab olish") : config.apkFile ? "o'rnatish fayli pastda 👇" : "tez orada"}`);
+      if (attachable) lines.push("   📲 O'rnatish fayli (.apk) ham pastda yuborilmoqda 👇");
+    } else lines.push(`🤖 Android: ${config.androidUrl ? link(config.androidUrl, "yuklab olish") : attachable ? "o'rnatish fayli pastda 👇" : "tez orada"}`);
     lines.push(`🍏 iPhone: ${config.iosUrl ? link(config.iosUrl, "App Store") : "tez orada"}`);
     if (appUrl() && roleOf(driver)) lines.push(`💬 Telegram ichida: pastdagi «${settingsLabel(driver)}» tugmasi ilovani ochadi`);
     if (config.channelLoads && config.channel?.startsWith("@")) lines.push(`📢 Hamma yangi yuklar kanalda: ${config.channel}`);
     const extra = apkUrl ? { ...html(driver), reply_markup: new InlineKeyboard().url(`⬇️ Android ilovani yuklab olish (${apk.version})`, apkUrl) } : html(driver);
     await ctx.reply(lines.join("\n"), extra);
-    if (apkUrl || !config.apkFile) return;
-    if (!apkFileId && !existsSync(config.apkFile)) {
-      log(`APK fayl topilmadi: ${config.apkFile}`);
-      return;
-    }
+    if (!attachable) return;
+    const cachedId = apkFileCache?.key === attachable.key ? apkFileCache.fileId : null;
     try {
-      const caption = "🤖 Android uchun o'rnatish fayli. Telefon «noma'lum manbadan o'rnatish» ga ruxsat so'rasa — ruxsat bering.";
-      const message = await ctx.replyWithDocument(apkFileId ?? new InputFile(config.apkFile), { caption });
-      apkFileId ??= message.document?.file_id ?? null;
+      const caption = attachable.version
+        ? `🤖 Yuk Ekspert v${attachable.version} (${sizeText(attachable.bytes)}) — Android APK.\nTelefon «noma'lum manbadan o'rnatish» ga ruxsat so'rasa — ruxsat bering.`
+        : "🤖 Android uchun o'rnatish fayli. Telefon «noma'lum manbadan o'rnatish» ga ruxsat so'rasa — ruxsat bering.";
+      const media = cachedId ?? new InputFile(attachable.filePath, attachable.fileName);
+      const message = await ctx.replyWithDocument(media, { caption });
+      const fileId = message.document?.file_id ?? null;
+      if (fileId) apkFileCache = { key: attachable.key, fileId };
     } catch (error) {
+      if (cachedId) apkFileCache = null;
       log(`APK yuborilmadi: ${error.description ?? error.message}`);
     }
   }
@@ -1387,7 +1411,7 @@ export function createBot({
   privateChat.hears(MENU.pause, (ctx) => setActive(ctx, false));
   privateChat.hears(MENU.resume, (ctx) => setActive(ctx, true));
   privateChat.hears(MENU.apps, showApps); // eski menyudagi tugma (endi menyuda raqam tugmasi)
-  privateChat.command("ilovalar", showApps);
+  privateChat.command(["ilova", "ilovalar"], showApps);
   privateChat.hears(MENU.role, switchRolePrompt);
   privateChat.hears(MENU.help, showHelp);
   privateChat.hears([MENU.feed, OLD_MENU.feed, MENU.fastOff, MENU.groups], openFilter);

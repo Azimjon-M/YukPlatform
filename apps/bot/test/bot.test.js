@@ -1,6 +1,10 @@
 // Bot buyruqlari soxta Telegram bilan: so'rovlar internetga chiqmaydi, faqat yoziladi.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, truncateSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { InputFile } from "grammy";
 import { openStore } from "@yuk/store";
 import { applyRoute, decodeProfile } from "@yuk/shared";
 import { createBot, directText, postFromMessage } from "../src/bot.js";
@@ -16,7 +20,7 @@ const CHANNEL = { id: -1009876543210, type: "channel", title: "Yuk Ekspert", use
 
 // fail(method, payload) → true (403 «bloklagan») yoki Telegram javobi obyekti (masalan 400) — shu so'rov xato bilan qaytadi
 // answer(method, payload) → Telegram javobidagi result (masalan getChatMember uchun { status }) yoki undefined — standart
-function setup({ fail, answer, slow, actionHoldMs = 0, config: extra = {}, appUrl, linkToken, callLink, postCallLink, parseLoad, onLoadQueued, onPhoneShared, mediaDir, catchUpDelayMs, transcribeVoice, downloadFile } = {}) {
+function setup({ fail, answer, slow, actionHoldMs = 0, config: extra = {}, appUrl, linkToken, callLink, postCallLink, parseLoad, onLoadQueued, onPhoneShared, apkDir = null, mediaDir, catchUpDelayMs, transcribeVoice, downloadFile } = {}) {
   const store = openStore({ file: ":memory:" });
   const config = { channel: "@Yuk_Ekspert", channelId: CHANNEL.id, admins: [], miniappUrl: null, ...extra };
   const { bot, init, publish, deliver, deliverRaw, isBusy, canReceive, directDone, notices, sources, holdReminder, setCatchUp } = createBot({
@@ -33,6 +37,7 @@ function setup({ fail, answer, slow, actionHoldMs = 0, config: extra = {}, appUr
     parseLoad,
     onLoadQueued,
     onPhoneShared,
+    apkDir,
     mediaDir,
     catchUpDelayMs,
     transcribeVoice,
@@ -2002,6 +2007,65 @@ test("yuk beruvchidan bot o'zi raqam so'ramaydi, yordamda raqam qatori yo'q (202
 test("yuk berish: tasdiqlashda bitta «✅ Yuborish» tugmasi («O'zim to'xtataman» rejimi 2026-12-05 da olib tashlangan)", async () => {
   const { previewKeyboard } = await import("../src/shipperLoads.js");
   assert.deepEqual(previewKeyboard().inline_keyboard.flat().map((b) => b.text), ["✅ Yuborish", "❌ Bekor qilish"]);
+});
+
+test("/ilova va /ilovalar: 49 MB gacha bo'lgan .apk ni to'g'ridan-to'g'ri yuboradi, file_id keshlaydi va katta faylni skip qiladi", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "yuk-bot-apk-"));
+  try {
+    let seq = 0;
+    const writeApk = (version, versionCode, file, sha256, bytes) => {
+      const apkPath = path.join(dir, file);
+      writeFileSync(apkPath, Buffer.from("PK-apk-test"));
+      if (bytes) truncateSync(apkPath, bytes);
+      writeFileSync(
+        path.join(dir, "latest.json"),
+        JSON.stringify({ version, versionCode, file, size: bytes ?? 11, sha256, builtAt: "2026-12-10T00:00:00Z" }),
+      );
+    };
+    writeApk("1.3.3", 58, "yuk-ekspert-1.3.3.apk", "sha-v133", 1024);
+
+    const { calls, command } = setup({
+      apkDir: dir,
+      appUrl: () => "https://yuk.gtpro.uz",
+      answer: (method, payload) => {
+        if (method === "sendDocument") {
+          return { message_id: 200 + seq, date: 0, chat: { id: payload.chat_id }, document: { file_id: `tg-apk-${++seq}` } };
+        }
+      },
+    });
+
+    // 1. /ilova — matnli havola + InputFile bilan .apk yuboriladi
+    await command("/ilova");
+    const docs1 = calls.filter((c) => c.method === "sendDocument");
+    assert.equal(docs1.length, 1);
+    assert.ok(docs1[0].payload.document instanceof InputFile);
+    assert.equal(docs1[0].payload.document.filename, "yuk-ekspert-1.3.3.apk");
+    assert.match(texts(calls).at(-1), /yuk-ekspert|Yuk Ekspert ilovalari/);
+    assert.match(docs1[0].payload.caption, /v1\.3\.3/);
+
+    // 2. /ilovalar — xuddi shu reliz uchun saqlangan Telegram file_id qayta ishlatiladi
+    await command("/ilovalar");
+    const docs2 = calls.filter((c) => c.method === "sendDocument");
+    assert.equal(docs2.length, 2);
+    assert.equal(docs2[1].payload.document, "tg-apk-1");
+
+    // 3. Yangi reliz chiqdi — kesh yangilanadi va yangi InputFile yuklanadi
+    writeApk("1.3.4", 59, "yuk-ekspert-1.3.4.apk", "sha-v134", 2048);
+    await command("/ilova");
+    const docs3 = calls.filter((c) => c.method === "sendDocument");
+    assert.equal(docs3.length, 3);
+    assert.ok(docs3[2].payload.document instanceof InputFile);
+    assert.equal(docs3[2].payload.document.filename, "yuk-ekspert-1.3.4.apk");
+
+    // 4. 50 MB (>49 MB) fayl Telegram Bot API cheklovidan oshsa — faqat sayt havolasi, sendDocument chaqirilmaydi
+    writeApk("1.4.0", 60, "yuk-ekspert-1.4.0.apk", "sha-v140", 50 * 1024 * 1024);
+    await command("/ilova");
+    const docs4 = calls.filter((c) => c.method === "sendDocument");
+    assert.equal(docs4.length, 3);
+    assert.match(texts(calls).at(-1), /1\.4\.0/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("raqam ulashildi: javobdan keyin onPhoneShared chaqiriladi (sovg'a aksiyasi darhol uyg'onadi); begona kontaktda — yo'q", async () => {
