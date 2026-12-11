@@ -89,8 +89,8 @@ test("sinov hisobi: yuk e'lonlari, boshqa guruhdagining nusxasi, eskirganlar san
   });
   const repeat = store.addPost({ source: "@yangi", messageId: 99, text: "Toshkentdan Samarqandga 20 tonna un, tent kerak" }, { dedupeWindowMs: HOUR });
   assert.equal(repeat.status, "duplicate");
-  assert.deepEqual(store.trialStats("@yangi", since), { posts: 7, loads: 2, processed: 4, waiting: 1, repeats: 1, noContact: 1 });
-  assert.deepEqual(store.trialStats("@yangi", now() + 1), { posts: 0, loads: 0, processed: 0, waiting: 0, repeats: 0, noContact: 0 });
+  assert.deepEqual(store.trialStats("@yangi", since), { posts: 7, loads: 2, processed: 4, waiting: 1, repeats: 1, noContact: 1, texts: 7, repeatTexts: 1, found: 3 });
+  assert.deepEqual(store.trialStats("@yangi", now() + 1), { posts: 0, loads: 0, processed: 0, waiting: 0, repeats: 0, noContact: 0, texts: 0, repeatTexts: 0, found: 0 });
 });
 
 test("yopiq guruh: tekshiruvdan o'tmasa — rad (2026-11-27, avval «e'lon kam bo'lsa ham» qolardi); o'tsa — sinovsiz doimiy", () => {

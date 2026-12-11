@@ -11,6 +11,11 @@ export const SOURCE_RULES = {
   graceMs: HOUR, // muddat tugaganda navbatda tahlil kutayotgan e'lonlari bo'lsa — ko'pi bilan shuncha kutiladi
   earlyAfter: 40, // shuncha xabari tahlil qilingach…
   earlyShare: 0.1, // …yuk e'loni shu ulushdan kam bo'lsa — muddatidan oldin to'xtatiladi
+  // Boshqa guruhlarimizdagi e'lonlarning nusxalari ham yuk e'loni (2026-12-12): katta yuk guruhlarida e'lonlarning deyarli
+  // hammasi shunday. Har xil matnlar sanaladi va ular guruhdagi har xil matnlarning kamida shu ulushi bo'lishi kerak —
+  // o'lchov: yuk guruhlarida 17–100% (ko'pida 50%+), taksi guruhlarida (bitta reklama yuz marta) 0–23%
+  repeatShare: 0.3,
+  repeatMinTexts: 20, // muddatidan oldin shu yo'l bilan o'tish uchun kamida shuncha har xil xabar ko'rilgan bo'lsin
   checkingMax: 3, // bir odamda bir vaqtda tekshirilayotganlar
   perDay: 5, // bir odam 24 soatda
   allPerDay: 30, // hamma odamlar 24 soatda (collector guruh nomini aniqlashni Telegram qattiq cheklaydi)

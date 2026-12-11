@@ -44,7 +44,7 @@ export function sourceListItem(source, trialStats) {
     checkAt: source.checkAt ?? null,
     checkUntil: source.checkUntil ?? null,
     checkNote: source.checkNote ?? null,
-    loads: source.checkState === "trial" ? (trialStats?.(source.name, source.checkAt)?.loads ?? 0) : null,
+    loads: source.checkState === "trial" ? (trialStats?.(source.name, source.checkAt)?.found ?? 0) : null,
     createdAt: source.createdAt ?? null,
   };
 }

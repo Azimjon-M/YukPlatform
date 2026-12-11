@@ -34,7 +34,7 @@ export function sourceLine(source, { trial = null, rules = SOURCE_RULES } = {}) 
     case "probe":
       return `🔎 ${title} — oxirgi xabarlari ko'rib chiqilyapti`;
     case "trial":
-      return `🧪 ${title} — sinovda: ${trial?.loads ?? 0}/${rules.minLoads} yuk e'loni, ${untilText(source.checkUntil)} gacha`;
+      return `🧪 ${title} — sinovda: ${trial?.found ?? trial?.loads ?? 0}/${rules.minLoads} yuk e'loni, ${untilText(source.checkUntil)} gacha`;
     case "ok":
       return source.enabled ? `✅ ${title} — qo'shilgan` : `⏸ ${title} — vaqtincha o'chirilgan`;
     case "failed":
@@ -112,7 +112,7 @@ export function existingText(source, { now, trial = null, rules = SOURCE_RULES, 
   if (source.checkState === "probe") {
     state = mine ? "🔎 Hozir tekshirilyapti — natijasini 1–2 daqiqada shu yerga yozamiz." : "🔎 Hozir tekshirilyapti.";
   } else if (source.checkState === "trial") {
-    state = `🧪 Hozir sinovda: ${trial?.loads ?? 0}/${rules.minLoads} yuk e'loni, ${untilText(source.checkUntil)} gacha. Shu paytgacha undagi mos e'lonlar sizga ham keladi.`;
+    state = `🧪 Hozir sinovda: ${trial?.found ?? trial?.loads ?? 0}/${rules.minLoads} yuk e'loni, ${untilText(source.checkUntil)} gacha. Shu paytgacha undagi mos e'lonlar sizga ham keladi.`;
   } else if (!source.enabled) {
     state = "⏸ Hozir kuzatuvdan o'chirib qo'yilgan.";
   } else {
@@ -128,7 +128,7 @@ export function addedText(source, { trial = null, rules = SOURCE_RULES } = {}) {
   if (source.checkState === "trial") {
     return [
       `✅ ${title} qo'shildi!`,
-      `🧪 Hozir sinovda: ${trial?.loads ?? 0}/${rules.minLoads} yuk e'loni, ${untilText(source.checkUntil)} gacha — kamida ${rules.minLoads} ta chiqsa, doimiy qo'shiladi.`,
+      `🧪 Hozir sinovda: ${trial?.found ?? trial?.loads ?? 0}/${rules.minLoads} yuk e'loni, ${untilText(source.checkUntil)} gacha — kamida ${rules.minLoads} ta chiqsa, doimiy qo'shiladi.`,
       "Shu paytdan undagi mos e'lonlar sizga ham keladi.",
     ].join("\n");
   }
@@ -273,6 +273,14 @@ export function createSourceIntake({ api, store, log = console.log, now = Date.n
 // ular bo'lsa, izohda aytiladi — qo'shgan odam nega o'tmaganini tushunsin
 export function reviewTrial(stats, { until, now, rules = SOURCE_RULES }) {
   if (stats.loads >= rules.minLoads) return { done: true, ok: true, note: `Sinov paytida ${stats.loads} ta yuk e'loni chiqdi` };
+  // Boshqa guruhlarimizda ham bor e'lonlar (aynan nusxa) — ular ham yuk e'loni: har xil matnlari sanaladi. Taksi guruhidan
+  // ajratish — ulush (rules.repeatShare): u yerda bitta reklama yuzlab marta takrorlanadi, har xil yuk e'loni deyarli yo'q
+  const repeatTexts = stats.repeatTexts ?? 0;
+  const found = stats.loads + repeatTexts;
+  const texts = stats.texts ?? 0;
+  const byRepeats = repeatTexts > 0 && found >= rules.minLoads && found >= texts * rules.repeatShare;
+  const passed = { done: true, ok: true, note: `Sinov paytida ${found} ta yuk e'loni chiqdi (${repeatTexts} tasi boshqa guruhlarimizda ham bor)` };
+  if (byRepeats && texts >= rules.repeatMinTexts) return passed;
   const noContact = stats.noContact ? `; ${stats.noContact} ta e'lonida telefon raqami ham, lichkasi ham yo'q edi — bunday e'lonlar hech kimga yuborilmaydi` : "";
   if (stats.processed >= rules.earlyAfter && stats.loads < stats.processed * rules.earlyShare) {
     return {
@@ -284,6 +292,7 @@ export function reviewTrial(stats, { until, now, rules = SOURCE_RULES }) {
   if (now < until) return { done: false };
   // Muddat tugadi, lekin ba'zi e'lonlari hali tahlil navbatida — ko'pi bilan graceMs kutamiz
   if (stats.waiting > 0 && now < until + rules.graceMs) return { done: false };
+  if (byRepeats) return passed;
   const hours = Math.round(rules.trialMs / HOUR);
   const count = stats.loads ? `atigi ${stats.loads} ta yuk e'loni chiqdi` : "birorta ham yuk e'loni chiqmadi";
   let note = `${hours} soatda ${count} (kamida ${rules.minLoads} ta kerak)${noContact}`;

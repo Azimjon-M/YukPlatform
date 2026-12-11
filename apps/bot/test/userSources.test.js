@@ -46,6 +46,28 @@ test("sinov: 5 ta yuk e'lonida darhol o'tadi; yuki juda kam bo'lsa oldinroq to'x
   assert.match(reviewTrial(stats({ loads: 1, processed: 40, noContact: 35 }), { until, now: 0 }).note, /to'xtatildi; 35 ta e'lonida telefon raqami ham/);
 });
 
+test("sinov: boshqa guruhlarimizda ham bor e'lonlar ham yuk e'loni — yuk guruhi o'tadi, taksi guruhi (bitta reklama yuz marta) o'tmaydi", () => {
+  const until = 100 * HOUR;
+  const stats = (extra) => ({ posts: 0, loads: 0, processed: 0, waiting: 0, repeats: 0, noContact: 0, texts: 0, repeatTexts: 0, ...extra });
+  // Katta yuk guruhi: yangi e'loni 2 ta, 142 ta har xil e'loni boshqa guruhlarda ham bor; nusxa bo'lmaganlari — spam (aloqasiz)
+  const cargo = stats({ posts: 321, loads: 2, processed: 41, repeats: 178, noContact: 37, texts: 234, repeatTexts: 142 });
+  assert.deepEqual(reviewTrial(cargo, { until, now: until - 20 * HOUR }), {
+    done: true,
+    ok: true,
+    note: "Sinov paytida 144 ta yuk e'loni chiqdi (142 tasi boshqa guruhlarimizda ham bor)",
+  });
+  // Taksi guruhi: 852 ta takror, lekin bor-yo'g'i 10 xil matn — 62 xil xabarning 23% i: o'tmaydi
+  const taxi = stats({ posts: 5025, loads: 4, processed: 22, repeats: 852, texts: 62, repeatTexts: 10 });
+  assert.deepEqual(reviewTrial(taxi, { until, now: until - HOUR }), { done: false });
+  assert.equal(reviewTrial(taxi, { until, now: until }).ok, false);
+  // Hali kam xabar ko'rilgan — muddat tugashini kutadi, tugaganda o'tadi
+  const small = stats({ posts: 20, loads: 3, processed: 3, repeats: 16, texts: 16, repeatTexts: 12 });
+  assert.deepEqual(reviewTrial(small, { until, now: until - HOUR }), { done: false });
+  assert.equal(reviewTrial(small, { until, now: until }).note, "Sinov paytida 15 ta yuk e'loni chiqdi (12 tasi boshqa guruhlarimizda ham bor)");
+  // Takrori yo'q guruhda qoida o'zgarmagan
+  assert.equal(reviewTrial(stats({ loads: 3, processed: 40, texts: 40 }), { until, now: 0 }).ok, false);
+});
+
 test("natija matnlari va qayta yuborish: rad etilgani bir haftadan keyin", () => {
   const base = { name: "@Yuk_Guruh", title: "Yuk guruhi", enabled: false, checkAt: 10 * HOUR, checkUntil: null };
   const probeFailed = { ...base, checkState: "failed", checkNote: "Oxirgi 50 ta xabaridan faqat 1 tasi yuk e'loniga o'xshaydi", checkStats: { probe: {} } };

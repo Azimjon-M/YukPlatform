@@ -473,7 +473,7 @@ export function sourceCheckView(source, { timeZone } = {}) {
     case "probe":
       return { tone: "info", icon: "🔎", label: "Tekshirilyapti", title: "Collector guruhning oxirgi 50 ta xabarini ko'rib chiqyapti (yuk e'loni bormi)" };
     case "trial": {
-      const loads = source.trial?.loads ?? 0;
+      const loads = source.trial?.found ?? source.trial?.loads ?? 0;
       return {
         tone: "warning",
         icon: "🧪",

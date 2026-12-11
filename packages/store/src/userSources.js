@@ -154,6 +154,7 @@ export function createUserSourceQueries(db, now) {
       const row = db
         .prepare(
           `SELECT COUNT(*) AS posts,
+                  COUNT(DISTINCT text_key) AS texts,
                   SUM(${IS_LOAD}) AS loads,
                   SUM(status IN ('done', 'failed') AND (error IS NULL OR error NOT LIKE 'Eskirgan%')) AS processed,
                   SUM(status = 'new') AS waiting,
@@ -161,14 +162,27 @@ export function createUserSourceQueries(db, now) {
            FROM posts WHERE source = ? AND created_at >= ?`,
         )
         .get(name, since);
-      const repeats = db
+      // repeatTexts — takrorlar ichidagi HAR XIL matnlar: yuk guruhida ular o'nlab (har xil yuk e'lonlari), taksi guruhida
+      // 2–10 ta (bitta reklama yuz marta) — reviewTrial shunga qarab ajratadi (2026-12-12)
+      const repeated = db
         .prepare(
-          `SELECT COUNT(*) AS n FROM posts d WHERE d.source = ? AND d.created_at >= ? AND d.status = 'duplicate'
+          `SELECT COUNT(*) AS n, COUNT(DISTINCT d.text_key) AS texts FROM posts d WHERE d.source = ? AND d.created_at >= ? AND d.status = 'duplicate'
              AND EXISTS (SELECT 1 FROM posts o WHERE o.text_key = d.text_key AND o.id <> d.id
                            AND o.status = 'done' AND (o.error IS NULL OR o.error LIKE 'Boshqa yo%'))`,
         )
-        .get(name, since).n;
-      return { posts: row.posts, loads: row.loads ?? 0, processed: row.processed ?? 0, waiting: row.waiting ?? 0, repeats, noContact: row.noContact ?? 0 };
+        .get(name, since);
+      const loads = row.loads ?? 0;
+      return {
+        posts: row.posts,
+        loads,
+        processed: row.processed ?? 0,
+        waiting: row.waiting ?? 0,
+        repeats: repeated.n,
+        noContact: row.noContact ?? 0,
+        texts: row.texts,
+        repeatTexts: repeated.texts,
+        found: loads + repeated.texts, // yuk e'lonlari: yangilari + boshqa guruhlarimizda ham bor har xil e'lonlar
+      };
     },
 
     // Sinov tugadi: ok → doimiy (yoqilganligi o'zgarmaydi — admin o'chirib qo'ygan bo'lsa, o'chiq qoladi), aks holda o'chiriladi
