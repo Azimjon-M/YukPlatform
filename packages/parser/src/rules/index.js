@@ -26,6 +26,8 @@ import {
   FILLER,
   CHATTER_PATTERNS,
   FREE_TRUCK_PATTERNS,
+  JOB_PATTERNS,
+  RU_FREE_TRUCK_PATTERNS,
   LOAD_SURE,
   NOT_CARGO_WORDS,
   withoutLoadHeader,
@@ -48,7 +50,7 @@ const SUFFIXES = [
   [null, ["lari", "ning", "ni", "lar", "si"]],
 ];
 // "kerak" ma'nosidagi so'zlar: oldidagi so'z — kerakli mashina ("tent kerak", "линтейка керак")
-const NEED = new Set(["kerak", "kk", "kere", "kerek", "kerag", "keregi", "керак", "керек", "kerakk", "nujen", "nujna", "nujno", "нужен", "нужна", "lazim", "trebuyetsya"].map(wordKey));
+const NEED = new Set(["kerak", "kk", "kere", "kerek", "kerag", "keregi", "керак", "керек", "kerakk", "nujen", "nujna", "nujno", "нужен", "нужна", "lazim", "trebuyetsya", "nujni", "nujan", "trebuyutsya"].map(wordKey));
 // Yuk yopilgan / savol e'lonlari (lotinlashtirilgan, kichik harfdagi matnda)
 const CLOSED_RE = /(?:^|[^\p{L}'])(?:yopildi|yopilgan|zakrit|zakryt|zakrito)(?![\p{L}'])/u;
 // Yuk yopilgani / bekor bo'lgani haqidagi xabar (2026-12-02, Azimjon: «"Yuk yopildi" yoki yuk bekor bo'lgani haqidagi e'lonni
@@ -72,7 +74,9 @@ const CLOSED_MARK = new RegExp(
 const COVERED_BODY = /(?:ust\p{L}*|tent\p{L}*|bort\p{L}*|kuzov\p{L}*|yon\p{L}*|orqa\p{L}*|tom\p{L}*)\s+y[oe]pil/gu;
 const QUESTION_RE = /(?:^|[^\p{L}'])(?:(?:bor|yo'?q|yuq|yug|kerak|bo'?ladi|olasiz|oladi)mi(?:di|kan)?|y[oe]pil\p{L}*mi(?:di|kan)?|\p{L}{3,}(?:ga|da|dan)mi|kim\s+ol(?:adi|asiz))(?![\p{L}'])/u;
 // Yuk beruvchi yozadigan so'zlar (mashina egasi emas)
-const LOAD_SIGNAL = new Set([...NEED, ...CARGO_BEFORE, ...CARGO_AFTER, ...["pogruzka", "zagruzka", "yuklanadi", "ortiladi", "yuklash", "yuklanish", "tushiriladi", "pogruzki"].map(wordKey)]);
+const LOAD_SIGNAL = new Set([...NEED, ...CARGO_BEFORE, ...CARGO_AFTER, ...["pogruzka", "zagruzka", "yuklanadi", "ortiladi", "yuklash", "yuklanish", "tushiriladi", "pogruzki",
+  // rus tilidagi e'lonlar (2026-12-11): «оплата нал», «ставка 3400$», «фрахт», «аванс есть», «выгрузка Ташкент», «растаможка»
+  "oplata", "stavka", "fraxt", "frakt", "avans", "vigruzka", "razgruzka", "rastamojka"].map(wordKey)]);
 // Mashina so'zi (sinfi aytilmagan): "5 avto", "3 mashina" — oldidagi son mashinalar soni
 const GENERIC_VEHICLE = new Set(["avto", "mash", "avtomobil", "avtomobiley", "mashina", "mashin", "mashini", "mashinalar", "moshina", "moshin"].map(wordKey));
 // Qo'shimcha alohida yozilgan: "Kogon dan", "Samarqand ga"
@@ -913,10 +917,14 @@ function loadLike(parsed, text) {
   const latin = toLatin(maskPhones(raw));
   const driverAsk = /(?:yuk(?:lar|ing)?\w*|pochta)\s+bor\s*mi(?![a-z'])/i.test(latin);
   if (driverAsk || closedPost(latin, parsed)) return false;
+  // Rus tilidagi ish reklamasi («Ищем водителей … из Узбекистана в страны СНГ +998…») — joy va telefoni bo'lsa ham yuk emas
+  const sureLoad = LOAD_SURE.test(withoutLoadHeader(latin));
+  if (!sureLoad && JOB_PATTERNS.some((re) => re.test(latin))) return false;
   if (parsed.loads.some(hasPlace)) return phone || !parsed.reasons.includes(NO_LOAD_SIGNAL);
   // Joy nomi yozilmagan, lekin aniq yuk e'loni: «Mebel bor +998…», «Yumshoq o'yinchoqlar bor», «5 kub mebel bor»
-  if (FREE_TRUCK_PATTERNS.some((re) => re.test(latin)) || CHATTER_PATTERNS.some((re) => re.test(latin)) || QUESTION_RE.test(latin)) return false;
-  const sure = LOAD_SURE.test(withoutLoadHeader(latin)) || CARRY_INTENT.test(latin);
+  // Aniq yuk belgisi bor matnda bo'sh mashina andozasi ishlamaydi («Требуется рефрижератор … Нужен свободный рефрижератор»)
+  if ((!sureLoad && FREE_TRUCK_PATTERNS.some((re) => re.test(latin))) || CHATTER_PATTERNS.some((re) => re.test(latin)) || QUESTION_RE.test(latin)) return false;
+  const sure = sureLoad || CARRY_INTENT.test(latin);
   if (sure) return true;
   const lines = parsed.lines ?? [];
   const explicitCargo = lines.some((l) => l.found.explicitCargo);
@@ -959,7 +967,7 @@ export function fastFacts(text) {
   const phone = extractPhones(raw).length > 0;
   const sure = LOAD_SURE.test(withoutLoadHeader(latin));
   const free = !sure && FREE_TRUCK_PATTERNS.some((re) => re.test(latin));
-  const junk = CHATTER_PATTERNS.some((re) => re.test(latin));
+  const junk = CHATTER_PATTERNS.some((re) => re.test(latin)) || (!sure && JOB_PATTERNS.some((re) => re.test(latin)));
   const weight = lines.some((l) => l.facts.some((f) => f.weightT != null));
   const signal = !parsed.service && !parsed.reasons.includes(NO_LOAD_SIGNAL);
   const flags = { place: placed, from: origins.length > 0 || originUnknown, phone, weight, sure, free, junk, signal, truck: trucks.length > 0, service: Boolean(parsed.service) };
@@ -977,7 +985,9 @@ export function fastFacts(text) {
   const wordCount = lines.reduce((n, l) => n + l.words.length, 0);
   const unknownCount = parsed.unknown?.length ?? 0;
   const standaloneCargo = explicitCargo && wordCount >= 2 && wordCount <= 14 && unknownCount === 0 && !question;
-  const extras = { volume, pallets, count, body, cargo: explicitCargo, knownCargo, carryIntent, driverAsk, question, closed, wordCount, unknownCount, standaloneCargo };
+  // Rus tilidagi aniq bo'sh mashina andozasi («ищу груз», «свободен тент») — model balli baland bo'lsa ham e'lon emas
+  const ruFree = free && RU_FREE_TRUCK_PATTERNS.some((re) => re.test(latin));
+  const extras = { ruFree, volume, pallets, count, body, cargo: explicitCargo, knownCargo, carryIntent, driverAsk, question, closed, wordCount, unknownCount, standaloneCargo };
   return { parsed, origins, originUnknown, trucks, flags, extras, masked: maskPhones(raw) };
 }
 
@@ -1003,7 +1013,7 @@ export function fastLook(text, { voice = false } = {}) {
   if (extras.closed) return out({ chatter: true, closed: true, origins, originUnknown, trucks });
   // O'rgatilgan model (loadlike.js): yuk e'loni ehtimoli. Model bo'lmasa — qoidalar
   const score = loadScore(masked, flags);
-  let chatter = score == null ? chatterByRules(flags, extras) : score < LOAD_THRESHOLD;
+  let chatter = score == null ? chatterByRules(flags, extras) : score < LOAD_THRESHOLD || extras.ruFree;
   if (chatter && !flags.free && !flags.junk && !extras.driverAsk) {
     const sized = flags.weight || extras.volume || extras.pallets || extras.count || flags.truck || extras.body;
     const concise = extras.wordCount <= 14;

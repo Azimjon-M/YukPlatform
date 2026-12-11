@@ -246,6 +246,33 @@ export const SERVICE_PATTERNS = [
 // yorliqlanganlariga tushganlarining deyarli hammasi AI xatosi edi (aslida bo'sh mashina). Lotinlashtirilgan, kichik harfda
 const TRUCK_OWN = "fura|isuz\\w*|kamaz|labo|gazel\\w*|sprinter\\w*|damas|porter|chakman|bongo|faf|plashadka|shalanda|tentofka|tentovka";
 const TRUCK_NAMES = "fura|isuz\\w*|kamaz|labo|mashina|moshina|tent|ref|gazel\\w*|sprinter\\w*|damas|porter|chakman|bongo|faf";
+// Ruscha e'lonlardagi mashina so'zlari (lotinlashtirilgan): тент, реф(рижератор), фура, машина, авто, транспорт, изотерм,
+// термос, трал, площадка, бортовой, самосвал, газель, паровоз, мега, ТС, а/м
+export const RU_TRUCK =
+  "tent[a-z]*|yevrotent[a-z]*|gruzovik[a-z]*|ref[a-z]*|fur[aiu][a-z]*|mashin[a-z]*|avto(?:mobil[a-z]*|mashin[a-z]*|transport[a-z]*|voz[a-z]*)?|transport[a-z]*|izoterm[a-z]*|termos[a-z]*|tral[a-z]*|pl[ao]sha[dt]k[a-z]*|bortov[a-z]*|samosval[a-z]*|gazel[a-z]*|paravoz[a-z]*|parovoz[a-z]*|mega|ts|a\\/m";
+// Mashina yoki «груз» oldidagi bitta sifat: «нужна свободная фура», «1 стандартн тент», «ищу обратный груз» — fe'l emas
+// («нужно разгрузить газель» — ish reklamasi)
+const RU_ADJ = "(?:[a-z']+(?:iy|aya|oye|iye|ie|oy|uyu|n|ni|na|no)\\.?\\s+)?";
+// --- Rus tilida (2026-12-11, Azimjon: «Bizda rus tili ham keng qo'llaniladi. Rus tilida ham chek qiladigan algoritmimizni
+// upgrade qil»). 3 kunlik 9 462 ta ruscha e'londa o'lchangan: «Свободны фуры нужен груз», «СРОЧНО НУЖЕН ГРУЗ! … ГРУЗ ГОТОВЫ
+// ПРИНЯТЬ» yuk deb o'tib ketardi. Matn lotinlashtirilgan: «ищу груз» → «ishu gruz», «возьму» → «vozmu», «есть» → «yest».
+// Bu andozalar aniq (o'lchovda xato bermadi), shuning uchun tezkor filtrda model ballidan ustun (fastLook ruFree)
+export const RU_FREE_TRUCK_PATTERNS = [
+  // «ищу груз», «нужен груз», «ищем обратный груз», «ищу загрузку / догруз» («реф нужен. Груз: капуста» — LOAD_SURE_RU ustun;
+  // «требуется грузовой автомобиль» — yuk, «ищу грузчиков» — ish reklamasi)
+  new RegExp(`(?:^|[^a-z'])(?:ishu|ishem|nuj[ae]n|nujn[aoi]|trebuyetsya|trebuyutsya)\\s+${RU_ADJ}(?:gruz(?!ov|chik)|zagruzk|dogruz|obratk)`),
+  // «возьму груз», «берём догруз», «приму попутный груз»
+  new RegExp(`(?:^|[^a-z'])(?:vozmu|vozmyom|vozmem|beru|beryom|berem|primu)\\s+${RU_ADJ}(?:gruz(?!ov|chik)|dogruz|poputn)`),
+  // «свободен тент», «свободны 2 фуры», «свободная машина», «машина свободна» («транзит свободный», «тоннаж свободный» emas)
+  new RegExp(`(?:^|[^a-z'])svobod[a-z]*\\s+(?:\\d+\\s+)?(?:${RU_TRUCK})(?![a-z'])`),
+  new RegExp(`(?:^|[^a-z'])(?:${RU_TRUCK})\\s+svobod(?:en|na|no|ni)(?![a-z'])`),
+  // «есть тент», «есть свободная машина», «имеется реф»
+  new RegExp(`(?:^|[^a-z'])(?:yest|imeyetsya)\\s+(?:svobod[a-z]*\\s+)?(?:${RU_TRUCK})(?![a-z'])`),
+  // haydovchi so'rayapti: «есть груз на Ташкент?», «есть ли грузы из Москвы?»
+  /(?:^|[^a-z'])yest\s+(?:li\s+)?(?:gruz|zagruzk)[a-z]*[^.!?\n]{0,60}\?/,
+  // «еду пустой», «иду порожним», «порожний тент»
+  /(?:^|[^a-z'])(?:yedu|yedem|idu|idyom|idem)\s+(?:pustoy|pustim|porojn)|(?:^|[^a-z'])porojn/,
+];
 export const FREE_TRUCK_PATTERNS = [
   /targo\.uz'da yangi transport/,
   /yangi bo'sh transport/,
@@ -283,6 +310,7 @@ export const FREE_TRUCK_PATTERNS = [
   /(?:pochta|poshta|pochda)\s+ol[ai]m\w*/,
   /yuk\w*\s+ol(?:adi|ishga)(?![a-z'])/,
   /(?:^|[^a-z'])ket(?:amiz|amz|yapmiz|vommiz)(?![a-z'])/,
+  ...RU_FREE_TRUCK_PATTERNS,
 ];
 
 // «Quruq gap»ning boshqa turlari (tezkor filtr, fastLook): sotuv e'lonlari, yo'lovchi taksi va h.k. — pastda to'ldiriladi
@@ -306,6 +334,16 @@ export const CHATTER_PATTERNS = [
   /(?:garantiya|kafolat)\s+(?:bor|beriladi)|(?:dostavka|dastafka)\w*\s+(?:bor|hizmati|xizmati|tekin|bepul)|barter\s+qil|suyunchisi\s+bor|(?:^|[^a-z'])(?:usdt|yusdt|yuddt|trc20|trx20|trs20)(?![a-z'\d])|pereprodaj\w*\s+ai|do'?kon(?![a-z'])|kanalizatsiya|daromat\s+qilish|🚕/,
 ];
 
+// Rus tilidagi ish / «zarabotok» reklamasi (2026-12-11): yuk guruhlariga to'lib ketgan — «Требуются грузчики на склад»,
+// «Нужны люди на выгрузку фуры, даю 7000», «Ищем водителей на постоянную работу», «ТРЕБУЕТСЯ МЕНЕДЖЕР», «за смену 5600»,
+// «опыт не нужен, всему обучу». Ichida «фура», «груз», «выгрузка» so'zlari bo'lgani uchun yukka o'xshab qoladi.
+// Aniq yuk belgisi (LOAD_SURE) bor matnda ishlatilmaydi: «Нужен реф 2 авто … Нужны водители с печатью при себе» — yuk
+export const JOB_PATTERNS = [
+  /(?:^|[^a-z'])(?:trebuyetsya|trebuyutsya|nuj[ae]n|nujn[aoi]|ishu|ishem|nabirayu|nabirayem)\s+(?:[a-z'\d]+\s+){0,2}?(?:voditel|gruzchik|menedjer|sotrudnik|lyudi|lyudey|chelovek|pomoshnik|rabotnik|raznorabo|upakovshik|kuryer|kreator|ekspeditor|rebyat)/,
+  /(?:^|[^a-z'])(?:zarabot[a-z]+|zarplat[a-z]*|zarabotnaya\s+plata|vakansi[a-z]*|podrabot[a-z]*|xaltur[a-z]*|shabashk[a-z]*|obuch(?:u|ayu|ayem|im|eniye))(?![a-z'])/,
+  /(?:^|[^a-z'])(?:za|v)\s+smenu(?![a-z'])|opit\s+(?:raboti\s+)?ne\s+(?:nujen|trebuyetsya|vajen)/,
+];
+
 // Yukni olib ketish / olib borish / yetkazish talabi (mashina turi yoki yo'nalish yozilmasa ham yuk e'loni)
 export const CARRY_INTENT =
   /(?:olib\s+(?:bor|ket)ish(?:ga|\s+(?:kerak|kk|kere|kerek|kerag|uchun))?|yetkaz(?:ib\s+ber)?ish(?:ga|\s+(?:kerak|kk|kere|kerek|kerag|uchun))?|tashib\s+berish(?:ga|\s+(?:kerak|kk|kere|kerek|kerag))?|(?:tashish|eltish|ortish|yuklash|jo'?natish)\s*(?:ga|kerak|kk|kere|kerek|kerag))(?![a-z'])/;
@@ -315,4 +353,22 @@ export const CARRY_INTENT =
 // Ba'zi kanallar har e'lonni «📦 YUK BOR 🅰️ X → 🅱️ Y …» andozasiga o'raydi (ichida «tent fura bor, yuk kerak» bo'lsa ham) —
 // bu sarlavha yuk belgisi emas (2026-11-23: faqat sarlavha tufayli «aniq yuk» bo'lgan e'lonlarning 5% i bo'sh mashina edi)
 export const withoutLoadHeader = (latin) => latin.replace(/yuk bor\s*🅰/g, "🅰");
-export const LOAD_SURE = /(?:yuk|gruz)\w*\s+bor(?![a-z'])|(?:fura|isuz\w*|kamaz|labo|mashina|moshina|transport|tent|ref|chakman|plashadka|pilawadka|shalanda)\w*\s+(?:kerak|kk|kere|kerek|kerag|keregi)(?![a-z'])/;
+const LOAD_SURE_UZ = /(?:yuk|gruz)\w*\s+bor(?![a-z'])|(?:fura|isuz\w*|kamaz|labo|mashina|moshina|transport|tent|ref|chakman|plashadka|pilawadka|shalanda)\w*\s+(?:kerak|kk|kere|kerek|kerag|keregi)(?![a-z'])/;
+// Rus tilida (2026-12-11): «груз готов», «нужен тент», «нужна свободная фура», «требуется: 3 тентованные машины», «нужно 2 авто»,
+// «тент нужен», «есть груз / загрузка» (savol emas), «ищем машину», shablon yorliqlari «Груз: …», «Погрузка: … Выгрузка: …».
+// «готов к загрузке» ataylab yo'q: «Транспорт готов к загрузке … требуются грузы» — bo'sh mashina.
+// O'lchov: yuk deb tanilmagan ruscha e'lonlarning asosiy qismi shular edi (bitta shahar noma'lum bo'lsa yo'nalish chiqmaydi —
+// «Владимир-Ташкент груз готов нужен Тент/реф» — va telefon o'rniga yozgan odamning lichkasi)
+const RU_NEED = "nuj[ae]n|nujn[aoi]|trebuyetsya|trebuyutsya|ishem|ishu|neobxodim[a-z]*";
+export const LOAD_SURE_RU = new RegExp(
+  [
+    "gruz[a-z]*\\s+g[ao]tov(?![a-z'])",
+    `(?:^|[^a-z'])(?:${RU_NEED})[\\s:—-]*(?:\\d+[\\s-]*(?:sht[a-z]*\\.?\\s*)?)?(?!gruz(?!ov)|${RU_NEED})${RU_ADJ}(?:${RU_TRUCK})(?![a-z'])`,
+    // «реф нужен груз мандарины» — yuk; «свободны фуры нужен груз» — bo'sh mashina (oldida «свобод…»)
+    `(?:^|[^a-z'])(?<!svobod[a-z]*\\s)(?:${RU_TRUCK})\\s+(?:nuj[ae]n|nujn[aoi]|trebuyetsya|trebuyutsya)(?![a-z'])`,
+    "(?:^|[^a-z'])yest\\s+(?:gruz|zagruzk)[a-z]*(?![a-z'])(?![^.!?\\n]{0,60}\\?)",
+    "(?:^|[^a-z'])gruz\\s*:",
+    "(?:^|[^a-z'])(?:pogruzka|zagruzka)\\s*:[^]*?(?:vigruzka|razgruzka|dostavka)\\s*:",
+  ].join("|"),
+);
+export const LOAD_SURE = new RegExp(`${LOAD_SURE_UZ.source}|${LOAD_SURE_RU.source}`);

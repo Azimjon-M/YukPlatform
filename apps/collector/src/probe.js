@@ -83,8 +83,9 @@ export const CLOSED_PROBE = { limit: 100 };
 const CARGO_TITLE =
   /yuk|юк|груз|gruz|fura|фура|isuz|исуз|labo|лабо|damas|дамас|kamaz|камаз|gazel|газел|dostavka|доставка|logist|логист|tashish|ташиш|perevoz|перевоз|tentofka|тентовк|sprint|спринт|porter|портер|bongo|бонго|hyundai|хундай|(?<!\p{L})(?:kia|кия)(?!\p{L})|haydovch|ҳайдовч|хайдовч|shofer|шофер|шофё|шафё|truck|cargo|petak|петак|reys|рейс/iu;
 // Yo'lovchi/pochta e'loni (taksi): «2 ta bo'sh joy», «odam olamiz», «pochta olamiz», «yo'lovchi», «kishi olamiz»
+// Rus tilida (2026-12-11): «беру пассажиров и посылки», «есть 2 места», «свободные места», «ищу попутчиков»
 const PASSENGER_WORDS =
-  /taks|taxi|такси|po[cs]hta|почта|пошта|yo['‘’ʻ`]?lovchi|йўловчи|ёловчи|пассажир|odam olamiz|одам оламиз|kishi olamiz|киши оламиз|bo['‘’ʻ`]?sh joy|бўш жой|бош жой|joy bor|жой бор|tom bagaj|том багаж/i;
+  /taks|taxi|такси|po[cs]hta|почта|пошта|yo['‘’ʻ`]?lovchi|йўловчи|ёловчи|пассажир|odam olamiz|одам оламиз|kishi olamiz|киши оламиз|bo['‘’ʻ`]?sh joy|бўш жой|бош жой|joy bor|жой бор|tom bagaj|том багаж|попутчик|посылк|места? есть|есть места?|свободн\p{L}* мест|беру (?:людей|пассажир)/iu;
 const PASSENGER_SHARE = 0.5;
 // Yo'lovchi taksisi — yuk guruhi emas (manzil + telefon bo'lgani uchun e'lonlari yukka o'xshab qolishi mumkin)
 const TAXI_TITLE = /taks|taxi|такси/i;

@@ -478,3 +478,59 @@ test("e'lonlardan o'rganilgan yozilishlar: ruscha va og'zaki shakllar; oddiy so'
   ]) assert.deepEqual(origins(text), [region], text);
   assert.deepEqual(origins("Qarshidan Toshkentga 4 ta buqa bor isuzu kerak"), ["qashqadaryo"], "buqa — ho'kiz, Bo'ka emas");
 });
+
+// 2026-12-11 (Azimjon: «Bizda rus tili ham keng qo'llaniladi. Rus tilida ham chek qiladigan algoritmimizni upgrade qil»)
+test("rus tilidagi yuk e'loni: «груз готов», «нужен тент», «требуется реф» — telefonsiz va bitta shahar noma'lum bo'lsa ham e'lon", () => {
+  for (const text of [
+    "Владимир-Ташкент груз готов нужен Тент/реф",
+    "КУСАР - ТАШКЕНТ\nТребуется рефрижератор\nГруз: яблоки\nНужен свободный рефрижератор",
+    "🚛 ХАНТЫ-МАНСИЙСК → ТАШКЕНТ\n📦 Груз: пиломатериал\n🚚 Требуется: 3 тентованные машины\n💰 Оплата: наличными",
+    "Ташкент - Петропавловск Груз готов 7 тонна Тент нужен",
+    "Крымск - Фергана Бутылка 20-21 тонна Груз готов Нужно 2 авто",
+    "Андижан - Иваново нужен 1 стандартн тент, груз готов",
+    "Хоргос - Ташкент Нужна свободная фура! 120 м3",
+    "Хоргос Китай Москва реф нужен груз мандарины 22т",
+    "Самара Чарвак Нужна плащатка Груз катер",
+    "Москва - ташкент Реф 22 тон Оплата нал",
+    "Есть груз из Самарканда в Казань, 22 тонны, реф",
+  ]) {
+    assert.equal(looksLikeLoad(text), true, text);
+    assert.equal(fastLook(text).chatter, false, text);
+  }
+});
+
+test("rus tilidagi bo'sh mashina («ищу груз», «свободны фуры», «возьму груз») — tezkor filtrdan o'tmaydi", () => {
+  for (const text of [
+    "Москва → Ташкент Количество: 10 фур Тип транспорта: Тент Ставка: 4 100 USD Свободны фуры нужен груз",
+    "СРОЧНО НУЖЕН ГРУЗ! КРАСНОЯРСК → УЗБЕКИСТАН РЕФРИЖЕРАТОР БЕЗ РЕЖИМА ГРУЗ ГОТОВЫ ПРИНЯТЬ! +998 90 000 00 01",
+    "Возьму груз из Москвы на Ташкент, тент 92 куба +998 90 000 00 02",
+    "Ищу обратный груз из Москвы в Ташкент тент",
+    "Есть свободные машины почти в каждом городе Китая. Транспорт готов к загрузке. Требуются грузы. Срочно.",
+  ]) assert.equal(fastLook(text).chatter, true, text);
+  // joyi topilmagan bo'sh mashina e'loni — looksLikeLoad ham «yo'q» deydi
+  assert.equal(looksLikeLoad("Есть свободные машины почти в каждом городе Китая. Транспорт готов к загрузке. Требуются грузы. Срочно."), false);
+});
+
+test("rus tilidagi ish reklamasi («требуются грузчики», «ищем водителей», «заработок») — joy va telefoni bo'lsa ham yuk emas", () => {
+  for (const text of [
+    "Ищем водителей для перевозки грузов на постоянную работу из Узбекистана в страны СНГ. Телефон +998 90 000 00 03",
+    "ТРЕБУЕТСЯ МЕНЕДЖЕР ПО РАБОТЕ С КЛИЕНТАМИ Заработная плата от 100 000 ₽ Опыт работы не требуется",
+    "Срочно нужны люди для выгрузки фуры даю 7000",
+    "Требуются грузчики на овощной склад в Ташкенте. Оплата 3500 наличными каждый день +998 90 000 00 04",
+    "На автомойку нужны сотрудники, смена 6500руб",
+    "Нужно разгрузить газель, платим по 2.000",
+  ]) {
+    assert.equal(looksLikeLoad(text), false, text);
+    assert.equal(fastLook(text).chatter, true, text);
+  }
+  // yuk e'loni ichidagi «нужны водители с печатью» — yuk bo'lib qoladi
+  const load = "Самара-Ташкент Груз- шоколад Нужен реф 2 авто Дата погрузки: 14.12 Нужны водители с печатью при себе";
+  assert.equal(looksLikeLoad(load), true);
+  assert.equal(fastLook(load).chatter, false);
+});
+
+test("rus tilida: «требуется грузовой автомобиль» — yuk e'loni («груз» so'zi bilan boshlangani uchun bo'sh mashina emas)", () => {
+  const text = "🚛 ТРЕБУЕТСЯ ГРУЗОВОЙ АВТОМОБИЛЬ\n📍 Маршрут: Москва → Ташкент\n⚖️ Вес: 20 тонн";
+  assert.equal(looksLikeLoad(text), true);
+  assert.equal(fastLook(text).chatter, false);
+});

@@ -415,3 +415,32 @@ test("collector: qidiruvdan topilgan nomzod — o'quvchi akkaunt avval a'zo bo'l
   assert.equal(store.findSource("@d_tola").checkState, "trial");
   store.close();
 });
+
+// 2026-12-11 (Azimjon: «Rus tilida ham chek qiladigan algoritmimizni upgrade qil»)
+test("rus tilidagi yuk guruhi: telefonsiz, aloqa — yozgan odamning lichkasi; ish reklamasi va bo'sh mashina guruhi — rad", async () => {
+  const { judgeProbe } = await import("../src/probe.js");
+  const now = 1_800_000_000_000;
+  const msg = (text, i, sender = `logist${i}`) => ({ id: i, text, date: Math.floor(now / 1000) - i * 60, sender });
+  const loads = [
+    "Владимир-Ташкент груз готов нужен Тент/реф",
+    "🚛 ХАНТЫ-МАНСИЙСК → ТАШКЕНТ\n📦 Груз: пиломатериал\n🚚 Требуется: 3 тентованные машины",
+    "Ташкент - Петропавловск Груз готов 7 тонна Тент нужен",
+    "Крымск - Фергана Бутылка 20-21 тонна Груз готов Нужно 2 авто",
+    "Андижан - Иваново нужен 1 стандартн тент, груз готов",
+    "Москва - ташкент Реф 22 тон Оплата нал",
+  ].map((text, i) => msg(text, i));
+  const verdict = judgeProbe(loads, { now, title: "Грузы Россия — Узбекистан" });
+  assert.equal(verdict.ok, true, verdict.note);
+  assert.equal(verdict.stats.loadLike, 6);
+  const jobs = [
+    "Срочно нужны люди для выгрузки фуры даю 7000",
+    "Требуются грузчики на овощной склад в Ташкенте. Оплата 3500 наличными каждый день",
+    "Ищем водителей для перевозки грузов на постоянную работу из Узбекистана в страны СНГ",
+    "На автомойку нужны сотрудники, смена 6500руб",
+    "ТРЕБУЕТСЯ МЕНЕДЖЕР ПО РАБОТЕ С КЛИЕНТАМИ Заработная плата от 100 000 ₽ Опыт работы не требуется",
+  ].map((text, i) => msg(text, i));
+  assert.equal(judgeProbe(jobs, { now, title: "Логистика" }).ok, false);
+  // ruscha taksi guruhi: «беру пассажиров и посылки»
+  const taxi = Array.from({ length: 5 }, (_, i) => msg(`Москва - Ташкент выезд ${10 + i}.12, беру пассажиров и посылки, есть ${i + 1} места +998 90 000 00 0${i}`, i));
+  assert.match(judgeProbe(taxi, { now, title: "Москва Ташкент" }).note, /Taksi guruhiga o'xshaydi/);
+});
