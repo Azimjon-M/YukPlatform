@@ -1069,14 +1069,13 @@ export function createBot({
     const base = appUrl();
     const apkUrl = apk && base ? new URL(APK_PATH, base).href : null;
     const rest = [`🍏 iPhone: ${config.iosUrl ? link(config.iosUrl, "App Store") : "tez orada"}`];
-    if (appUrl() && roleOf(driver)) rest.push(`💬 Ilovani o'rnatish shart emas — hammasi shu botda ham ishlaydi. Sozlash: pastdagi «${settingsLabel(driver)}» tugmasi.`);
     if (config.channelLoads && config.channel?.startsWith("@")) rest.push(`📢 Hamma yangi yuklar kanalda: ${config.channel}`);
     const allow = "   Telefon «noma'lum manbadan o'rnatish» ga ruxsat so'rasa — ruxsat bering. Yangi versiya eskisining ustidan o'rnatiladi.";
 
     if (attachable) {
       const cachedId = apkFileCache?.key === attachable.key ? apkFileCache.fileId : null;
       const version = attachable.version ? `versiya ${escapeHtml(attachable.version)}, ` : "";
-      const caption = ["📱 <b>Yuk Ekspert ilovalari</b>", "", `🤖 Android: ${version}${sizeText(attachable.bytes)} — o'rnatish fayli shu xabarda 👆`, allow, ...rest].join("\n");
+      const caption = ["📱 <b>Yuk Ekspert ilovalari</b>", "", `🤖 Android: ${version}${sizeText(attachable.bytes)} — o'rnatish fayli shu xabarda 👆`, allow, ...(apkUrl ? [`🌐 Fayl ochilmasa — ilovani saytimizdan ham yuklab olishingiz mumkin: ${link(apkUrl, "yuklab olish")}`] : []), ...rest].join("\n");
       try {
         const media = cachedId ?? new InputFile(attachable.filePath, attachable.fileName);
         const message = await ctx.replyWithDocument(media, { caption, parse_mode: "HTML", ...menu(driver) });

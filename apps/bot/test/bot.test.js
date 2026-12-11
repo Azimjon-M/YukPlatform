@@ -2043,6 +2043,8 @@ test("/ilova va /ilovalar: 49 MB gacha bo'lgan .apk ni to'g'ridan-to'g'ri yubora
     // Bitta xabar: matn fayl izohida, «yuklab olish» tugmasi va alohida matnli xabar yo'q (2026-12-11)
     assert.match(docs1[0].payload.caption, /Yuk Ekspert ilovalari[\s\S]*versiya 1\.3\.3[\s\S]*iPhone/);
     assert.equal(docs1[0].payload.reply_markup?.inline_keyboard, undefined);
+    assert.match(docs1[0].payload.caption, /saytimizdan ham yuklab olishingiz mumkin: <a href="https:\/\/yuk\.gtpro\.uz\/[^"]+">yuklab olish<\/a>/);
+    assert.doesNotMatch(docs1[0].payload.caption, /shart emas|Telegram ichida/);
     assert.equal(calls.filter((c) => c.method === "sendMessage" && /Yuk Ekspert ilovalari/.test(c.payload.text)).length, 0);
 
     // 2. /ilovalar — xuddi shu reliz uchun saqlangan Telegram file_id qayta ishlatiladi
