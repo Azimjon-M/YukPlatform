@@ -96,3 +96,25 @@ test("vaqtinchalik xato: sovg'a bir marta beriladi, xabar keyingi aylanishda qay
   assert.notEqual(store.getPromo(promo.id).doneAt, null);
   assert.deepEqual([store.listPromos()[0].sent, store.listPromos()[0].failed], [2, 0]);
 });
+
+test("poke: raqam ulashilganda sovg'a 30 soniyalik aylanishni kutmaydi; aylanish ustiga tushsa — tugashi bilan yana bir marta", async () => {
+  const { store, loop, sent, now, advance } = setup();
+  advance(1000); // aksiya boshlanishi mavjud raqamlardan keyin
+  store.savePromo({ kind: "gift", giftDays: 7, title: "Yangilarga", text: "7 kun Pro", startAt: now(), onlyNew: true });
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+  await loop.runOnce();
+  assert.equal(sent.length, 0, "aksiyadan oldin ulashganlarga berilmaydi");
+  store.saveDriver(3, { phone: "+998900000003" });
+  loop.poke();
+  await settle();
+  assert.deepEqual(sent.map((m) => m.chatId), [3]);
+  assert.equal(store.getDriver(3).plan, "pro");
+  // Aylanish ketayotganda yana bir kishi ulashdi — o'tkazib yuborilmaydi
+  store.saveDriver(4, { name: "To'rtinchi", role: "haydovchi", phone: "+998900000004" });
+  const first = loop.runOnce();
+  store.saveDriver(5, { name: "Beshinchi", role: "haydovchi", phone: "+998900000005" });
+  loop.poke();
+  await first;
+  await settle();
+  assert.deepEqual(sent.map((m) => m.chatId).sort(), [3, 4, 5]);
+});

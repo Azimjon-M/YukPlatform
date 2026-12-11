@@ -16,7 +16,7 @@ const CHANNEL = { id: -1009876543210, type: "channel", title: "Yuk Ekspert", use
 
 // fail(method, payload) → true (403 «bloklagan») yoki Telegram javobi obyekti (masalan 400) — shu so'rov xato bilan qaytadi
 // answer(method, payload) → Telegram javobidagi result (masalan getChatMember uchun { status }) yoki undefined — standart
-function setup({ fail, answer, slow, actionHoldMs = 0, config: extra = {}, appUrl, linkToken, callLink, postCallLink, parseLoad, onLoadQueued, mediaDir, catchUpDelayMs, transcribeVoice, downloadFile } = {}) {
+function setup({ fail, answer, slow, actionHoldMs = 0, config: extra = {}, appUrl, linkToken, callLink, postCallLink, parseLoad, onLoadQueued, onPhoneShared, mediaDir, catchUpDelayMs, transcribeVoice, downloadFile } = {}) {
   const store = openStore({ file: ":memory:" });
   const config = { channel: "@Yuk_Ekspert", channelId: CHANNEL.id, admins: [], miniappUrl: null, ...extra };
   const { bot, init, publish, deliver, deliverRaw, isBusy, canReceive, directDone, notices, sources, holdReminder, setCatchUp } = createBot({
@@ -32,6 +32,7 @@ function setup({ fail, answer, slow, actionHoldMs = 0, config: extra = {}, appUr
     postCallLink,
     parseLoad,
     onLoadQueued,
+    onPhoneShared,
     mediaDir,
     catchUpDelayMs,
     transcribeVoice,
@@ -2001,4 +2002,16 @@ test("yuk beruvchidan bot o'zi raqam so'ramaydi, yordamda raqam qatori yo'q (202
 test("yuk berish: tasdiqlashda bitta «✅ Yuborish» tugmasi («O'zim to'xtataman» rejimi 2026-12-05 da olib tashlangan)", async () => {
   const { previewKeyboard } = await import("../src/shipperLoads.js");
   assert.deepEqual(previewKeyboard().inline_keyboard.flat().map((b) => b.text), ["✅ Yuborish", "❌ Bekor qilish"]);
+});
+
+test("raqam ulashildi: javobdan keyin onPhoneShared chaqiriladi (sovg'a aksiyasi darhol uyg'onadi); begona kontaktda — yo'q", async () => {
+  const shared = [];
+  const { message, calls } = setup({ onPhoneShared: (chatId) => shared.push([chatId, calls.length]) });
+  await message(PRIVATE, undefined, { contact: { first_name: "Vali", phone_number: "998901112233", user_id: 777 } });
+  assert.deepEqual(shared, [], "begona kontakt saqlanmaydi");
+  const before = calls.length;
+  await message(PRIVATE, undefined, { contact: { first_name: "Ali", phone_number: "998901234567", user_id: PRIVATE.id } });
+  assert.equal(shared.length, 1);
+  assert.equal(shared[0][0], PRIVATE.id);
+  assert.ok(shared[0][1] > before, "avval «saqlandi» javobi, keyin sovg'a");
 });

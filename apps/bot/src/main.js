@@ -220,6 +220,7 @@ async function main() {
   };
   // Ishchi pastda yaratiladi, bot esa undan oldin: «navbatga tushdi — darhol ko'r» keyin ulanadi
   let worker = null;
+  let promos = null;
   const { bot, init, publish, deliver, deliverRaw, groupRaw, setCatchUp, isBusy, canReceive, directDone, syncMembers, commands, notices, sources, group, holdReminder } = createBot({
     token: config.token,
     store,
@@ -233,6 +234,7 @@ async function main() {
     // Yuk beruvchining ovozli xabari → matn (2026-11-27; ilova chati bilan bir xil yo'l — o'girish modellari, keyin Gemini)
     transcribeVoice: createVoiceTranscriber({ connections: () => store.aiConnections({ secret, env: process.env }), log, label: "Botdagi ovozli yuk" }),
     onLoadQueued: () => worker?.poke(),
+    onPhoneShared: () => promos?.poke(),
   });
   await init();
   const { routeScope, maxPostAgeMs } = config;
@@ -252,7 +254,7 @@ async function main() {
   // 24 soat kirmaganga — ogohlantirish, 48 soatda — pauza (idle.js; Azimjon, 2026-11-09)
   const idle = createIdleWatcher({ store, api: bot.api, log });
   // Aksiyalar: boshqaruv markazida rejalashtirilgan xabar / sovg'a obuna / chegirma e'loni (promos.js)
-  const promos = createPromoLoop({ store, api: bot.api, log, held: (chatId) => isBusy?.(chatId) ?? false });
+  promos = createPromoLoop({ store, api: bot.api, log, held: (chatId) => isBusy?.(chatId) ?? false });
 
   const stop = async () => {
     log("To'xtatilyapti...");

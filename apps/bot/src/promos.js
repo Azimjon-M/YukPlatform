@@ -1,5 +1,5 @@
 // Aksiya xabarlari (2026-12-10; qoidalar va baza — @yuk/store promos.js). Boshqaruv markazida («Chegirmalar») rejalashtirilgan
-// aksiya vaqti kelganda shu yerdan yuboriladi: sarlavha + matn, rasm bo'lsa — rasm izohi bilan. Har 30 soniyada tekshiradi.
+// aksiya vaqti kelganda shu yerdan yuboriladi: sarlavha + matn, rasm bo'lsa — rasm izohi bilan. Har 30 soniyada tekshiradi; raqam ulashilganda — darhol (poke).
 // Sovg'a (gift) avval beriladi, keyin xabar ketadi (store.claimPromoSend) — «berildi» degan xabar yolg'on bo'lib qolmaydi.
 import { existsSync } from "node:fs";
 import path from "node:path";
@@ -31,6 +31,7 @@ export function promoText(promo, granted = null) {
 export function createPromoLoop({ store, api, log = console.log, now = () => Date.now(), everyMs = PROMO_CHECK_MS, dir = PROMO_DIR, gapMs = GAP_MS, batch = BATCH, held = () => false }) {
   let timer = null;
   let running = false;
+  let again = false; // poke() aylanish ustiga tushdi — tugashi bilan yana bir marta
   const sleep = (ms) => (ms > 0 ? new Promise((resolve) => setTimeout(resolve, ms)) : null);
 
   // Bitta odamga. → true (yetdi) | false (botni bloklagan / chat yo'q) ; boshqa xato — tashlanadi
@@ -119,11 +120,22 @@ export function createPromoLoop({ store, api, log = console.log, now = () => Dat
     } finally {
       running = false;
     }
+    if (again) {
+      again = false;
+      await runOnce();
+    }
     return result;
+  }
+
+  // Hozir tekshir (raqam ulashildi — sovg'a 30 soniya kutmasin). Aylanish ketayotgan bo'lsa — u tugashi bilan yana bir marta
+  function poke() {
+    if (running) again = true;
+    else runOnce();
   }
 
   return {
     runOnce,
+    poke,
     start() {
       if (timer) return;
       timer = setTimeout(function tick() {

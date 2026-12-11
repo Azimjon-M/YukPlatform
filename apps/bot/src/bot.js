@@ -300,6 +300,7 @@ export function postFromMessage(chat, message) {
 // callLink({ loadId, phone, chatId }) — «📞 Telefon qilish» sahifasi tokeni (main.js: @yuk/store createCallLinks); null — tugma yo'q
 // postCallLink({ postId, phone, chatId }) — o'sha, tezkor xabar uchun (yuk hali tushunilmagan — e'lonning o'zi bo'yicha)
 // parseLoad(text) — yuk beruvchi chatga yozgan yukni tushunish (main.js: qoidaviy parser, bo'lmasa AI; null — AI band);
+// onPhoneShared(chatId) — odam raqamini hozir ulashdi (main.js: aksiya sikli darhol uyg'onadi — sovg'a kutmasdan keladi)
 // onLoadQueued() — yuk beruvchining yuki navbatga tushdi (main.js: ishchi darhol uyg'onadi)
 // transcribeVoice(data, mime) — yuk beruvchining ovozli xabari → matn (main.js: Gemini, ilova chati bilan bir xil) | null
 // downloadFile(filePath) — Telegram'dagi fayl (getFile.file_path) → Buffer (testda soxta)
@@ -316,6 +317,7 @@ export function createBot({
   postCallLink = () => null,
   parseLoad = async () => null,
   onLoadQueued = () => {},
+  onPhoneShared = () => {},
   transcribeVoice = async () => null,
   downloadFile = null,
   apkDir = APK_DIR, // Android ilova (serverda yig'ilgan APK + latest.json, @yuk/store appRelease.js)
@@ -1217,9 +1219,13 @@ export function createBot({
     if (driver.hold?.kind === "raqam") release(ctx.chat.id); // raqam so'rovi tugadi
     // Raqam «➕ Guruh qo'shish» uchun ulashildi — yo'nalish savoli o'rniga guruh qo'shishga qaytamiz
     const intent = takeGroupIntent(ctx.chat.id);
-    if (intent && roleOf(updated)) return groupAfterPhone(ctx, updated, intent);
-    // Faqat shu (Azimjon, 2026-11-10). Raqamning o'zi — /raqam da, o'chirish — /ochirish (buyruqlar ro'yxatida)
-    await afterPhone(ctx, updated, "Raqamingiz saqlandi! ✅", { hint: false });
+    try {
+      if (intent && roleOf(updated)) return await groupAfterPhone(ctx, updated, intent);
+      // Faqat shu (Azimjon, 2026-11-10). Raqamning o'zi — /raqam da, o'chirish — /ochirish (buyruqlar ro'yxatida)
+      await afterPhone(ctx, updated, "Raqamingiz saqlandi! ✅", { hint: false });
+    } finally {
+      onPhoneShared(ctx.chat.id); // «yangi foydalanuvchilar» sovg'asi 30 s kutmasin — javobdan keyin darhol (main.js: promos.poke)
+    }
   });
 
   // «⏭ Keyinroq» / «↩️ O'zgartirmaslik» — asosiy menyu qaytadi, bot boshqa so'ramaydi
