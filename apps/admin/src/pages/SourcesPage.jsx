@@ -9,7 +9,7 @@ import { useApi, useNow, usePaged } from "../hooks.js";
 import { Async, Avatar, Badge, Button, Card, Empty, ExpandRow, ExternalLink, Field, PageHeader, PagedPager, TimeAgo, Toggle, avatarUrl, useTitle, useToast } from "../ui.jsx";
 import { PrivateGroupPicker, TgAccountsCard, useTgAccounts } from "./TgAccounts.jsx";
 import { ShareCard } from "./ShareCard.jsx";
-import { SOURCE_SORTS, compactNumber, dayLabel, loadShare, sortSources, sourceKind, weekAverage } from "../sources.js";
+import { SOURCE_FILTERS, SOURCE_SORTS, compactNumber, offLabel, dayLabel, loadShare, sortSources, sourceKind, weekAverage } from "../sources.js";
 
 const NOTE = "O'zgarish collector'da bir necha soniyada kuchga kiradi.";
 // API manzili («@guruh» → /api/sources/%40guruh) va guruhning Telegram havolasi (raqamli id'da havola yo'q)
@@ -286,7 +286,7 @@ function SourceRow({ source, account, now, onChanged }) {
               {check.label}
             </Badge>
           )}
-          {enabled ? <ModeBadge joined={source.joined} live={s.live} watch={source.watch} pollMs={source.pollMs} /> : source.checkState !== "probe" && <Badge icon="■">O'chirilgan</Badge>}
+          {enabled ? <ModeBadge joined={source.joined} live={s.live} watch={source.watch} pollMs={source.pollMs} /> : !["probe", "failed"].includes(source.checkState) && <Badge icon="■">O'chirilgan</Badge>}
           {enabled && source.joined && <span className="muted small">a'zo</span>}
         </div>
         <p className="small source-facts">
@@ -329,7 +329,7 @@ function SourceRow({ source, account, now, onChanged }) {
         <DayBars days={source.days} />
       </div>
       <div className="source-controls">
-        <Toggle checked={enabled} onChange={toggle} busy={busy} label={enabled ? "Kuzatilyapti" : "O'chiq"} />
+        <Toggle checked={enabled} onChange={toggle} busy={busy} label={enabled ? (source.checkState === "trial" ? "Sinovda" : "Kuzatilyapti") : offLabel(source)} />
         {open ? (
           <Toggle checked={voice} onChange={toggleVoice} busy={busy} label={voice ? "🎤 Ovozli xabarlar tekshiriladi" : "🎤 Ovozli xabarlar: o'chiq"} />
         ) : (
@@ -431,17 +431,6 @@ const sourceInitials = (source) => {
   const words = String(source.title || source.name.replace(/^@/, "")).replace(/[^\p{L}\p{N}\s]/gu, " ").trim().split(/\s+/).filter(Boolean);
   return (words.length > 1 ? words[0][0] + words[1][0] : (words[0] ?? "?").slice(0, 2)).toUpperCase();
 };
-
-// Ro'yxat filtrlari
-const SOURCE_FILTERS = [
-  { id: "all", label: "Hammasi", test: () => true },
-  { id: "on", label: "Kuzatilyapti", test: (s) => s.enabled },
-  { id: "off", label: "O'chiq", test: (s) => !s.enabled },
-  { id: "private", label: "Yopiq", test: (s) => !s.name.startsWith("@") },
-  { id: "voice", label: "🎤 Ovoz tekshiriladi", test: (s) => s.name.startsWith("@") && s.voice },
-  { id: "users", label: "Foydalanuvchilarniki", test: (s) => s.addedBy != null },
-  { id: "quiet", label: "24 soatda jim", test: (s) => s.enabled && !s.stats?.posts },
-];
 
 const sourceMatches = (source, query) => {
   const q = foldText(query.trim()); // kirill/lotin farqisiz: «кукон» → «Кукон ISUZU», «qoqon» ham
@@ -572,7 +561,7 @@ export function SourcesPage() {
                     aria-label="Manbalardan qidirish"
                   />
                   <div className="chips" role="tablist" aria-label="Filtr">
-                    {SOURCE_FILTERS.map((f) => (
+                    {SOURCE_FILTERS.filter((f) => !f.hideEmpty || counts[f.id] > 0 || f.id === filter).map((f) => (
                       <button
                         key={f.id}
                         type="button"

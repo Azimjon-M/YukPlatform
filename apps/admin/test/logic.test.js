@@ -194,3 +194,27 @@ test("manbalar (2026-11-27): a'zolar qisqa, 7 kun o'rtachasi, yuk ulushi, sarala
   assert.equal(sourceKind(b), "Yopiq kanal");
   assert.equal(dayLabel(Date.UTC(2026, 10, 23, 19)), "24.11", "Toshkent kuni");
 });
+
+test("manbalar filtrlari: holat bo'yicha har guruh bittasiga tushadi; kuzatilmayotganining nomi holatiga qarab", async () => {
+  const { SOURCE_FILTERS, offLabel } = await import("../src/sources.js");
+  const items = [
+    { name: "@doimiy", enabled: true, checkState: "ok", stats: { posts: 5 } },
+    { name: "@eski", enabled: true, checkState: null, stats: { posts: 0 } },
+    { name: "@sinov", enabled: true, checkState: "trial", stats: { posts: 1 } },
+    { name: "@navbat", enabled: false, checkState: "probe" },
+    { name: "@otmadi", enabled: false, checkState: "failed", addedBy: 5 },
+    { name: "-1001", enabled: false, checkState: "ok" },
+  ];
+  const ids = (id) => items.filter(SOURCE_FILTERS.find((f) => f.id === id).test).map((s) => s.name);
+  assert.deepEqual(ids("on"), ["@doimiy", "@eski"]);
+  assert.deepEqual(ids("trial"), ["@sinov"]);
+  assert.deepEqual(ids("probe"), ["@navbat"]);
+  assert.deepEqual(ids("failed"), ["@otmadi"]);
+  assert.deepEqual(ids("off"), ["-1001"]);
+  const statuses = ["on", "trial", "probe", "failed", "off"];
+  assert.equal(statuses.reduce((n, id) => n + ids(id).length, 0), items.length, "holatlar yig'indisi = hammasi");
+  assert.deepEqual(ids("private"), ["-1001"]);
+  assert.deepEqual(ids("users"), ["@otmadi"]);
+  assert.deepEqual(ids("quiet"), ["@eski"]);
+  assert.deepEqual(items.slice(3).map(offLabel), ["Tekshirilyapti", "Sinovdan o'tmagan", "O'chirilgan"]);
+});

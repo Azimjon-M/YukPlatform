@@ -51,3 +51,23 @@ export const dayLabel = (day) => {
   const d = new Date(day + 5 * 3_600_000);
   return `${String(d.getUTCDate()).padStart(2, "0")}.${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
 };
+
+// Ro'yxat filtrlari (2026-12-11, Azimjon: «"O'chiq" emas, balki Tekshirilyapti, Sinovdan o'tmagan va hokazo»).
+// Avval holat bo'yicha — har guruh bittasiga tushadi (sonlari qo'shilsa «Hammasi» chiqadi), keyin turi bo'yicha.
+// hideEmpty — bo'sh bo'lsa tugma ko'rsatilmaydi
+export const SOURCE_FILTERS = [
+  { id: "all", label: "Hammasi", test: () => true },
+  { id: "on", label: "✅ Kuzatilyapti", test: (s) => s.enabled && s.checkState !== "trial" },
+  { id: "trial", label: "🧪 Sinovda", hideEmpty: true, test: (s) => s.enabled && s.checkState === "trial" },
+  { id: "probe", label: "🔎 Tekshirilyapti", hideEmpty: true, test: (s) => !s.enabled && s.checkState === "probe" },
+  { id: "failed", label: "❌ Sinovdan o'tmagan", hideEmpty: true, test: (s) => !s.enabled && s.checkState === "failed" },
+  { id: "off", label: "⏸ O'chirilgan", hideEmpty: true, test: (s) => !s.enabled && !["probe", "failed"].includes(s.checkState) },
+  { id: "private", label: "🔒 Yopiq guruhlar", test: (s) => !s.name.startsWith("@") },
+  { id: "voice", label: "🎤 Ovoz tekshiriladi", test: (s) => s.name.startsWith("@") && Boolean(s.voice) },
+  { id: "users", label: "👤 Foydalanuvchilar qo'shgan", test: (s) => s.addedBy != null },
+  { id: "quiet", label: "😴 24 soatda jim", test: (s) => s.enabled && !s.stats?.posts },
+];
+
+// Kuzatilmayotgan guruhning holati (yoqish tugmasi yonida)
+export const offLabel = (source) =>
+  source.checkState === "probe" ? "Tekshirilyapti" : source.checkState === "failed" ? "Sinovdan o'tmagan" : "O'chirilgan";
