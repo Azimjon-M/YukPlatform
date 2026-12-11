@@ -9,6 +9,7 @@ import { foldText, shipperDailyLimit } from "@yuk/shared";
 import { fileURLToPath } from "node:url";
 import { createAdminQueries } from "./admin.js";
 import { createUserSourceQueries } from "./userSources.js";
+export { BULK_SOURCE_NOTE, isBulkSource } from "./userSources.js";
 import { userEvents } from "./history.js";
 import { createAiQueries } from "./ai.js";
 import { AUTO_PRO_SQL, createTgAccountQueries, hashPhone } from "./tgAccounts.js";

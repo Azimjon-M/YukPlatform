@@ -318,3 +318,41 @@ test("ochiq taksi guruhi (2026-11-27): nomida taksi yoki e'lonlarning yarmi yo'l
   const spammed = [...cargo, ...Array.from({ length: 10 }, (_, i) => msg("QARSHIDAN TOSHKENTGA +998700590089 ODAM OLAMIZ POCHTA OLAMIZ", 20 + i))];
   assert.equal(judgeProbe(spammed, { now, title: "" }).ok, true, "bir xil taksi e'loni bir marta sanaladi");
 });
+
+test("collector: qidiruvdan ommaviy qo'shilgan nomzodlar — kuniga cheklangan sonda, orasi 10 daqiqa; odam qo'shgani navbatsiz", async () => {
+  const clock = { t: NOW };
+  const store = openStore({ file: ":memory:", now: () => clock.t });
+  for (let i = 1; i <= 5; i++) store.addUserSource({ name: `@nomzod_${i}`, chatId: null, note: "qidiruvdan topildi (11.12)" });
+  const history = messages([[LOAD(1), 100], [LOAD(2), 50], [LOAD(3), 20]]);
+  const calls = [];
+  const reader = {
+    async latestId() {
+      return history.at(-1).id;
+    },
+    async since(source, minId) {
+      if (minId === 0) calls.push({ name: source.value, at: clock.t });
+      return history.filter((m) => m.id > minId);
+    },
+  };
+  const options = { sources: liveList(store), reader, store, bulkProbesPerDay: 3, bulkProbeGapMs: 10 * MIN };
+  await simulate({ clock, minutes: 5, ...options });
+  assert.deepEqual(calls.map((c) => c.name), ["nomzod_1"], "5 daqiqada faqat bittasi: orasi 10 daqiqa");
+
+  // Odam qo'shgani yuzta nomzod ortida kutmaydi
+  store.addUserSource({ name: "@odam_qoshdi", chatId: 7 });
+  await simulate({ clock, minutes: 2, ...options });
+  assert.equal(calls.at(-1).name, "odam_qoshdi");
+  assert.equal(store.findSource("@odam_qoshdi").checkState, "trial");
+
+  // Qayta yoqilish (yangi runLive) hisobni nolga tushirmaydi: 24 soatda jami 3 ta
+  await simulate({ clock, minutes: 120, ...options });
+  const bulk = () => calls.filter((c) => c.name.startsWith("nomzod_"));
+  assert.equal(bulk().length, 3);
+  assert.ok(bulk()[1].at - bulk()[0].at >= 10 * MIN);
+  assert.equal(store.sourcesToProbe().length, 2, "qolgan ikkitasi navbatda");
+  // Ertasiga — qolganlari
+  clock.t += DAY;
+  await simulate({ clock, minutes: 30, ...options });
+  assert.equal(bulk().length, 5);
+  assert.equal(store.sourcesToProbe().length, 0);
+});

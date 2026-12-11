@@ -349,8 +349,14 @@ async function runCommand(client, name, command, rest) {
   } else if (command === "probe") {
     // probe <@guruh> [n] — oxirgi n xabar JSON qatorlarda {d: unix vaqt, t: matn} (yuk guruhimi — Claude o'z modelida tekshiradi)
     const [to, n = "50"] = rest;
-    const messages = await client.getMessages(await peerOf(client, to), { limit: Math.min(Number(n) || 50, 100) });
-    for (const m of messages) if (m.message) out.push(JSON.stringify({ d: m.date, t: m.message.slice(0, 800) }));
+    // @nom — avval xotiradagi keshdan (shu jarayonda «search» topgan guruh): getInputEntity resolveUsername'siz ishlaydi,
+    // keshda bo'lmasa — o'zi so'raydi. Manzil so'rash Telegram'da qattiq cheklangan (2026-11-20 FLOOD), yuzlab nomzodni
+    // tekshirishda shu muhim (2026-12-11). s — yozgan odamning @username'i (aloqa bormi — judgeProbe hasContact)
+    const peer = /^@?[A-Za-z]\w{3,}$/.test(String(to ?? "")) ? await client.getInputEntity(String(to)) : await peerOf(client, to);
+    const messages = await client.getMessages(peer, { limit: Math.min(Number(n) || 50, 100) });
+    for (const m of messages) {
+      if (m.message) out.push(JSON.stringify({ i: m.id, d: m.date, t: m.message.slice(0, 800), s: m.sender?.username ?? null }));
+    }
     if (!out.length) out.push(JSON.stringify({ d: null, t: null }));
   } else if (command === "download") {
     // download <kimdan> <xabar id> — ovozli xabar / dumaloq video / fayl ops/<nom>.media/ ga yoziladi (2026-11-20: Azimjon

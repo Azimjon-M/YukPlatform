@@ -16,7 +16,7 @@
 import { setTimeout as wait } from "node:timers/promises";
 import { extractPhones, fastLook } from "@yuk/parser";
 import { DEFAULT_DEDUPE_WINDOW_MS, telegramUsername } from "@yuk/shared";
-import { MAIN_TG_ACCOUNT } from "@yuk/store";
+import { MAIN_TG_ACCOUNT, isBulkSource } from "@yuk/store";
 import { CLOSED_PROBE, MISSING_ERROR, PROBE, judgeClosed, judgeProbe } from "./probe.js";
 import { cleanText } from "./samples.js";
 import { normalizeSource } from "./sources.js";
@@ -224,6 +224,13 @@ export async function runLive({
   joinGapMs = 5 * MINUTE,
   joinsPerDay = 15,
   probeGapMs = 30_000,
+  // Qidiruvdan ommaviy qo'shilgan nomzodlar (store isBulkSource, 2026-12-11 — Azimjon: «3 ta akkaunt bilan yuk guruhlarini
+  // qidirib, tekshiruvga qo'sh»): har biri asosiy akkauntdan bitta manzil so'rash (resolveUsername) oladi va sinovdan
+  // o'tgach, o'quvchi akkauntlar a'zo bo'lguncha (kuniga 15 tadan) a'zo bo'lmagan guruh sifatida so'raladi. Yuztasi
+  // birdan kirsa — 20-noyabrdagidek soatlab FLOOD. Shuning uchun 24 soatda ko'pi bilan bulkProbesPerDay ta, orasi
+  // bulkProbeGapMs; hisob bazada (settings «bulk_probes») — qayta yoqilish uni nolga tushirmaydi
+  bulkProbesPerDay = 30,
+  bulkProbeGapMs = 10 * MINUTE,
   probeBackfillMs = 3 * HOUR,
   requireContact = true, // probe: faqat aloqasi bor yuk e'lonlari sanaladi (probe.js judgeProbe; .env REQUIRE_CONTACT)
   // Qo'shimcha akkaunt (accounts.js, 2026-11-13) faqat o'ziga biriktirilgan yopiq guruhlarni o'qiydi: foydalanuvchi
@@ -605,14 +612,27 @@ export async function runLive({
   // Har probeGapMs (30 s) da ko'pi bilan bitta: guruh nomini aniqlash (resolveUsername) Telegram'da qattiq cheklangan.
   // Telegram «bunday guruh yo'q» desa — darhol rad; boshqa xato — 1, 2 daqiqadan keyin qayta, uchinchisida rad.
   const probeTries = new Map(); // nomi → { tries, retryAt }
+  // Oxirgi 24 soatdagi ommaviy nomzod tekshiruvlari vaqtlari (eskisidan yangisiga)
+  const bulkProbeTimes = () => {
+    try {
+      const list = JSON.parse(store.getSetting?.("bulk_probes") ?? "[]");
+      return Array.isArray(list) ? list.filter((t) => Number.isFinite(t) && t > now() - DAY && t <= now()) : [];
+    } catch {
+      return [];
+    }
+  };
   let nextProbeAt = -Infinity;
   async function probeNext() {
     if (!probe || !store.sourcesToProbe || !reader.since || now() < nextProbeAt || now() < pauseUntil) return;
+    const bulkTimes = bulkProbeTimes();
+    const bulkOpen = bulkTimes.length < bulkProbesPerDay && now() - (bulkTimes.at(-1) ?? -Infinity) >= bulkProbeGapMs;
     const row = store
       .sourcesToProbe({ limit: 20, ...(probeAccount === undefined ? {} : { account: probeAccount }) })
-      .find((r) => now() >= (probeTries.get(r.name)?.retryAt ?? -Infinity));
+      .find((r) => now() >= (probeTries.get(r.name)?.retryAt ?? -Infinity) && (bulkOpen || !isBulkSource(r)));
     if (!row) return;
     nextProbeAt = now() + probeGapMs;
+    // Har urinish sanaladi (qayta urinish ham — u ham manzil so'raydi)
+    if (isBulkSource(row)) store.setSetting?.("bulk_probes", JSON.stringify([...bulkTimes, now()]));
     // Yopiq guruh (2026-11-13) — raqamli id, shu akkauntning dialoglaridan o'qiladi
     const source = /^-?\d+$/.test(row.name) ? { kind: "id", value: row.name } : { kind: "username", value: row.name.replace(/^@/, "") };
     const label = sourceLabel(source);

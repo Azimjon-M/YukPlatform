@@ -16,12 +16,18 @@ const IS_LOAD = "(status = 'done' AND (error IS NULL OR error LIKE 'Boshqa yo%')
 // Yopiq guruh — manba nomi raqamli id (-100…); ochig'i @nomi (@yuk/shared roles.js isClosedSource bilan bir xil)
 const isClosedName = (name) => /^-\d+$/.test(String(name));
 
+// Qidiruvdan topilib, ommaviy navbatga qo'yilgan manbaning izohi shu so'z bilan boshlanadi (collector live.js: bunday
+// nomzodlar kuniga cheklangan sonda tekshiriladi — har biri asosiy akkauntdan bitta «manzil so'rash» oladi)
+export const BULK_SOURCE_NOTE = "qidiruvdan topildi";
+export const isBulkSource = (row) => /^qidiruv/i.test(row?.note ?? "");
+
 export function userSourceRow(row) {
   if (!row) return null;
   return {
     name: row.name,
     enabled: row.enabled === 1,
     addedBy: row.added_by ?? null,
+    note: row.note ?? null,
     title: row.title ?? null,
     members: row.members ?? null,
     chatType: row.chat_type ?? null, // channel | group
@@ -104,12 +110,15 @@ export function createUserSourceQueries(db, now) {
     // Collector: ko'rib chiqilishi kerak bo'lgan manbalar (eskisi birinchi)
     // account: berilmasa — hammasi; null — asosiy akkaunt o'qiydiganlari (ochiq guruhlar); nom — o'sha akkauntniki (yopiq)
     sourcesToProbe({ limit = 5, account } = {}) {
+      // Qidiruvdan ommaviy qo'shilgan nomzodlar (note «qidiruv…», BULK_SOURCE_NOTE) — oxirida: odam yoki admin o'zi
+      // qo'shgani yuzta nomzod ortida kunlab kutib qolmasin (2026-12-11)
+      const order = "ORDER BY (note LIKE 'qidiruv%'), check_at LIMIT ?";
       if (account === undefined) {
-        return db.prepare("SELECT * FROM sources WHERE check_state = 'probe' ORDER BY check_at LIMIT ?").all(limit).map(userSourceRow);
+        return db.prepare(`SELECT * FROM sources WHERE check_state = 'probe' ${order}`).all(limit).map(userSourceRow);
       }
       const where = account == null ? "account IS NULL" : "account = ?";
       const params = account == null ? [limit] : [account, limit];
-      return db.prepare(`SELECT * FROM sources WHERE check_state = 'probe' AND ${where} ORDER BY check_at LIMIT ?`).all(...params).map(userSourceRow);
+      return db.prepare(`SELECT * FROM sources WHERE check_state = 'probe' AND ${where} ${order}`).all(...params).map(userSourceRow);
     },
 
     // Oxirgi xabarlarni ko'rib chiqish natijasi (collector, yoki u ishlamasa — bot): ok → sinov boshlanadi (manba yoqiladi,
