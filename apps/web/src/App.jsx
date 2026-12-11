@@ -27,7 +27,8 @@ import { SettingsPage } from "./SettingsPage.jsx";
 import { closeApp, haptic, inTelegram, showAlert } from "./telegram.js";
 import { Notice, Section, Spinner } from "./ui.jsx";
 
-const SETTINGS_TAB = { id: "sozlamalar", icon: "⚙️", label: "Sozlamalar" };
+// 2026-12-11 gacha «⚙️ Sozlamalar» (Azimjon: «Account ko'proq munosib»); id va ?v=sozlamalar o'zgarmagan
+const SETTINGS_TAB = { id: "sozlamalar", icon: "👤", label: "Account" };
 // «🎛 Filtr» (Azimjon, 2026-11-27: «Filtr To'liq MiniApp da bo'lsin … Sozlamalar saxifasida esa Telefon raqam, Telegram
 // akkount ulashish, ilova va hisob qolishi kifoya»): haydovchining ro'yxatdan o'tishi ham shu yerda (profil hali yo'q)
 const FILTER_TAB = { id: "filtr", icon: "🎛", label: "Filtr" };

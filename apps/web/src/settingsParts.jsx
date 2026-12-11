@@ -41,11 +41,11 @@ export function useScopeChoices(scope) {
   }, [scope]);
 }
 
-export const OPEN_FROM_MENU = "Saqlash uchun formani botdagi pastki menyudan — «🎛 Filtr» yoki «⚙️ Sozlamalar» tugmasi bilan oching.";
+export const OPEN_FROM_MENU = "Saqlash uchun formani botdagi pastki menyudan — «🎛 Filtr» yoki «👤 Account» tugmasi bilan oching.";
 
 // Saqlash: server bilan aloqa bo'lsa — server orqali (istalgan joydan ochilganda ham ishlaydi).
 // Botning pastki menyu tugmasidan ochilgan bo'lsa (canSendData) — keyin botga ham sendData bilan yuboriladi:
-// bot chatda «✅ Saqlandi» deb javob beradi, menyuni yangilaydi («🚚 Ro'yxatdan o'tish» → «⚙️ Sozlamalar»), birinchi
+// bot chatda «✅ Saqlandi» deb javob beradi, menyuni yangilaydi («🚚 Ro'yxatdan o'tish» → «👤 Account»), birinchi
 // marta bo'lsa raqam so'raydi; Mini App o'zi yopiladi. Server bilan aloqa yo'q bo'lsa — faqat botga.
 // → { me?, sent? } (me — server saqladi, sent — botga ketdi) | { preview } (oddiy brauzer, server yo'q) | {}
 export async function submitProfile({ online, role, profile }) {

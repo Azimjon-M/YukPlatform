@@ -1400,7 +1400,7 @@ export function createBot({
     if (roleOf(driver) !== "yuk_beruvchi") return showMatches(ctx);
     await ctx.reply(`🚚 Bo'sh mashinalar bo'limi endi yo'q — biz yuk e'lonlari bilan ishlaymiz.\n\n${loadIntro()}`, html(driver));
   });
-  privateChat.hears([MENU.settings, MENU.register], openSettings);
+  privateChat.hears([MENU.settings, OLD_MENU.settings, MENU.register], openSettings);
   // «✍️ Shu chatga yozish» (haydovchi, profilsiz): namuna beramiz, keyingi matnni mashina tavsifi deb o'qiymiz (readRegText)
   privateChat.hears(MENU.writeHere, async (ctx) => {
     const driver = rememberUser(ctx);
