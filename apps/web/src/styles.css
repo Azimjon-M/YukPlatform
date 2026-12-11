@@ -199,11 +199,6 @@ main {
   gap: 8px;
 }
 
-.chips.grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
 .chips.list {
   flex-direction: column;
 }
@@ -225,10 +220,6 @@ main {
   cursor: pointer;
 }
 
-.chips.grid .chip {
-  min-width: 0;
-}
-
 /* Ro'yxatdagi tugma ekran enidan chiqmasin (2026-11-27: uzun, bo'linmaydigan guruh nomlari — «𝐒𝐔𝐑𝐗𝐎𝐍𝐃𝐀𝐑𝐘𝐎…»,
    «@yuk_markazin · siz qo'shgansiz» — guruh rasmi qo'shilgach Mini App eniga suriladigan bo'lib qolgan edi) */
 .chips.list .chip {
@@ -243,10 +234,6 @@ main {
 .chips.list .chip > small {
   flex: none;
   white-space: nowrap;
-}
-
-.chips.grid .chip span {
-  overflow-wrap: anywhere;
 }
 
 .chip small {

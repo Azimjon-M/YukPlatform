@@ -114,7 +114,7 @@ export function headTags({ title, description, path = "/", site = {}, jsonLd = [
 }
 
 const FEATURES = {
-  free: [`Ochiq guruhlardagi yuk e'lonlari — ~30 soniyada`, "Filtr: transport turi va viloyatlar", `${PLANS.free.maxSources} tagacha guruh tanlash`, "Mini App, xarita va Android ilova", "Yordamchiga kuniga 3 ta savol"],
+  free: [`Ochiq guruhlardagi yuk e'lonlari — ~30 soniyada`, "Filtr: transport turi va viloyatlar", `${PLANS.free.maxSources} tagacha guruh tanlash`, "Mini App va Android ilova", "Yordamchiga kuniga 3 ta savol"],
   pro: ["Free'dagi hammasi", "Ovozli e'lonlar (matnga o'girilgan)", "O'z Telegram akkauntingizdagi yopiq guruhlar", `${PLANS.pro.maxSources} tagacha guruh tanlash`, PLANS.pro.speedText, "Yordamchi 24/7: kuniga 20 ta xabar, muammoingiz egasiga yetkaziladi"],
   max: ["Pro'dagi hammasi", "Hamma yopiq guruhlardagi e'lonlar", `${PLANS.max.maxSources} tagacha guruh tanlash`, PLANS.max.speedText, "Yordamchi navbatsiz: kuniga 50 ta xabar"],
 };
@@ -208,7 +208,7 @@ ${head}
       <div class="grid">
         <div class="box"><h3>Tez</h3><p>E'lon guruhga yozilgan zahoti, saralash navbatisiz yuboriladi. Takror e'lonlar bir marta keladi.</p></div>
         <div class="box"><h3>Faqat keragi</h3><p>Transport turi, yuklash viloyati va tanlangan guruhlar bo'yicha filtr. Quruq gap va reklama tashlanadi.</p></div>
-        <div class="box"><h3>Xarita va ro'yxat</h3><p>Yuklarni xaritada ko'ring, yo'nalish bo'yicha saralang, tarixni oching.</p></div>
+        <div class="box"><h3>Yo'nalish bo'yicha</h3><p>Qayerdan qayerga yuk kerakligini botda yoki xaritadan tanlang — faqat shu yo'nalishdagi yuklar keladi.</p></div>
         <div class="box"><h3>Sizning guruhlaringiz</h3><p>O'z Telegram akkauntingizni ulang — siz a'zo bo'lgan yuk guruhlari ham bitta oqimga qo'shiladi.</p></div>
         <div class="box"><h3>Ovozli e'lonlar</h3><p>Guruhdagi ovozli xabar va dumaloq videolar matnga o'girilib, e'lon sifatida keladi (Pro va Max).</p></div>
         <div class="box"><h3>Yordamchi 24/7</h3><p>Bot yoki ilovada qiynalsangiz — yordamchimizga yozing: tushuntiradi, holatingizni tekshiradi, muammoni egasiga yetkazadi.</p></div>

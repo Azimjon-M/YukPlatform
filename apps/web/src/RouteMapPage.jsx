@@ -1,6 +1,6 @@
 // «🗺 Xaritadan tanlash» — haydovchining yo'nalishi xaritada (Azimjon, 2026-11-10): avval «📍 Qayerdan?», keyin «🏁 Qayerga?».
 // Botdagi «Qayerdan?» / «Qayerga?» xabarlari ostidagi tugma shu sahifani ochadi (?v=yonalish, «Qayerga?» dan — &f=<qayerdan>);
-// web'dagi «📋 Yuklar» → yo'nalish tanlashda ham bor. Har doira — bitta viloyat yoki (Faqat O'zbekiston tanlanmagan bo'lsa)
+// (web'dagi «📋 Yuklar» bo'limi 2026-12-11 da olib tashlangan — endi faqat botdan ochiladi). Har doira — bitta viloyat yoki (Faqat O'zbekiston tanlanmagan bo'lsa)
 // qo'shni davlat: joylar serverdan (GET /pub/me/route — botdagi tugmalar bilan bir xil ro'yxat). «Hamma joydan» yo'q
 // (yuk bir vaqtda hamma joyda bo'lmaydi); «Qayerga?» da «🌐 Istalgan joyga» bor. Xorij (nuqtasi yo'q) — xarita ostida tugma.
 // Doira kichik, barmoq esa katta: bosilgan joyga eng yaqin doira tanlanadi (routeMap.js nearestArea).

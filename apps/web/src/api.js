@@ -187,11 +187,6 @@ export const deletePhone = () => request("DELETE", "/pub/me/phone");
 
 const query = (params) => new URLSearchParams(Object.entries(params).filter(([, v]) => v !== undefined && v !== null && v !== ""));
 
-// view: mine | all; hours, from, to, limit, offset
-export const getLoads = (params = {}) => request("GET", `/pub/loads?${query(params)}`);
-// Bo'sh mashinalar (yuk beruvchiga) — parametrlar xuddi shunday
-export const getTrucks = (params = {}) => request("GET", `/pub/trucks?${query(params)}`);
-
 // Haydovchining yo'nalishi (botdagi «📋 Mos yuklar» bilan bir xil): { from, hours } → { areas: [{ id, label, count }], any }.
 // from yo'q — «Qayerdan?» tugmalari, bor — «Qayerga?» ("*" = hamma joydan)
 export const getRoute = (params = {}) => request("GET", `/pub/me/route?${query(params)}`);

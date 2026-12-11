@@ -18,14 +18,12 @@ Bot Mini App tugmasida rolni `?r=` bilan beradi — server bilan aloqa bo'lmasa 
 
 ## Bo'limlar
 
-Haydovchi: 📋 Yuklar · 🗺 Xarita · ⚙️ Sozlamalar. Yuk beruvchi: 🚚 Mashinalar · ⚙️ Sozlamalar.
+Haydovchi: 🎛 Filtr · ⚙️ Sozlamalar. Yuk beruvchi: 📦 Yuk berish · ⚙️ Sozlamalar.
+«📋 Yuklar», «🗺 Xarita» va «🚚 Mashinalar» bo'limlari olib tashlangan (2026-12-11): yuklar botda shaxsiy xabarda va Android ilovada. Yo'nalish xaritasi (`RouteMapPage.jsx`, botdagi «🗺 Xaritadan tanlash») qolgan.
 Adminlarga qo'shimcha 🛠 Boshqaruv (botdagi «🛠 Boshqaruv» tugmasi `?v=admin` bilan ochadi).
 
 | Bo'lim | Nima |
 |---|---|
-| 📋 Yuklar | «Menga mos» — bot shaxsiy xabarda yuboradigan yuklar: tanlangan yo'nalish bo'yicha (tepada «🧭 Andijon vil. → istalgan joy», «O'zgartirish»). Yo'nalish hali tanlanmagan bo'lsa, ro'yxat o'rniga avval «📍 Qayerdan?» → «🏁 Qayerga?» tugmalari (`src/RoutePicker.jsx`, botdagi «📋 Mos yuklar» bilan bir xil: joylar «Qayerda ishlaysiz?» ga qarab, har tugmada tanlangan muddatdagi mos yuklar soni; «Qayerdan?» da «Hamma joydan» yo'q; saqlansa bot ham shu bo'yicha yuboradi) va «🗺 Xaritadan tanlash» — `src/RouteMapPage.jsx` (viloyat / qo'shni davlat doiralari, `src/routeMap.js`). Botdagi «🗺 Xaritadan tanlash» shu xaritani `?v=yonalish` (`&f=` — «Qayerga?» dan) bilan ochadi; Telegram'da saqlangach ilova yopiladi va bot chatda javob beradi. «Hammasi» — doiradagi barcha yuklar, qayerdan bo'yicha filtr. 6 / 24 / 72 soat. Telefonni bosib qo'ng'iroq, «Asl e'lon» — guruhdagi xabar. Har daqiqada yangilanadi |
-| 🗺 Xarita | Oxirgi 24 soat: har doira — bitta shahar, kattaligi — yuk soni. «Yuklash joyi» / «Tushirish joyi». Doira bosilsa — o'sha joydagi yuklar pastda va ular qayerga borishi chiziq bilan. Uzuq chiziqli doira — e'londa faqat viloyat yoki davlat yozilgan |
-| 🚚 Mashinalar | Yuk beruvchiga: «Menga mos» — bot yuboradigan bo'sh mashinalar (yuk qayerda yuklanadi, qanday mashina kerak); «Hammasi» — doiradagi barcha bo'sh mashinalar. Lenta yuklarnikidek |
 | 🛠 Boshqaruv | Faqat adminlar: navbat va kechikish, 24 soatdagi yuklar va bo'sh mashinalar, faol foydalanuvchilar, AI ulanishlari (bugungi so'rovlar, dam olayotgani), foydalanuvchilar ro'yxati — qidirish, to'xtatish / yoqish, rolni almashtirish. Server har so'rovda tekshiradi (boshqalarga 403). Admin qilish — faqat kompyuterdagi boshqaruv markazida |
 | ⚙️ Sozlamalar | Haydovchi — transport turi, kuzov, qancha yuk ko'taradi (Labo va yengil mashinada kg), kuzov o'lchami («Standart» / «O'zim yozaman» / «Bilmayman» — odatdagi o'lcham), yuklash tomoni, qayerda ishlaydi. Yo'nalish bu yerda yo'q — u botdagi «📋 Mos yuklar» da tanlanadi, saqlaganda server eskisini qoldiradi. Yuk beruvchi — yuk qayerdan qayerga, transport turlari, kuzovlar (hech biri tanlanmasa — istalgani). Bot ham shu sozlamalar bo'yicha yuboradi. Saqlansa — botda yuborish yoqiladi |
 
@@ -94,8 +92,6 @@ Tunnel manzili o'zgarsa — qayta yig'ish kerak, shuning uchun hozircha birinchi
 | `src/RolePage.jsx` | «Siz kimsiz?» / «Rolni almashtirish» |
 | `src/AdminPage.jsx` | 🛠 Boshqaruv (adminlar) |
 | `src/api.js` | Server bilan aloqa: token saqlash, `#token=` havolasi, kirish, yuklar, profil |
-| `src/LoadsPage.jsx` · `src/LoadCard.jsx` | Lenta (yuklar yoki bo'sh mashinalar) va kartochkalar (`LoadCard`, `TruckCard`) |
-| `src/MapPage.jsx` · `src/mapData.js` | Xarita (Leaflet + OpenStreetMap); yuklarni joy bo'yicha guruhlash (testlangan) |
 | `src/SettingsPage.jsx` · `src/ShipperSettings.jsx` · `src/form.js` | Haydovchi va yuk beruvchi sozlamalari; forma ↔ profil, xatoni qaysi bo'limga ko'rsatish (testlangan) |
 | `src/settingsParts.jsx` | Ikkala forma uchun: joy tanlash, doiradagi davlatlar, saqlash (server yoki `sendData`) |
 | `src/LoginPage.jsx` | «Telegram bilan kirish» vidjeti |
@@ -107,6 +103,6 @@ Matn ko'rinishi (joy, narx, mashina, «5 daqiqa oldin») va xarita koordinatalar
 (`loadText.js`, `geo.js`, `geoData.js`) — bot bilan bir xil.
 
 Xarita rasmlari OpenStreetMap'dan (bepul, lekin katta oqim uchun mo'ljallanmagan). Haydovchilar ko'payganda boshqa
-xizmatga o'tish kerak (MapTiler, Stadia — bepul limitli): `MapPage.jsx` dagi bitta `L.tileLayer` qatori.
+xizmatga o'tish kerak (MapTiler, Stadia — bepul limitli): `RouteMapPage.jsx` dagi `L.tileLayer` qatori.
 
 **Texnologiya:** React 19 + Vite, Leaflet. Profil qoidalari va ro'yxatlar `@yuk/shared` dan olinadi, ular bot bilan bir xil.

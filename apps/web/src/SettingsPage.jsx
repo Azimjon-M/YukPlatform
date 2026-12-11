@@ -408,12 +408,11 @@ export function SettingsPage({ me, initialProfile, scope, onSaved, roleLine = nu
         />
       )}
 
-      {/* Yo'nalish formada emas — botdagi «📋 Mos yuklar» da yoki web «📋 Yuklar» da (RoutePicker.jsx) */}
+      {/* Yo'nalish formada emas — botdagi «📋 Mos yuklar» da tanlanadi */}
       {sorted && (registering ? wizard.last : true) && (
         <p className="hint route-note">
           📍 {!registering && routeChosen(profile) ? `Yo'nalish: ${routeLabel(profile)}. ` : ""}
-          Qayerdan qayerga yuk kerakligini botdagi «📋 Mos yuklar» da yoki shu yerdagi «📋 Yuklar» bo'limida tanlaysiz — har
-          safar o'zgartirsa bo'ladi.
+          Qayerdan qayerga yuk kerakligini botdagi «📋 Mos yuklar» da tanlaysiz — har safar o'zgartirsa bo'ladi.
         </p>
       )}
 

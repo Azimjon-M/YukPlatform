@@ -1,7 +1,7 @@
 // Yuk Ekspert ilovasi: Telegram Mini App va oddiy sayt — bitta kod. Bo'limlar rolga qarab:
-//   haydovchi:     📋 Yuklar (menga mos — tanlangan yo'nalish bo'yicha / hammasi) · 🗺 Xarita · 🎛 Filtr (qaysi yuklar kelsin:
-//                  mashina, qayerdan, guruhlar — 2026-11-27 dan botda emas, faqat shu yerda) · ⚙️ Sozlamalar (raqam, Telegram
-//                  akkaunt, ilova, hisob)
+//   haydovchi:     🎛 Filtr (qaysi yuklar kelsin: mashina, qayerdan, guruhlar — 2026-11-27 dan botda emas, faqat shu yerda)
+//                  · ⚙️ Sozlamalar (raqam, Telegram akkaunt, ilova, hisob). «📋 Yuklar» va «🗺 Xarita» bo'limlari olib
+//                  tashlangan (Azimjon, 2026-12-11) — yuklar botda shaxsiy xabarda va YukApp ilovasida
 //   yuk beruvchi:  📦 Yuk berish (o'z yukini haydovchilarga) · ⚙️ Sozlamalar (raqam, Telegram akkaunt, ilova, hisob).
 //                  «🚚 Mashinalar» va bo'sh mashina sozlamalari yo'q (Azimjon, 2026-11-27: «biz faqat yuk e'lonlarini qidiramiz»)
 // Rol tanlanmagan bo'lsa — «Siz kimsiz?» ekrani. Bot ham shu sozlamalar bo'yicha shaxsiy xabar yuboradi.
@@ -10,15 +10,13 @@
 // bot manzilga qo'ygan token (?t=), chunki Telegram u yerda initData bermaydi; saytda — «Telegram bilan kirish».
 // Birinchi marta (profil yo'q) sozlamalar qadamma-qadam ochiladi — ro'yxatdan o'tish (Steps.jsx). Server: apps/api public.js.
 import { useCallback, useEffect, useRef, useState } from "react";
-import { BLOCKED_TEXT, FEED_MODES, ROLES, decodeProfile, feedMode, routeLabel, sortedReady, validRole, validRouteScope } from "@yuk/shared";
+import { BLOCKED_TEXT, ROLES, decodeProfile, routeLabel, sortedReady, validRole, validRouteScope } from "@yuk/shared";
 import { AccountCard } from "./AccountCard.jsx";
 import { TgAccounts } from "./TgAccounts.jsx";
 import { AdminPage } from "./AdminPage.jsx";
 import { getConfig, logout, onBlocked, resume, setActive, setRole, signOut } from "./api.js";
 import { LoadFormPage } from "./LoadFormPage.jsx";
-import { LoadsPage } from "./LoadsPage.jsx";
 import { LoginPage } from "./LoginPage.jsx";
-import { MapPage } from "./MapPage.jsx";
 import { PhoneCard } from "./PhoneCard.jsx";
 import { PlanCard } from "./PlanCard.jsx";
 import { InviteCard } from "./InviteCard.jsx";
@@ -35,7 +33,7 @@ const SETTINGS_TAB = { id: "sozlamalar", icon: "⚙️", label: "Sozlamalar" };
 const FILTER_TAB = { id: "filtr", icon: "🎛", label: "Filtr" };
 const LOAD_TAB = { id: "yuk", icon: "📦", label: "Yuk berish" };
 const ROLE_TABS = {
-  haydovchi: [{ id: "yuklar", icon: "📋", label: "Yuklar" }, { id: "xarita", icon: "🗺", label: "Xarita" }, FILTER_TAB, SETTINGS_TAB],
+  haydovchi: [FILTER_TAB, SETTINGS_TAB],
   yuk_beruvchi: [LOAD_TAB, SETTINGS_TAB],
 };
 // Rol tanlangach / sozlamalarsiz ochilganda qaysi bo'lim: yuk beruvchi — «📦 Yuk berish» (sozlamalar unga shart emas),
@@ -44,8 +42,8 @@ const startTab = (role) => (role === "yuk_beruvchi" ? LOAD_TAB.id : FILTER_TAB.i
 const ADMIN_TAB = { id: "admin", icon: "🛠", label: "Boshqaruv" };
 // Rolga qarab so'zlar
 const ROLE_TEXT = {
-  haydovchi: { many: "yuklar", saved: "✅ Saqlandi. Mos yuklar shu yerda va botda shaxsiy xabarda." },
-  yuk_beruvchi: { many: "bo'sh mashinalar", saved: "✅ Saqlandi. Mos bo'sh mashinalar shu yerda va botda shaxsiy xabarda." },
+  haydovchi: { saved: "✅ Saqlandi. Mos yuklar botda shaxsiy xabarda keladi." },
+  yuk_beruvchi: { saved: "✅ Saqlandi." },
 };
 
 const params = new URLSearchParams(window.location.search);
@@ -70,25 +68,16 @@ const routeMapRequest = params.get("v") === "yonalish" ? { from: params.get("f")
 // ?v=yuk&d=1 — botdagi «✏️ Formada tuzatish»: forma botga yozilgan (hali yuborilmagan) yuk bilan to'ldiriladi
 const loadDraftRequest = params.get("v") === LOAD_TAB.id && params.get("d") === "1";
 
-// Saralanmaydigan rejimdagi haydovchiga «📋 Yuklar» tepasidagi qator
-function rawFeedNote(profile) {
-  const mode = FEED_MODES[feedMode(profile)];
-  const how = mode.all ? "tanlagan guruhlaringizdagi hamma xabarlar" : mode.groups ? "tanlagan guruhlaringizdagi yuk e'lonlari" : "yuk e'lonlari";
-  const tail = mode.vehicle ? " Mos yuklar uchun «🎛 Filtr» da transportingizni kiriting." : "";
-  return `${mode.icon} ${mode.name}: ${how} botga darhol keladi. Bu yerda — hammasi.${tail}`;
-}
-
 export function App() {
   const [session, setSession] = useState({ status: "loading", me: null, error: null }); // loading | in | out | offline | signedOut | deleted | blocked
   const [config, setConfig] = useState(null);
   const [tab, setTab] = useState(requestedTab);
   const [tabPicked, setTabPicked] = useState(false); // pastki menyudan bo'lim tanlandi
-  const [view, setView] = useState("mine");
   const [toast, setToast] = useState(null);
   const [offlineRole, setOfflineRole] = useState(roleHint); // server bilan aloqa yo'q paytda tanlangan rol
   const [changingRole, setChangingRole] = useState(false);
   const [busy, setBusy] = useState(false);
-  // Yo'nalish xaritasi ochiqmi: { from, notify } yoki null (botdan — ?v=yonalish, «📋 Yuklar» dan — «🗺 Xaritadan tanlash»)
+  // Yo'nalish xaritasi ochiqmi: { from, notify } yoki null (faqat botdagi «🗺 Xaritadan tanlash» — ?v=yonalish)
   const [routeMap, setRouteMap] = useState(routeMapRequest);
   // Hisobdan chiqildi yoki o'chirildi — kechikkan so'rovning 401 i o'zi qayta kirmasin (kirish yangi hisob ochardi)
   const ended = useRef(false);
@@ -99,13 +88,6 @@ export function App() {
   const online = session.status === "in";
   const role = online ? me.role : offlineRole;
 
-  // «⚡ Tezkor» / «📌 Mening guruhlarim» (yoki «+ saralangan», lekin mashina yo'q): «Menga mos» hisoblanmaydi (server 409
-  // "feed") — ro'yxat va xarita «Hammasi» ni ko'rsatadi, tepada rejim haqida bir qator
-  const rawFeed = online && role === "haydovchi" && Boolean(me.profile) && !sortedReady(me.profile);
-  const shownView = rawFeed ? "all" : view;
-  const viewChange = rawFeed ? null : setView;
-  const feedNote = rawFeed ? rawFeedNote(me.profile) : null;
-
   const connect = useCallback(async () => {
     setSession({ status: "loading", me: null, error: null });
     try {
@@ -115,10 +97,7 @@ export function App() {
         return;
       }
       setSession({ status: "in", me: found, error: null });
-      if (!found.profile) {
-        setView("all");
-        if (!requestedTab) setTab(startTab(found.role));
-      }
+      if (!found.profile && !requestedTab) setTab(startTab(found.role));
     } catch (error) {
       if (error.code === "blocked") return; // onBlocked allaqachon «Uzr...» ekranini qo'ydi
       setSession({ status: "offline", me: null, error });
@@ -161,8 +140,6 @@ export function App() {
     else setSession({ status: "out", me: null, error: null });
   }, [connect]);
 
-  const onNeedProfile = useCallback(() => setTab(FILTER_TAB.id), []);
-
   // «🚪 Chiqish» dan keyin (server hisobdan chiqardi — store.signOut): «Hisobdan chiqdingiz» ekrani.
   // Saytda token ham o'chadi (qaytish — kirish sahifasi). Telegram'da token qoladi: «Qayta kirish» → «Siz kimsiz?»,
   // rolni tanlasa sozlamalari tiklanadi (u yerda kirish baribir o'zi bo'ladi)
@@ -188,18 +165,17 @@ export function App() {
     setSession({ status: "deleted", me: null, error: null });
   }, []);
 
-  // «📋 Yuklar» da yo'nalish tanlandi — bot ham yangi yuklarni shu bo'yicha yuboradi
+  // Yo'nalish xaritada tanlandi — bot yangi yuklarni shu bo'yicha yuboradi
   const onRouteSaved = useCallback((saved) => {
     setSession({ status: "in", me: saved, error: null });
     setToast(`🧭 Yo'nalish: ${routeLabel(saved.profile)}. Bot ham shu bo'yicha yuboradi.`);
   }, []);
 
-  // Xaritada yo'nalish saqlandi (saytda; Telegram'da botdan ochilgan bo'lsa ilova o'zi yopiladi) — «📋 Yuklar» ga
+  // Xaritada yo'nalish saqlandi (saytda; Telegram'da botdan ochilgan bo'lsa ilova o'zi yopiladi) — «🎛 Filtr» ga
   const onRouteMapDone = useCallback(
     (saved) => {
       setRouteMap(null);
-      setView("mine");
-      setTab("yuklar");
+      setTab(FILTER_TAB.id);
       onRouteSaved(saved);
       window.scrollTo(0, 0);
     },
@@ -207,19 +183,14 @@ export function App() {
   );
   const onRouteMapCancel = useCallback(() => {
     setRouteMap(null);
-    setTab("yuklar");
-  }, []);
-  const openRouteMap = useCallback((from) => {
-    setRouteMap({ from, notify: false });
-    window.scrollTo(0, 0);
+    setTab(FILTER_TAB.id);
   }, []);
 
   const onSaved = useCallback((saved) => {
     setRouteMap(null);
     setSession({ status: "in", me: saved, error: null });
-    setView("mine");
     setTab(ROLE_TABS[saved.role]?.[0].id ?? "sozlamalar");
-    // Saralanmaydigan rejim — yuklar botga darhol keladi (bu yerda «Menga mos» yo'q)
+    // Saralanmaydigan rejim — yuklar botga darhol keladi
     const raw = saved.role === "haydovchi" && saved.profile && !sortedReady(saved.profile);
     setToast(raw ? "✅ Saqlandi. Yuk e'lonlari botga darhol keladi." : (ROLE_TEXT[saved.role]?.saved ?? "✅ Saqlandi"));
     window.scrollTo(0, 0);
@@ -244,16 +215,13 @@ export function App() {
       setSession((s) => ({ ...s, me: updated }));
       setChangingRole(false);
       if (updated.profile) {
-        // Bu rolda avval to'ldirgan — sozlamalari tiklandi, darhol ro'yxatga
-        setView("mine");
+        // Bu rolda avval to'ldirgan — sozlamalari tiklandi
         setTab(ROLE_TABS[id][0].id);
         setToast(`${ROLES[id].icon} Siz: ${ROLES[id].name}. Oldingi sozlamalaringiz tiklandi.`);
       } else if (id === "yuk_beruvchi") {
-        setView("all");
         setTab(LOAD_TAB.id);
         setToast(`${ROLES[id].icon} Siz: ${ROLES[id].name}. Yukingizni shu yerda yuboring.`);
       } else {
-        setView("all");
         setTab(FILTER_TAB.id);
         setToast(`${ROLES[id].icon} Siz: ${ROLES[id].name}. Endi filtrni to'ldiring.`);
       }
@@ -423,13 +391,13 @@ export function App() {
   // Ro'yxatdan o'tish (qadamlar) faqat haydovchida: yuk beruvchi uchun sozlamalar ixtiyoriy va bitta sahifa
   // (Azimjon, 2026-11-12: «yuk beruvchi uchun Ro'yxatdan o'tish kerak emas — bu funksionallikni olib tashla»)
   const registering = unregisteredDriver && !changingRole && current === FILTER_TAB.id;
-  // Ro'yxat / xarita / boshqaruv so'ralgan, lekin server bilan aloqa yo'q
+  // Boshqaruv / boshqa rolning bo'limi so'ralgan, lekin server bilan aloqa yo'q
   const listNotice =
     !online && requestedTab && !["sozlamalar", FILTER_TAB.id].includes(requestedTab) && !offlineTabs.some((t) => t.id === requestedTab) ? (
       <div className="notice">
         {session.status === "offline"
-          ? "Server bilan aloqa yo'q — ro'yxat hozir ochilmaydi. Sozlamalarni baribir saqlashingiz mumkin: ular botga yuboriladi."
-          : "Ro'yxat ochilmadi: botdagi tugma eskirgan. Botga /start yuboring — pastki menyu yangilanadi, keyin qayta oching."}
+          ? "Server bilan aloqa yo'q — bu bo'lim hozir ochilmaydi. Sozlamalarni baribir saqlashingiz mumkin: ular botga yuboriladi."
+          : "Bo'lim ochilmadi: botdagi tugma eskirgan. Botga /start yuboring — pastki menyu yangilanadi, keyin qayta oching."}
       </div>
     ) : null;
   const roleLine = role ? (
@@ -522,24 +490,8 @@ export function App() {
     );
   } else if (current === "admin") {
     page = <AdminPage onAuthLost={onAuthLost} />;
-  } else if (current === "xarita") {
-    page = <MapPage view={shownView} onView={viewChange} feedNote={feedNote} onNeedProfile={onNeedProfile} onAuthLost={onAuthLost} />;
   } else {
-    page = (
-      <LoadsPage
-        key={current}
-        kind="yuk"
-        scope={scope}
-        view={shownView}
-        onView={viewChange}
-        feedNote={feedNote}
-        profile={me?.profile ?? null}
-        onRouteSaved={onRouteSaved}
-        onRouteMap={openRouteMap}
-        onNeedProfile={onNeedProfile}
-        onAuthLost={onAuthLost}
-      />
-    );
+    page = null;
   }
 
   // Pastki menyu sozlamalar (birinchi qadam) da ham ko'rinadi — menyu yo'qolib qolsa orqaga qaytib bo'lmaydi
@@ -576,9 +528,6 @@ export function App() {
       </header>
 
       <main>
-        {me && !me.active && me.profile && role === "haydovchi" && showTabs && !["sozlamalar", FILTER_TAB.id, "admin", LOAD_TAB.id].includes(current) && (
-          <div className="notice">⏸ Pauzadasiz: botga yangi {ROLE_TEXT[role].many} kelmaydi. Bu yerda ko'rish mumkin.</div>
-        )}
         {page}
       </main>
 

@@ -140,18 +140,9 @@ select:focus-visible {
   box-shadow: 0 1px 3px rgb(0 0 0 / 12%);
 }
 
-.filters {
-  display: flex;
-  gap: 8px;
-}
-
 .select {
   flex: 1;
   min-width: 0;
-}
-
-.select.narrow {
-  flex: 0 0 104px;
 }
 
 .select select {
@@ -261,48 +252,10 @@ select:focus-visible {
   white-space: nowrap;
 }
 
-/* --- Yuklar --- */
 .count {
   margin: 0 4px 8px;
   color: var(--hint);
   font-size: 13px;
-}
-
-.loads {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  margin-bottom: 12px;
-}
-
-.load {
-  padding: 12px 14px;
-  border-radius: 14px;
-  background: var(--card);
-}
-
-.load p {
-  margin: 4px 0 0;
-  font-size: 15px;
-  overflow-wrap: anywhere;
-}
-
-.load .route {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 8px;
-  margin: 0 0 6px;
-  font-size: 16px;
-  line-height: 1.3;
-}
-
-.load .route .arrow {
-  color: var(--accent);
-}
-
-.load .price {
-  font-weight: 600;
 }
 
 .muted {
@@ -313,14 +266,6 @@ select:focus-visible {
   font-size: 13px;
 }
 
-.load .actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 10px;
-}
-
-.call,
 .source {
   display: inline-flex;
   align-items: center;
@@ -332,21 +277,9 @@ select:focus-visible {
   white-space: nowrap;
 }
 
-.call {
-  background: var(--accent);
-  color: var(--accent-text);
-  font-weight: 600;
-}
-
 .source {
   border: 1px solid var(--line);
   color: var(--accent);
-}
-
-.load .meta {
-  margin-top: 8px;
-  color: var(--hint);
-  font-size: 13px;
 }
 
 /* --- Holatlar --- */
@@ -504,48 +437,17 @@ select:focus-visible {
   pointer-events: none;
 }
 
-.map-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-  margin: 0 4px 8px;
-}
-
-.map-head h3 {
-  margin: 0;
-  font-size: 16px;
-}
-
-.map-hint {
-  margin: 0 4px 12px;
-}
-
 .leaflet-container {
   font: inherit;
 }
 
 /* Leaflet doiralari: rang CSS'dan (Telegram mavzusi bilan birga o'zgaradi) */
-.leaflet-interactive.map-dot {
-  stroke: var(--accent);
-  fill: var(--accent);
-}
-
-.leaflet-interactive.map-dot.approx {
-  stroke-dasharray: 4 3;
-}
 
 .map-line {
   fill: none;
   stroke: var(--accent);
   stroke-dasharray: 6 6;
   stroke-opacity: 0.75;
-}
-
-.map-end {
-  fill: var(--card);
-  fill-opacity: 1;
-  stroke: var(--accent);
 }
 
 /* Qorong'i mavzuda xarita ham qorong'i (rasm ranglari teskari) */
@@ -1000,28 +902,6 @@ button.summary-row {
   background: var(--line);
 }
 
-/* «📋 Yuklar»: haydovchining yo'nalishi (tepada) va uni tanlash (RoutePicker.jsx) */
-.route-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 10px 12px;
-  border-radius: 12px;
-  background: color-mix(in srgb, var(--accent) 12%, var(--card));
-  font-size: 15px;
-}
-
-.route-bar span {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.route-bar .link {
-  flex-shrink: 0;
-  padding: 4px 0;
-  font-size: 14px;
-}
 
 fieldset.plain {
   min-width: 0;
@@ -1045,19 +925,6 @@ fieldset.plain:disabled {
 
 .route-from .link {
   flex-shrink: 0;
-  font-size: 14px;
-}
-
-.route-any {
-  margin-top: 8px;
-}
-
-.route-foot {
-  margin-top: 12px;
-}
-
-.route-foot .link {
-  padding: 0;
   font-size: 14px;
 }
 
@@ -1120,24 +987,6 @@ path.route-dot.start {
   margin: 0 0 10px;
 }
 
-/* «🚚 Mashinalar» — nuqta tanlash (TruckMapPage.jsx): tanlangan joy atrofidagi doira */
-.truck-map-page .hint {
-  margin: 0 0 10px;
-}
-
-circle.truck-near {
-  stroke: var(--accent);
-  stroke-dasharray: 5 5;
-  fill: var(--accent);
-  fill-opacity: 0.1;
-}
-
-/* Kartochkadagi masofa belgisi: «📍 12 km» (near=... bilan so'ralganda) */
-.distance {
-  color: var(--accent);
-  font-weight: 700;
-}
-
 .route-pick {
   padding: 10px 12px;
   border-radius: 12px;
@@ -1156,11 +1005,6 @@ circle.truck-near {
 
 .route-actions .primary {
   flex: 1 1 200px;
-}
-
-.route-picker .route-map-open {
-  width: 100%;
-  margin-top: 8px;
 }
 
 /* Sozlamalar ostidagi «👤 Hisob» (AccountCard.jsx): chiqish va hisobni o'chirish */
@@ -1308,10 +1152,6 @@ circle.truck-near {
 }
 
 /* Yuk egasining o'zi yuborgan yuk (guruhdan emas) — kartochkada */
-.owner {
-  color: var(--accent);
-  font-weight: 600;
-}
 
 .footer.static {
   position: static;
@@ -1516,12 +1356,6 @@ circle.truck-near {
 }
 
 /* «⚡ Tezkor» / «📌 Mening guruhlarim»: «Menga mos | Hammasi» o'rnida rejim haqida qator */
-.feed-note {
-  margin: 0;
-  padding: 10px 12px;
-  border-radius: 12px;
-  background: color-mix(in srgb, var(--accent) 10%, var(--card));
-}
 
 /* «📌 Qaysi guruh va kanallardan?» — qidiruv qatori ro'yxat ustida */
 .section .search {
