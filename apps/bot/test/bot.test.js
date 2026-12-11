@@ -2040,8 +2040,10 @@ test("/ilova va /ilovalar: 49 MB gacha bo'lgan .apk ni to'g'ridan-to'g'ri yubora
     assert.equal(docs1.length, 1);
     assert.ok(docs1[0].payload.document instanceof InputFile);
     assert.equal(docs1[0].payload.document.filename, "yuk-ekspert-1.3.3.apk");
-    assert.match(texts(calls).at(-1), /yuk-ekspert|Yuk Ekspert ilovalari/);
-    assert.match(docs1[0].payload.caption, /v1\.3\.3/);
+    // Bitta xabar: matn fayl izohida, «yuklab olish» tugmasi va alohida matnli xabar yo'q (2026-12-11)
+    assert.match(docs1[0].payload.caption, /Yuk Ekspert ilovalari[\s\S]*versiya 1\.3\.3[\s\S]*iPhone/);
+    assert.equal(docs1[0].payload.reply_markup?.inline_keyboard, undefined);
+    assert.equal(calls.filter((c) => c.method === "sendMessage" && /Yuk Ekspert ilovalari/.test(c.payload.text)).length, 0);
 
     // 2. /ilovalar — xuddi shu reliz uchun saqlangan Telegram file_id qayta ishlatiladi
     await command("/ilovalar");
@@ -2063,6 +2065,7 @@ test("/ilova va /ilovalar: 49 MB gacha bo'lgan .apk ni to'g'ridan-to'g'ri yubora
     const docs4 = calls.filter((c) => c.method === "sendDocument");
     assert.equal(docs4.length, 3);
     assert.match(texts(calls).at(-1), /1\.4\.0/);
+    assert.match(lastMarkup(calls).inline_keyboard[0][0].url, /^https:\/\/yuk\.gtpro\.uz\//);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

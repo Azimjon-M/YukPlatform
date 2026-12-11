@@ -1060,37 +1060,42 @@ export function createBot({
   async function showApps(ctx) {
     const driver = rememberUser(ctx);
     const link = (url, text) => `<a href="${escapeHtml(url)}">${text}</a>`;
-    const lines = ["📱 <b>Yuk Ekspert ilovalari</b>", ""];
-    // Serverda yig'ilgan eng so'nggi APK — sayt havolasi ham, 49 MB gacha bo'lsa to'g'ridan-to'g'ri .apk ham yuboriladi
+    // Serverda yig'ilgan eng so'nggi APK. 49 MB gacha bo'lsa — BITTA xabar: .apk faylining o'zi, matn uning izohida, tugmasiz
+    // (Azimjon, 2026-12-11: avval matn + «yuklab olish» tugmasi, 3 soniyadan keyin fayl kelardi — odam tugmani bosib
+    // brauzerga ketib qolardi). Fayl yuborilmasa yoki katta bo'lsa — eski ko'rinish: sayt havolasi va tugma
     const apk = readRelease(apkDir);
     const target = resolveBotApk(apk);
     const attachable = target && target.bytes > 0 && target.bytes <= MAX_BOT_APK_BYTES ? target : null;
     const base = appUrl();
     const apkUrl = apk && base ? new URL(APK_PATH, base).href : null;
+    const rest = [`🍏 iPhone: ${config.iosUrl ? link(config.iosUrl, "App Store") : "tez orada"}`];
+    if (appUrl() && roleOf(driver)) rest.push(`💬 Telegram ichida: pastdagi «${settingsLabel(driver)}» tugmasi ilovani ochadi`);
+    if (config.channelLoads && config.channel?.startsWith("@")) rest.push(`📢 Hamma yangi yuklar kanalda: ${config.channel}`);
+    const allow = "   Telefon «noma'lum manbadan o'rnatish» ga ruxsat so'rasa — ruxsat bering. Yangi versiya eskisining ustidan o'rnatiladi.";
+
+    if (attachable) {
+      const cachedId = apkFileCache?.key === attachable.key ? apkFileCache.fileId : null;
+      const version = attachable.version ? `versiya ${escapeHtml(attachable.version)}, ` : "";
+      const caption = ["📱 <b>Yuk Ekspert ilovalari</b>", "", `🤖 Android: ${version}${sizeText(attachable.bytes)} — o'rnatish fayli shu xabarda 👆`, allow, ...rest].join("\n");
+      try {
+        const media = cachedId ?? new InputFile(attachable.filePath, attachable.fileName);
+        const message = await ctx.replyWithDocument(media, { caption, parse_mode: "HTML", ...menu(driver) });
+        const fileId = message.document?.file_id ?? null;
+        if (fileId) apkFileCache = { key: attachable.key, fileId };
+        return;
+      } catch (error) {
+        if (cachedId) apkFileCache = null;
+        log(`APK yuborilmadi: ${error.description ?? error.message}`);
+      }
+    }
+    const lines = ["📱 <b>Yuk Ekspert ilovalari</b>", ""];
     if (apkUrl) {
       lines.push(`🤖 Android: ${link(apkUrl, "yuklab olish")} — versiya ${escapeHtml(apk.version)}, ${sizeText(apk.size)}`);
-      lines.push("   Telefon «noma'lum manbadan o'rnatish» ga ruxsat so'rasa — ruxsat bering. Yangi versiya eskisining ustidan o'rnatiladi.");
-      if (attachable) lines.push("   📲 O'rnatish fayli (.apk) ham pastda yuborilmoqda 👇");
-    } else lines.push(`🤖 Android: ${config.androidUrl ? link(config.androidUrl, "yuklab olish") : attachable ? "o'rnatish fayli pastda 👇" : "tez orada"}`);
-    lines.push(`🍏 iPhone: ${config.iosUrl ? link(config.iosUrl, "App Store") : "tez orada"}`);
-    if (appUrl() && roleOf(driver)) lines.push(`💬 Telegram ichida: pastdagi «${settingsLabel(driver)}» tugmasi ilovani ochadi`);
-    if (config.channelLoads && config.channel?.startsWith("@")) lines.push(`📢 Hamma yangi yuklar kanalda: ${config.channel}`);
+      lines.push(allow);
+    } else lines.push(`🤖 Android: ${config.androidUrl ? link(config.androidUrl, "yuklab olish") : "tez orada"}`);
+    lines.push(...rest);
     const extra = apkUrl ? { ...html(driver), reply_markup: new InlineKeyboard().url(`⬇️ Android ilovani yuklab olish (${apk.version})`, apkUrl) } : html(driver);
     await ctx.reply(lines.join("\n"), extra);
-    if (!attachable) return;
-    const cachedId = apkFileCache?.key === attachable.key ? apkFileCache.fileId : null;
-    try {
-      const caption = attachable.version
-        ? `🤖 Yuk Ekspert v${attachable.version} (${sizeText(attachable.bytes)}) — Android APK.\nTelefon «noma'lum manbadan o'rnatish» ga ruxsat so'rasa — ruxsat bering.`
-        : "🤖 Android uchun o'rnatish fayli. Telefon «noma'lum manbadan o'rnatish» ga ruxsat so'rasa — ruxsat bering.";
-      const media = cachedId ?? new InputFile(attachable.filePath, attachable.fileName);
-      const message = await ctx.replyWithDocument(media, { caption });
-      const fileId = message.document?.file_id ?? null;
-      if (fileId) apkFileCache = { key: attachable.key, fileId };
-    } catch (error) {
-      if (cachedId) apkFileCache = null;
-      log(`APK yuborilmadi: ${error.description ?? error.message}`);
-    }
   }
 
   const privateChat = bot.chatType("private");
