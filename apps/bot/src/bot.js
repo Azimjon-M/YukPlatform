@@ -504,7 +504,7 @@ export function createBot({
     const token = driver?.chatId != null && url ? linkToken(driver.chatId) : null;
     return { reply_markup: mainMenu(driver, url, scope, { admin: isAdmin(driver, config.admins ?? []), token }) };
   };
-  // Raqamni bot o'zi bir marta so'raydi — faqat haydovchidan (2026-11-27: yuk beruvchida raqam e'lon berishda so'raladi)
+  // Raqamni bot o'zi bir marta so'raydi. Haydovchidan — profil saqlangach (shu yerda); yuk beruvchidan — rol tanlanganda (chooseRole, 2026-12-11)
   const askPhoneFor = (driver) => roleOf(driver) !== "yuk_beruvchi" && shouldAskPhone(driver);
   const html = (driver) => ({ parse_mode: "HTML", link_preview_options: { is_disabled: true }, ...menu(driver) });
 
@@ -843,6 +843,9 @@ export function createBot({
       const t = ROLE_TEXT[role];
       // 2026-11-19: faqat «yukingizni yozing» — sozlamalar haqida gap yo'q (ixtiyoriy, /yordam da bor)
       await ctx.reply(loadIntro(), html(driver));
+      // 2026-12-11 (Azimjon: «Yuk beruvchi roli tanlanganida kontakt so'ralishiga ishonch hosil qil» — yangilarga Pro sovg'asi
+      // raqam ulashilganda beriladi, videoda ikkala rol aytilgan): raqam bir marta so'raladi, «Keyinroq» desa — boshqa so'ralmaydi
+      if (!driver.phone && !driver.phoneAskedAt) await askPhone(ctx, driver);
       return;
     }
     // Haydovchi, sozlamalar hali yo'q (2026-11-14): avval rejim — «mana shunaqa rejimlar bor» (feed.js). Saralangan

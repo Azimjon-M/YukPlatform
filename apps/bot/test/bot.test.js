@@ -728,11 +728,18 @@ test("yuk beruvchi: rol → «Yuk berish» namunasi (matn yoki ovoz); «🚚 Bo'
   const { store, calls, command, press, message } = setup();
   await command("/start");
   await press("r:yuk_beruvchi");
-  const introMsg = texts(calls).at(-1);
+  // 2026-12-11: yangi yuk beruvchidan ham raqam bir marta so'raladi (Pro sovg'asi raqam ulashilganda beriladi)
+  assert.match(texts(calls).at(-1), /Telefon raqamingizni ulashasizmi/);
+  assert.deepEqual(lastMarkup(calls).keyboard.flat().map((b) => b.text), [PHONE.share, PHONE.later]);
+  const introMsg = texts(calls).at(-2);
   assert.match(introMsg, /^📦 <b>Yukingizni shu chatga yozib yuboring yoki 🎤 ovozli xabar qilib ayting<\/b>/);
   assert.match(introMsg, /📍 Qayerdan → qayerga: <i>Andijondan Toshkentga<\/i>[\s\S]*📞 Telefon[\s\S]*Masalan:\n<b>Andijondan Toshkentga/);
   assert.ok(!/forma/i.test(introMsg), "formaga yo'naltirish yo'q");
   assert.equal(store.getDriver(42).draft, null);
+  // Raqamini ulashdi → saqlandi, menyu qaytdi; rolni qayta tanlasa — boshqa so'ralmaydi
+  await message(PRIVATE, undefined, { contact: { first_name: "Ali", phone_number: "998901234567", user_id: 42 } });
+  assert.equal(store.getDriver(42).phone, "+998901234567");
+  assert.match(texts(calls).at(-1), /Raqamingiz saqlandi/);
   const shipperMenuTexts = () => buttons(lastMarkup(calls)).map((b) => b.text);
   assert.deepEqual(shipperMenuTexts(), [MENU.giveLoad, MENU.role, MENU.help, MENU.settings]);
   // Eski menyudagi «🚚 Bo'sh mashinalar» — ro'yxat emas, yuk berish yo'li
