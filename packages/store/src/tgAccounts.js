@@ -385,6 +385,27 @@ export function createTgAccountQueries(db, now) {
       return { name: row.name, title: db.prepare("SELECT title FROM sources WHERE name = ?").get(row.name)?.title ?? null };
     },
 
+    // Qidiruvdan topilgan nomzod (sources: check_state 'probe', note «qidiruv…» — userSources.js isBulkSource; 2026-12-11,
+    // Azimjon: «4 ta akkaunt bor, 25 tadan oralatib a'zo qil va +100 ta guruh qo'sh»): shu akkaunt uchun BITTASINI band
+    // qiladi. Akkaunt avval a'zo bo'ladi, keyin o'zi tekshiradi (live.js readerJoinNext) — asosiy akkauntdan manzil
+    // so'ralmaydi. Boshqa akkaunt band qilgani / urinib ko'rgani olinmaydi. → { name, title } | null
+    claimBulkProbe(account) {
+      const row = db
+        .prepare(
+          `INSERT INTO reader_joins (name, account, state, at)
+           SELECT s.name, ?, 'claimed', ? FROM sources s
+            WHERE s.check_state = 'probe' AND s.account IS NULL AND s.name LIKE '@%' AND s.note LIKE 'qidiruv%'
+              AND NOT EXISTS (SELECT 1 FROM reader_joins j WHERE j.name = s.name AND NOT (j.state = 'claimed' AND j.at < ?))
+            ORDER BY s.check_at, s.name
+            LIMIT 1
+           ON CONFLICT (name, account) DO UPDATE SET state = 'claimed', error = NULL, at = excluded.at
+           RETURNING name`,
+        )
+        .get(account, now(), now() - 60 * 60 * 1000);
+      if (!row) return null;
+      return { name: row.name, title: db.prepare("SELECT title FROM sources WHERE name = ?").get(row.name)?.title ?? null };
+    },
+
     // Band qilingan, lekin qo'shilmagan (FLOOD_WAIT) — keyin yana olinadi
     // Guruhlar faolligi: oxirgi `hours` soatda har manbadan nechta xabar kelgan (takrorlari bilan — o'qish yuki shuncha).
     // → Map(nomi kichik harfda → soatiga). Yig'uvchi guruhlarni o'quvchi akkauntlarga TENG taqsimlash uchun (accounts.js)

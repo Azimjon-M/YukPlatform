@@ -334,7 +334,7 @@ test("collector: qidiruvdan ommaviy qo'shilgan nomzodlar — kuniga cheklangan s
       return history.filter((m) => m.id > minId);
     },
   };
-  const options = { sources: liveList(store), reader, store, bulkProbesPerDay: 3, bulkProbeGapMs: 10 * MIN };
+  const options = { sources: liveList(store), reader, store, bulkProbesPerDay: 3, bulkJoins: false, bulkProbeGapMs: 10 * MIN };
   await simulate({ clock, minutes: 5, ...options });
   assert.deepEqual(calls.map((c) => c.name), ["nomzod_1"], "5 daqiqada faqat bittasi: orasi 10 daqiqa");
 
@@ -355,4 +355,63 @@ test("collector: qidiruvdan ommaviy qo'shilgan nomzodlar — kuniga cheklangan s
   await simulate({ clock, minutes: 30, ...options });
   assert.equal(bulk().length, 5);
   assert.equal(store.sourcesToProbe().length, 0);
+});
+
+test("collector: qidiruvdan topilgan nomzod — o'quvchi akkaunt avval a'zo bo'ladi, keyin o'zi tekshiradi; kuniga chegara; asosiy manzil so'ramaydi", async () => {
+  const clock = { t: NOW };
+  const store = openStore({ file: ":memory:", now: () => clock.t });
+  for (const n of ["a_yuk", "b_suhbat", "c_yuk", "d_tola"]) store.addUserSource({ name: `@${n}`, chatId: null, note: "qidiruvdan topildi (11.12)" });
+  const cargo = messages([[LOAD(1), 100], [LOAD(2), 50], [LOAD(3), 20]]);
+  const talk = messages([[CHAT(1), 30], [CHAT(2), 20]]);
+  const made = (account) => {
+    const joins = [];
+    const reads = [];
+    return {
+      joins,
+      reads,
+      reader: {
+        async latestId() {
+          return cargo.at(-1).id;
+        },
+        async join(source) {
+          joins.push(source.value);
+          if (source.value === "d_tola") throw Object.assign(new Error("CHANNELS_TOO_MUCH"), { errorMessage: "CHANNELS_TOO_MUCH" });
+          return "joined";
+        },
+        async mute() {},
+        async since(source, minId) {
+          if (minId === 0) reads.push(source.value);
+          return (source.value === "b_suhbat" ? talk : cargo).filter((m) => m.id > minId);
+        },
+      },
+    };
+  };
+  // Asosiy akkaunt (probe: ochiq guruhlar) nomzodlarga tegmaydi
+  const main = made("asosiy");
+  await simulate({ clock, minutes: 5, sources: () => [], reader: main.reader, store, probeAccount: null, bulkJoins: false });
+  assert.deepEqual(main.reads, []);
+
+  const sarvar = made("sarvar");
+  const options = { sources: () => [], store, probeAccount: "sarvar", readerJoins: "sarvar", coverJoins: true, readers: ["asosiy", "sarvar"], joinsPerDay: 3 };
+  const logs = await simulate({ clock, minutes: 30, reader: sarvar.reader, ...options });
+  // 5 daqiqada bittadan: a, b, c; d — akkaunt chegarasi (hisobga kirmaydi, nomzod navbatda qoladi)
+  assert.deepEqual(sarvar.joins.slice(0, 3), ["a_yuk", "b_suhbat", "c_yuk"]);
+  assert.equal(store.findSource("@a_yuk").checkState, "trial");
+  assert.equal(store.findSource("@a_yuk").enabled, true);
+  assert.equal(store.findSource("@b_suhbat").checkState, "failed");
+  assert.equal(store.findSource("@c_yuk").checkState, "trial");
+  assert.equal(store.findSource("@d_tola").checkState, "probe", "kunlik chegara (3) — to'rtinchisi kutadi");
+  assert.equal(store.readerJoinsSince("sarvar", 0), 3);
+  assert.ok(logs.some((l) => /@a_yuk: qidiruvdan topilgan guruh — akkaunt a'zo bo'ldi.*sinovga olindi/.test(l)));
+
+  // Ertasiga: akkaunt guruhlar chegarasiga yetdi — nomzod rad etilmaydi, boshqa akkaunt oladi
+  clock.t += DAY;
+  await simulate({ clock, minutes: 15, reader: sarvar.reader, ...options });
+  assert.equal(store.findSource("@d_tola").checkState, "probe");
+  const ummu = made("ummu");
+  ummu.reader.join = async (source) => (ummu.joins.push(source.value), "joined");
+  await simulate({ clock, minutes: 15, reader: ummu.reader, ...options, probeAccount: "ummu", readerJoins: "ummu" });
+  assert.deepEqual(ummu.joins, ["d_tola"]);
+  assert.equal(store.findSource("@d_tola").checkState, "trial");
+  store.close();
 });

@@ -222,15 +222,19 @@ export async function runLive({
   ratesMs = 5 * MINUTE,
   reportMs = 10 * MINUTE,
   joinGapMs = 5 * MINUTE,
-  joinsPerDay = 15,
+  // 15 → 25 (2026-12-11, Azimjon: «25 tadan oralatib a'zo qil»)
+  joinsPerDay = 25,
   probeGapMs = 30_000,
   // Qidiruvdan ommaviy qo'shilgan nomzodlar (store isBulkSource, 2026-12-11 — Azimjon: «3 ta akkaunt bilan yuk guruhlarini
   // qidirib, tekshiruvga qo'sh»): har biri asosiy akkauntdan bitta manzil so'rash (resolveUsername) oladi va sinovdan
   // o'tgach, o'quvchi akkauntlar a'zo bo'lguncha (kuniga 15 tadan) a'zo bo'lmagan guruh sifatida so'raladi. Yuztasi
   // birdan kirsa — 20-noyabrdagidek soatlab FLOOD. Shuning uchun 24 soatda ko'pi bilan bulkProbesPerDay ta, orasi
   // bulkProbeGapMs; hisob bazada (settings «bulk_probes») — qayta yoqilish uni nolga tushirmaydi
-  bulkProbesPerDay = 30,
+  // Odatda 0: nomzodni o'quvchi akkaunt avval a'zo bo'lib, o'zi tekshiradi (readerJoinNext, bulkJoins) — asosiy
+  // akkauntdan manzil so'ralmaydi. > 0 — eski yo'l (asosiy akkaunt a'zo bo'lmasdan tekshiradi)
+  bulkProbesPerDay = 0,
   bulkProbeGapMs = 10 * MINUTE,
+  bulkJoins = true, // readerJoins akkaunti qidiruvdan topilgan nomzodlarga a'zo bo'lib, o'zi tekshiradi
   probeBackfillMs = 3 * HOUR,
   requireContact = true, // probe: faqat aloqasi bor yuk e'lonlari sanaladi (probe.js judgeProbe; .env REQUIRE_CONTACT)
   // Qo'shimcha akkaunt (accounts.js, 2026-11-13) faqat o'ziga biriktirilgan yopiq guruhlarni o'qiydi: foydalanuvchi
@@ -506,6 +510,9 @@ export async function runLive({
     // qo'shilmaydi (u 500 guruh chegarasiga yaqin — coverJoins bilan bir qoida)
     const balance = !row && coverJoins && store.claimBalanceJoin ? store.claimBalanceJoin(readerJoins) : null;
     row ??= balance;
+    // Oxirida — qidiruvdan topilgan nomzod (store claimBulkProbe): a'zo bo'ladi va shu zahoti o'zi tekshiradi
+    const bulk = !row && bulkJoins && store.claimBulkProbe ? store.claimBulkProbe(readerJoins) : null;
+    row ??= bulk;
     if (!row) return;
     const source = { kind: "username", value: row.name.replace(/^@/, "") };
     await pace();
@@ -516,6 +523,7 @@ export async function runLive({
       store.finishReaderJoin(row.name, readerJoins, { state: result === "requested" ? "requested" : "joined" });
       store.requestDialogsRefresh?.(); // a'zolik tg_dialogs ga tushsin — guruh shu akkauntga o'tadi
       const muted = result === "requested" ? false : await mute(source);
+      if (bulk) return await bulkProbe(row, source, result, muted);
       log(`${row.name}: ${approved ? "tasdiqlangan guruh" : balance ? `gavjum guruh (soatiga ~${balance.perHour} xabar) — yukni bo'lishish uchun` : "hech bir o'quvchi a'zo emas edi"} — akkaunt ${result === "requested" ? "a'zolik so'rovini yubordi (admin tasdiqlaydi)" : `qo'shildi${muted ? ", bildirishnomasi o'chirildi" : ""}`}`);
     } catch (error) {
       const seconds = floodSeconds(error);
@@ -527,8 +535,46 @@ export async function runLive({
       }
       const code = errorText(error);
       if (/CHANNELS_TOO_MUCH/.test(code)) joinsStopped = true;
+      // Akkaunt guruhlar chegarasiga yetgan — nomzod aybdor emas: boshqa akkaunt oladi
+      if (bulk && joinsStopped) {
+        store.releaseReaderJoin?.(row.name, readerJoins);
+        log(`Guruhga qo'shilish: akkaunt guruhlar chegarasiga yetdi (${code}) — nomzodlarni boshqa akkauntlar oladi`);
+        return;
+      }
       store.finishReaderJoin(row.name, readerJoins, { state: "error", error: code });
+      if (bulk) store.finishProbe(row.name, { ok: false, note: `Guruhga a'zo bo'lib bo'lmadi (${code})`, stats: { error: code } });
       log(`${row.name}: guruhga qo'shilib bo'lmadi — ${code}`);
+    }
+  }
+
+  // Qidiruvdan topilgan nomzod: akkaunt a'zo bo'ldi — oxirgi xabarlarini o'zi o'qib baholaydi (probeNext bilan bir xil
+  // baho va natija: o'tsa — 24 soatlik sinov, oxirgi 3 soat navbatga). A'zolikni admin tasdiqlaydigan guruh — rad
+  // (a'zo bo'lmasdan o'qish asosiy akkauntga tushardi)
+  async function bulkProbe(row, source, result, muted) {
+    if (result === "requested") {
+      store.finishProbe(row.name, { ok: false, note: "Guruhda a'zolikni admin tasdiqlaydi — so'rov yuborildi", stats: { error: "INVITE_REQUEST_SENT" } });
+      log(`${row.name}: qidiruvdan topilgan guruh — a'zolikni admin tasdiqlaydi, rad etildi`);
+      return;
+    }
+    try {
+      const messages = await call(reader.since(source, 0, PROBE.limit));
+      const verdict = judgeProbe(messages, { now: now(), title: row.title ?? "", requireContact });
+      let queued = 0;
+      if (verdict.ok) {
+        for (const message of messages) {
+          if (message.date * 1000 < now() - probeBackfillMs) continue;
+          const added = addMessage(source, message, store, { via: "poll", media: reader.media });
+          if (added && added !== "short" && added.status === "new") queued++;
+        }
+        store.setCursor(sourceLabel(source), Math.max(...messages.map((m) => m.id)));
+      }
+      store.finishProbe(row.name, { ok: verdict.ok, note: verdict.note, stats: { ...verdict.stats, queued } });
+      ok();
+      log(`${row.name}: qidiruvdan topilgan guruh — akkaunt a'zo bo'ldi${muted ? ", bildirishnomasi o'chirildi" : ""}; ${verdict.ok ? "sinovga olindi" : "rad etildi"} — ${verdict.note}`);
+    } catch (error) {
+      handleFlood(error); // Telegram «kuting» desa — to'xtab turadi; nomzod rad bo'lib ko'rinadi (qayta qo'shsa bo'ladi)
+      store.finishProbe(row.name, { ok: false, note: `Guruhni o'qib bo'lmadi (${errorText(error)})`, stats: { error: errorText(error) } });
+      log(`${row.name}: qidiruvdan topilgan guruhni o'qib bo'lmadi — ${errorText(error)}`);
     }
   }
 
