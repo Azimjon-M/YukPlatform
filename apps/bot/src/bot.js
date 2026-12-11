@@ -1069,7 +1069,7 @@ export function createBot({
     const base = appUrl();
     const apkUrl = apk && base ? new URL(APK_PATH, base).href : null;
     const rest = [`🍏 iPhone: ${config.iosUrl ? link(config.iosUrl, "App Store") : "tez orada"}`];
-    if (appUrl() && roleOf(driver)) rest.push(`💬 Telegram ichida: pastdagi «${settingsLabel(driver)}» tugmasi ilovani ochadi`);
+    if (appUrl() && roleOf(driver)) rest.push(`💬 Ilovani o'rnatish shart emas — hammasi shu botda ham ishlaydi. Sozlash: pastdagi «${settingsLabel(driver)}» tugmasi.`);
     if (config.channelLoads && config.channel?.startsWith("@")) rest.push(`📢 Hamma yangi yuklar kanalda: ${config.channel}`);
     const allow = "   Telefon «noma'lum manbadan o'rnatish» ga ruxsat so'rasa — ruxsat bering. Yangi versiya eskisining ustidan o'rnatiladi.";
 
