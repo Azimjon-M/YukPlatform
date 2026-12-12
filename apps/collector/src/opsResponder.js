@@ -130,6 +130,17 @@ export const listsPlans = (text) => {
   const t = String(text ?? "");
   return /\bFree\b/i.test(t) && /\bPro\b/.test(t) && /\bMax\b/.test(t) && (t.match(/\d[\d\s]*so'm/g) ?? []).length >= 2;
 };
+// Javobda narx (so'm) aytilgan, lekin karta yo'q bo'lsa — oxiriga to'lov kartasi qo'shiladi (Azimjon, 2026-12-12:
+// «Yulduzcha yoki obuna so'ralganda narxlar + kartani ham tashlasin»). Model unutsa ham foydalanuvchi qayerga to'lashni biladi.
+export function withPayInfo(text, payInfo) {
+  const body = String(text ?? "");
+  const pay = String(payInfo ?? "").trim();
+  if (!pay || !/\d[\d\s]*so'm/.test(body)) return body;
+  const digits = (value) => value.replace(/\D/g, "");
+  if (digits(pay).length >= 8 ? digits(body).includes(digits(pay)) : body.includes(pay)) return body;
+  return `${body.trimEnd()}\n\n💳 To'lov: ${pay}\nTo'lagach, chek rasmini shu yerga yuboring.`;
+}
+
 export function plansCard(settings) {
   const rows = (plan) =>
     [
@@ -966,7 +977,7 @@ To'lov: ${settings.payInfo}` : ""}`,
         : listsPlans(rawText)
           ? card() // model belgini qo'ymay, ro'yxatni o'zi yozib yubordi — o'rniga tayyor matn
           : rawText;
-      await reply(text);
+      await reply(withPayInfo(text, (store?.planSettings?.() ?? null)?.payInfo));
       // Avval promokod (o'sha javobda chek ham bo'lsa — to'lov kod narxi bilan hisoblanadi)
       if (promo.block) await reply(promoCodeAnswer(entry, promo.block));
       if (pay.block && !inApp) await claim(entry, pay.block);

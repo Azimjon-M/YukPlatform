@@ -373,3 +373,12 @@ test("model obunalarni o'zi sanab yuborsa — aniqlanadi (2026-12-12)", async ()
   assert.equal(listsPlans("Pro oylik 49 000 so'm. To'lagach chek yuboring."), false);
   assert.equal(listsPlans("Sizda hozir Free obuna. Pro yoki Max kerakmi?"), false);
 });
+
+test("narx aytilgan javobga to'lov kartasi qo'shiladi (2026-12-12)", async () => {
+  const { withPayInfo } = await import("../src/opsResponder.js");
+  const pay = "Humo karta: 9860 0000 0000 0001";
+  assert.match(withPayInfo("10 ⭐ — 15 000 so'm\n30 ⭐ — 45 000 so'm", pay), /45 000 so'm\n\n💳 To'lov: Humo karta: 9860 0000 0000 0001\nTo'lagach/);
+  assert.equal(withPayInfo("To'lang: 9860 0000 0000 0001, 15 000 so'm", pay), "To'lang: 9860 0000 0000 0001, 15 000 so'm", "karta allaqachon bor");
+  assert.equal(withPayInfo("Salom! Qanday yordam kerak?", pay), "Salom! Qanday yordam kerak?", "narx yo'q");
+  assert.equal(withPayInfo("15 000 so'm", ""), "15 000 so'm", "karta kiritilmagan");
+});
