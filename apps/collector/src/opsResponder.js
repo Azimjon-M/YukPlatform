@@ -613,13 +613,28 @@ export function createResponder({ client, name, ownerId, opsDir, root, audit, gr
     return t;
   };
 
-  const peerOf = async (id) => peers.get(String(id)) ?? client.getInputEntity(id).catch(() => null);
+  // Egasi restartdan keyin hali yozmagan bo'lsa, uni id bo'yicha topib bo'lmaydi (Telegram «access hash» so'raydi) —
+  // 2026-12-12: to'lov #1 haqidagi xabar shu sabab egasiga yetmagan, lekin «aytildi» deb belgilangan edi. Endi egasi
+  // @username orqali topiladi va eslab qolinadi.
+  const peerOf = async (id) => {
+    const key = String(id);
+    if (peers.has(key)) return peers.get(key);
+    let peer = await client.getInputEntity(id).catch(() => null);
+    if (!peer && key === String(owner) && OWNER_USERNAME) peer = await client.getInputEntity(`@${OWNER_USERNAME}`).catch(() => null);
+    if (peer && key === String(owner)) peers.set(key, peer);
+    return peer;
+  };
+  // → yuborildimi (false — qabul qiluvchi topilmadi)
   async function sendTo(id, text) {
     const peer = await peerOf(id);
-    if (!peer) return console.error(`Javob yuborib bo'lmadi: ${id} topilmadi`);
+    if (!peer) {
+      console.error(`Javob yuborib bo'lmadi: ${id} topilmadi`);
+      return false;
+    }
     const body = String(text ?? "").trim() || "(bo'sh javob)";
     for (let i = 0; i < body.length; i += TG_LIMIT) await client.sendMessage(peer, { message: body.slice(i, i + TG_LIMIT) });
     await audit(`[${name}] auto-reply → ${id}: ${body.slice(0, 200).replace(/\s+/g, " ")}`);
+    return true;
   }
   const toOwner = (text) => sendTo(owner, text);
 
@@ -1077,7 +1092,7 @@ To'lov: ${settings.payInfo}` : ""}`,
             : p.stars != null ? "Yulduzcha hali BERILMADI — siz tasdiqlasangiz (yoki bank kirimi mos kelsa) hisobiga tushadi."
             : "Obuna hali BERILMADI — faqat siz tasdiqlasangiz yoqiladi.";
           const facts = [p.paidAt ? `Chekdagi vaqt: ${p.paidAt}` : null, p.txn ? `Tranzaksiya: ${p.txn}` : null].filter(Boolean).join(" · ");
-          await toOwner([
+          const told = await toOwner([
             head, state,
             facts || null,
             p.note ? `Yordamchi: ${p.note}` : null,
@@ -1085,7 +1100,11 @@ To'lov: ${settings.payInfo}` : ""}`,
             "Bank hisobingizda shu vaqtda shu summa tushganini tekshiring.",
             how,
             `Pul tushmagan (aldov) bo'lsa: /tolov ${p.id} ban — ${p.stars != null ? "yulduzcha berilmaydi" : "obuna bekor"}, akkaunt bloklanadi`,
+            "",
+            `Boshqaruv markazida: ${SITE}/admin/obuna`,
+            p.receipt ? "Chek rasmi — pastda 👇" : null,
           ].filter((line) => line !== null).join("\n"));
+          if (!told) continue; // egasiga yetmadi — «aytildi» deb belgilanmaydi, keyingi tekshiruvda qayta yuboriladi
           if (p.receipt) {
             const peer = await peerOf(owner);
             if (peer) await client.sendFile(peer, { file: path.resolve(root, p.receipt), caption: `Chek — to'lov #${p.id}` }).catch((e) => console.error(`Chek yuborilmadi: ${e.message}`));
