@@ -8,7 +8,7 @@ import { buyWithStars, cancelStarGift, claimStarMission, giftWithStars, redeemSt
 import { InviteCard } from "./InviteCard.jsx";
 import { confirmAction, openLink } from "./telegram.js";
 import { Section } from "./ui.jsx";
-import { historyLine, offerName } from "./stars.js";
+import { historyLine, offerName, buyAmounts, buyBlockText, buyUrl, sumText } from "./stars.js";
 
 export const EARN_ID = "yulduz-yigish";
 
@@ -107,6 +107,26 @@ export function StarsPage({ stars, setStars, focus, onMe }) {
           </span>
         ))}
       </div>
+
+      {/* Naqdga sotib olish (Azimjon, 2026-12-12): to'lov yordamchi chatida — chek tasdiqlangach yulduzcha shu hisobga tushadi */}
+      {stars.buy && (
+        <Section id="yulduz-sotib" title="💳 Yulduzcha sotib olish" hint={`1 ⭐ = ${sumText(stars.buy.price)} · eng kami ${stars.buy.min} ⭐`}>
+          {stars.buy.can ? (
+            <>
+              <div className="invite-actions star-buy">
+                {buyAmounts(stars.buy).map((n) => (
+                  <a key={n} className="secondary plan-action" href={buyUrl(stars.buy, n)} target="_blank" rel="noopener noreferrer" onClick={(e) => openLink(buyUrl(stars.buy, n), e)}>
+                    {n} ⭐ · {sumText(n * stars.buy.price)}
+                  </a>
+                ))}
+              </div>
+              <p className="hint">Miqdorni tanlang — yordamchimiz @{stars.buy.support} chati ochiladi: to'lab, chek rasmini o'sha yerga yuborasiz. To'lov tasdiqlangach yulduzchalar shu yerga tushadi.</p>
+            </>
+          ) : (
+            <p className="hint">🔒 {buyBlockText(stars.buy)}</p>
+          )}
+        </Section>
+      )}
 
       <Section id="yulduz-xarid" title="🛒 Yulduzchaga obuna" hint={stars.offers.length ? "Obunani o'zingizga olasiz yoki do'stingizga sovg'a qilasiz." : "Yulduzchaga obuna almashtirish hozircha yoqilmagan — yig'ib turing."}>
         {stars.offers.map((o) => {

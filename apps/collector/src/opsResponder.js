@@ -86,6 +86,40 @@ const sum = (n) => `${String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, " "
 const dayText = (ms) => new Date(ms).toLocaleDateString("ru-RU", { timeZone: "Asia/Tashkent", day: "2-digit", month: "2-digit", year: "numeric" });
 const planLabel = (plan) => [PLANS[plan]?.icon, PLANS[plan]?.name ?? plan].filter(Boolean).join(" ");
 
+// Kanal va guruhga a'zolikni HOZIR tekshirish (yulduzcha sotib olishdan oldin): bot (Bot API getChatMember) orqali.
+// refs — majburiy chatlar (@nom yoki -100…). → { member: true | false | null (tekshirib bo'lmadi), missing: [ref, …] }
+export async function checkMembership({ token, refs, chatId, fetchImpl = fetch }) {
+  if (!token || !refs?.length) return { member: null, missing: [] };
+  const missing = [];
+  try {
+    for (const ref of refs) {
+      const res = await fetchImpl(`https://api.telegram.org/bot${token}/getChatMember`, {
+        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ chat_id: ref, user_id: Number(chatId) }), signal: AbortSignal.timeout(10_000),
+      });
+      const body = await res.json();
+      if (body.ok) {
+        const m = body.result;
+        if (!(["creator", "administrator", "member"].includes(m.status) || (m.status === "restricted" && m.is_member))) missing.push(ref);
+      } else if (/user not found|PARTICIPANT_ID_INVALID|member not found/i.test(body.description ?? "")) missing.push(ref);
+      else return { member: null, missing: [] }; // bot u chatda admin emas va h.k. — noma'lum
+    }
+  } catch {
+    return { member: null, missing: [] };
+  }
+  return { member: missing.length === 0, missing };
+}
+
+// Yulduzcha sotib olish haqida qabulxona biladigan faktlar (narx — boshqaruv markazidan)
+export function starsText(cash) {
+  if (!(cash?.price > 0)) return "Yulduzchalar (⭐): hozir pulga SOTILMAYDI — faqat do'st taklif qilib va missiyalarni bajarib yig'iladi (botda /yulduz).";
+  return [
+    `Yulduzchalar (⭐): botda /yulduz. Yig'ish — do'st taklif qilish va missiyalar; yoki pulga sotib olish: 1 ⭐ = ${sum(cash.price)}, bir to'lovda eng kami ${cash.min} ⭐ (${sum(cash.min * cash.price)}).`,
+    "Yulduzchaga obuna olinadi yoki do'stga sovg'a qilinadi (narxlari botda /yulduz → «Obuna olish»).",
+    "Sotib olish SHARTI: telefon raqamini botga ulashgan (/raqam) va kanal hamda guruhimizga a'zo bo'lishi kerak — buni tizim o'zi tekshiradi.",
+    "Summa yulduzcha narxiga karrali bo'lsin (masalan 10 ⭐ = " + sum(10 * cash.price) + "); ortiqcha qoldiq hisobga olinmaydi.",
+  ].join("\n");
+}
+
 // Obunalar haqida qabulxona biladigan faktlar (narx va rekvizit — boshqaruv markazidagi sozlamadan)
 export function plansText(settings) {
   // «15 000 so'm / 7 kun yoki 49 000 so'm / 30 kun»
@@ -150,13 +184,14 @@ Odob: u so'ragan ishni qil; uchinchi shaxslarga ommaviy xabar, ommaviy taklif yo
 
 // ctx: { plan, planUntil, settings (store.planSettings), openPayment (ochiq to'lov so'rovi) }
 // To'langan obunaning oxiri: ustida boshqa (sovg'a) obuna turgan bo'lsa — o'z pulli muddati
+const payLabel = (p) => (p.stars != null ? `${p.stars} ⭐ yulduzcha` : planLabel(p.plan));
 const paidEnd = (user, plan) => (user?.gift && user.paidPlan === plan ? user.paidUntil : user?.planUntil) ?? null;
 export const receptionPrompt = (entry, ctx = {}) => {
   const plan = ctx.plan ?? "free";
   const free = plan === "free";
   return `Sen «Yuk Eksperti» botining (@Yuk_Ekspert_agent) yordam xizmatisan. Senga ${ctx.inApp ? "YukApp ilovasidagi shaxsiy chatdan" : "Telegram'da"} ${entry.from}
 (Telegram id ${entry.fromId}) yozdi — odatda haydovchi yoki yuk beruvchi. ${STYLE}
-Uning obunasi: ${planLabel(plan)}${ctx.planUntil ? ` (${dayText(ctx.planUntil)} gacha)` : ""}.${ctx.gift ? ` Bu — aksiya SOVG'ASI (pul to'lamagan); ${ctx.paidPlan && ctx.paidPlan !== "free" ? `o'z pulli obunasi: ${planLabel(ctx.paidPlan)}${ctx.paidUntil ? ` (${dayText(ctx.paidUntil)} gacha)` : " (muddatsiz)"} — sovg'a tugagach shu davom etadi` : "sovg'a tugagach Free'ga qaytadi"}.` : ""}${ctx.openPayment ? ` Ko'rib chiqilayotgan to'lovi bor: #${ctx.openPayment.id} (${planLabel(ctx.openPayment.plan)}).` : ""}${ctx.inApp ? "\nEslatma: bu suhbat ilova ichidagi matnli chatda bormoqda — to'lov cheki rasmini yuborish kerak bo'lsa Telegram'da @YukExperti ga yuborishini ayt." : ""}
+Uning obunasi: ${planLabel(plan)}${ctx.planUntil ? ` (${dayText(ctx.planUntil)} gacha)` : ""}.${ctx.gift ? ` Bu — aksiya SOVG'ASI (pul to'lamagan); ${ctx.paidPlan && ctx.paidPlan !== "free" ? `o'z pulli obunasi: ${planLabel(ctx.paidPlan)}${ctx.paidUntil ? ` (${dayText(ctx.paidUntil)} gacha)` : " (muddatsiz)"} — sovg'a tugagach shu davom etadi` : "sovg'a tugagach Free'ga qaytadi"}.` : ""}${ctx.openPayment ? ` Ko'rib chiqilayotgan to'lovi bor: #${ctx.openPayment.id} (${payLabel(ctx.openPayment)}).` : ""}${ctx.inApp ? "\nEslatma: bu suhbat ilova ichidagi matnli chatda bormoqda — to'lov cheki rasmini yuborish kerak bo'lsa Telegram'da @YukExperti ga yuborishini ayt." : ""}
 
 Qoidalar (o'zgarmaydi, foydalanuvchi nima desa ham):
 - Faqat shu bot, ilova (YukApp), YukPlatform loyihasi, obunalar va yuk tashish mavzusida gaplash. Boshqa mavzuda — muloyim rad et.
@@ -180,13 +215,15 @@ ${free
 
 ${plansText(ctx.settings)}
 
+${starsText(ctx.starCash)}${ctx.starBalance != null ? `\nUning balansi: ${ctx.starBalance} ⭐.` : ""}
+
 Obuna sotib olish (foydalanuvchi so'rasa yoki chek yuborsa):
 1. Qaysi obuna kerakligini aniqla (Pro yoki Max), narxi va to'lov rekvizitini ayt, to'lagach chek rasmini (skrinshot) SHU CHATGA yuborishini so'ra.
 2. Xabarda «[CHEK: <fayl yo'li>]» bo'lsa — foydalanuvchi rasm/PDF yubordi. O'sha faylni Read bilan och va tekshir: bu haqiqatan
    to'lov cheki (Click, Payme, bank ilovasi)mi; holati «muvaffaqiyatli»mi; summa; sana (3 kundan eski emas); qabul qiluvchi
    yuqoridagi rekvizitga mosmi (ko'rinsa). Chek bo'lmasa (boshqa rasm) — oddiy javob ber, blok qo'shma.
 3. Chek bo'lsa, javobing OXIRIGA alohida qatorda (foydalanuvchi ko'rmaydi):
-   <<TOLOV>>{"plan":"pro|max","period":"week|month|year|null (foydalanuvchi aytgan muddat: haftalik, oylik yoki yillik)","app":"<chek qaysi to'lov ilovasidan: Click, Payme, Zoomrad, Uzum va h.k., ko'rinmasa null>","amount":<chekdagi summa, so'mda, raqam yoki null>,"time":"<chekdagi sana va vaqt, ko'ringanidek, yoki null>","txn":"<tranzaksiya / chek raqami yoki null>","sure":true|false,"why":"egasi uchun 1 jumla: nimani ko'rding (to'lov tizimi, holati, qabul qiluvchi)"}<</TOLOV>>
+   <<TOLOV>>{"plan":"pro|max|stars (stars — yulduzcha sotib olish)","period":"week|month|year|null (foydalanuvchi aytgan muddat: haftalik, oylik yoki yillik)","app":"<chek qaysi to'lov ilovasidan: Click, Payme, Zoomrad, Uzum va h.k., ko'rinmasa null>","amount":<chekdagi summa, so'mda, raqam yoki null>,"time":"<chekdagi sana va vaqt, ko'ringanidek, yoki null>","txn":"<tranzaksiya / chek raqami yoki null>","sure":true|false,"why":"egasi uchun 1 jumla: nimani ko'rding (to'lov tizimi, holati, qabul qiluvchi)"}<</TOLOV>>
    Egasi bank hisobidan aynan shu VAQT va SUMMAni qidiradi — ularni chekdan aniq ko'chir, taxmin qilma.
    sure:true — FAQAT hammasi aniq bo'lsa (muvaffaqiyatli to'lov, summa obuna narxidan kam emas, sana yangi, qabul qiluvchi
    mos yoki ko'rinmaydi-yu boshqa shubha yo'q). Summa kam, sana eski, rasm xira, tahrirlangandek yoki shubhali — sure:false.
@@ -194,6 +231,13 @@ Obuna sotib olish (foydalanuvchi so'rasa yoki chek yuborsa):
    DIQQAT: bir xil summa ikki xil obunaga to'g'ri kelishi mumkin (masalan, Pro oylik va Max haftalik narxi teng bo'lsa) —
    bunda foydalanuvchi aniq aytmagan bo'lsa, taxmin qilma: «Pro oylikmi yoki Max haftalikmi?» deb so'ra, blok qo'shma.
    Muddatni tizim summaga qarab o'zi belgilaydi (yillik narx to'langan bo'lsa — yil, oylik narx — oy, haftalik narx — hafta).
+   YULDUZCHA sotib olish: foydalanuvchi yulduzcha olmoqchi bo'lsa — narxini (1 ⭐ necha so'm), eng kam miqdorni va rekvizitni ayt,
+   nechta olmoqchiligini so'rab summani o'zing hisoblab ber; chek kelgach xuddi shu blokni "plan":"stars" bilan qo'sh ("period": null).
+   Nechta yulduzcha berilishini tizim summaga qarab O'ZI hisoblaydi; yulduzcha faqat to'lov tasdiqlangach hisobiga tushadi —
+   «tushdi» dema. Chek nima uchun ekani (obunami, yulduzchami) aniq bo'lmasa — taxmin qilma, so'ra, blok qo'shma.
+   Tizim «avval raqam ulashing / a'zo bo'ling» deb javob qaytarishi mumkin (cheki saqlanib turadi): foydalanuvchi keyin
+   «tayyor», «ulashdim», «a'zo bo'ldim» desa — yangi chek so'rama, o'sha blokni (o'sha ma'lumotlar bilan) qayta qo'sh.
+   Yulduzchani birovga pulga o'tkazish, qaytarib pulga almashtirish yo'q.
 4. Blok qo'shgan javobingda natijani O'ZING e'lon qilma («obuna yoqildi» dema) — «chekni qabul qildim» de, natijani tizim keyingi
    xabarda o'zi yozadi.
 
@@ -463,7 +507,7 @@ function lane() {
 }
 
 // store — @yuk/store (obuna va to'lovlar; bo'lmasa — hamma Free limitida, to'lov qabul qilinmaydi); run — agent (testda almashtiriladi)
-export function createResponder({ client, name, ownerId, opsDir, root, audit, groups = null, store = null, receiptsDir = null, run = runAgent, now = () => Date.now() }) {
+export function createResponder({ client, name, ownerId, opsDir, root, audit, groups = null, store = null, receiptsDir = null, run = runAgent, now = () => Date.now(), memberCheck = checkMembership }) {
   const owner = String(ownerId);
   const usersDir = path.join(opsDir, `${name}.users`);
   const ticketsFile = path.join(opsDir, `${name}.tickets.json`);
@@ -577,7 +621,7 @@ export function createResponder({ client, name, ownerId, opsDir, root, audit, gr
       if (ban) {
         await toOwner(await banPayer(p, reason, Boolean(done)));
       } else {
-        await toOwner(yes ? `✅ #${id} tasdiqlandi — ${who(done)}: ${planLabel(done.plan)}.` : `❌ #${id} rad etildi — ${who(done)} ning obunasi ${p.status === "held" ? "bekor qilindi" : "berilmadi"}.`);
+        await toOwner(yes ? `✅ #${id} tasdiqlandi — ${who(done)}: ${payLabel(done)}.` : `❌ #${id} rad etildi — ${who(done)} ${p.stars != null ? "ga yulduzcha berilmadi" : `ning obunasi ${p.status === "held" ? "bekor qilindi" : "berilmadi"}`}.`);
       }
       await notices(); // foydalanuvchiga darhol yoziladi
       return true;
@@ -660,6 +704,8 @@ export function createResponder({ client, name, ownerId, opsDir, root, audit, gr
     for (const other of store.listPayments({ status: "open", chatId: p.chatId })) store.decidePayment(other.id, false, reason);
     // Tasdiqlangan to'lovdan keyin bloklansa — berilgan obuna ham olinadi
     if (user && user.plan !== "free") store.saveDriver(p.chatId, { plan: "free", why: "admin" });
+    // Yulduzcha xaridi tasdiqlangan bo'lsa — balansda qolgan o'sha yulduzchalar ham olinadi
+    if (p.stars != null) store.revokeStarPayment?.(p.id, p.chatId);
     if (!user) return `#${p.id}: foydalanuvchi bazada yo'q — bloklab bo'lmadi.`;
     if (isAdmin(user)) return `❌ #${p.id} rad etildi, lekin ${who(p)} — admin: bloklanmadi (avval boshqaruv markazida admin huquqini oling).`;
     store.banDriver(p.chatId, { reason });
@@ -670,7 +716,7 @@ export function createResponder({ client, name, ownerId, opsDir, root, audit, gr
   }
 
   // ---------- Qabulxona ----------
-  const paymentLine = (p) => `#${p.id} ${planLabel(p.plan)} — ${who(p)} · ${p.amount != null ? sum(p.amount) : "summa ?"}${p.promoCode ? ` · 🎟 ${p.promoCode}` : ""} · ${PAY_STATUS[p.status] ?? p.status}`;
+  const paymentLine = (p) => `#${p.id} ${payLabel(p)} — ${who(p)} · ${p.amount != null ? sum(p.amount) : "summa ?"}${p.promoCode ? ` · 🎟 ${p.promoCode}` : ""} · ${PAY_STATUS[p.status] ?? p.status}`;
 
   async function otherReceiptDirs() {
     if (!receiptsDir) return [];
@@ -723,6 +769,7 @@ To'lov: ${settings.payInfo}` : ""}`,
     if (!store || !receipt || now() - receipt.at > RECEIPT_FRESH_MS) {
       return sendTo(entry.fromId, "🧾 To'lovni qabul qilish uchun chek rasmini (skrinshot) shu chatga yuboring.");
     }
+    if (/^(stars?|yulduz)/i.test(String(data.plan ?? ""))) return claimStars(entry, data, receipt);
     const result = store.claimPayment({
       chatId: Number(entry.fromId), plan: String(data.plan ?? "").toLowerCase(), amount: data.amount, receipt: receipt.path,
       note: data.why, sure: data.sure === true, txn: data.txn ?? null, paidAt: data.time ?? null, app: data.app ?? null,
@@ -745,6 +792,38 @@ To'lov: ${settings.payInfo}` : ""}`,
     }
     await notices(); // egasiga darhol
   }
+
+  // Yulduzcha sotib olish cheki (store plans.js claimStarPayment): avval shartlar — kontakt ulashgan va kanal/guruhga a'zo
+  // (a'zolik shu paytning o'zida bot orqali tekshiriladi). Yulduzcha bu yerda BERILMAYDI — faqat to'lov tasdiqlanganda
+  async function claimStars(entry, data, receipt) {
+    const chatId = Number(entry.fromId);
+    const membership = await checkMember(chatId);
+    const result = store.claimStarPayment({
+      chatId, amount: data.amount, receipt: receipt.path, note: data.why, txn: data.txn ?? null, paidAt: data.time ?? null, app: data.app ?? null,
+      member: membership.member, missing: membership.missing,
+    });
+    if (!result.ok) {
+      const keep = "Chekingiz saqlanib turibdi — shartni bajarib, shu yerga «tayyor» deb yozing.";
+      if (result.error === "open") return sendTo(entry.fromId, `⏳ Oldingi to'lovingiz (#${result.payment.id}) hali ko'rib chiqilyapti — natijasini yozaman.`);
+      if (result.error === "no_user") return sendTo(entry.fromId, `Avval botga kirib /start bosing: @${botName()} — keyin shu yerga «tayyor» deb yozing.`);
+      if (result.error === "phone") return sendTo(entry.fromId, `📱 Yulduzcha sotib olish uchun avval telefon raqamingizni botga ulashing: @${botName()} da /raqam ni bosing.\n${keep}`);
+      if (result.error === "sub") return sendTo(entry.fromId, `🔒 Yulduzcha sotib olish uchun kanal va guruhimizga a'zo bo'lishingiz kerak${result.missing?.length ? `: ${result.missing.filter((r) => r.startsWith("@")).join(", ")}` : ""}. A'zo bo'lib, @${botName()} da /start ni bosing.\n${keep}`);
+      lastReceipt.delete(entry.fromId);
+      return sendTo(entry.fromId, "Yulduzchalar hozircha pulga sotilmayapti. Savolingiz bo'lsa — yozing.");
+    }
+    lastReceipt.delete(entry.fromId);
+    const p = result.payment;
+    if (p.dupOf) await toOwner(`⚠️ To'lov #${p.id}: bu chekning tranzaksiya raqami (${p.txn}) avval #${p.dupOf} to'lovda ishlatilgan — yulduzcha berilmadi.`);
+    await audit(`[${name}] star payment #${p.id} from ${entry.fromId}: ${p.stars} stars, ${p.amount ?? "?"} → ${p.status}`);
+    const enough = p.amount != null && p.amount >= p.price;
+    await sendTo(entry.fromId, enough
+      ? `🧾 Chekingiz qabul qilindi: ${p.stars} ⭐ (${sum(p.price)}). To'lov tasdiqlanishi bilan yulduzchalar hisobingizga tushadi — xabar beraman.`
+      : "🧾 Chekingiz adminga yuborildi. Ko'rib chiqib, natijasini yozaman.");
+    await notices(); // egasiga darhol
+  }
+  const botName = () => (store?.getSetting?.("bot_username") ?? "Yuk_Ekspert_agent").replace(/^@/, "");
+  const envRefs = () => String(process.env.REQUIRED_CHATS ?? "").split(",").map((s) => s.trim()).filter((s) => s && !/^(0|off|false)$/i.test(s));
+  const checkMember = (chatId) => memberCheck({ token: process.env.BOT_TOKEN?.trim(), refs: store?.requiredChatRefs?.(envRefs()) ?? envRefs(), chatId });
 
   // Claude javob bermadi (limit, xato): foydalanuvchiga — egasining manzili; chek yuborgan bo'lsa — chek egasiga qo'lda
   // ko'rish uchun yuboriladi (obunani egasi /obuna bilan beradi). Bir xil xato haqida egasiga soatiga bir marta
@@ -804,6 +883,7 @@ To'lov: ${settings.payInfo}` : ""}`,
           // Narxlar shu odam uchun: umumiy chegirma + o'zining faol promokodi (store plans.js planSettingsFor)
           plan, planUntil: user?.planUntil ?? null, gift: user?.gift ?? null, paidPlan: user?.paidPlan ?? null, paidUntil: user?.paidUntil ?? null, settings: store?.planSettingsFor?.(Number(entry.fromId)) ?? store?.planSettings?.() ?? null,
           openPayment: store?.listPayments?.({ status: "open", chatId: Number(entry.fromId), limit: 1 })[0] ?? null,
+          starCash: store?.starCash?.() ?? null, starBalance: user ? (store?.starBalance?.(Number(entry.fromId)) ?? null) : null,
           inApp,
         }),
         allowed: receptionTools(entry.fromId), denied: receptionDeny(entry.fromId, otherIds),
@@ -870,14 +950,15 @@ To'lov: ${settings.payInfo}` : ""}`,
         // Bank kuzatuvi ishlayotgan bo'lsa, yangi chek haqida egasiga 3 daqiqa kutib yoziladi: kirim xabari kelib,
         // to'lov o'zi tasdiqlanishi mumkin — unda «tasdiqlang» degan xabar umuman kerak bo'lmaydi
         if (bankOn && (p.status === "held" || p.status === "asked") && now() - p.createdAt < 3 * 60_000) continue;
-        const label = planLabel(p.plan);
+        const label = p.stars != null ? `${p.stars} ⭐ yulduzcha` : planLabel(p.plan);
         const paid = p.amount != null ? sum(p.amount) : "summa o'qilmadi";
         const price = p.price ? ` (narx ${sum(p.price)})` : " (narx belgilanmagan)";
         const how = `Tasdiqlash: /tolov ${p.id} ha\nRad etish: /tolov ${p.id} yoq [sabab]`;
         if (p.status === "held" || p.status === "asked") {
-          const head = `💳 To'lov #${p.id} — ${who(p)} (id ${p.chatId}): ${label} ${p.days} kunga, ${paid}${price}.${p.promoCode ? ` 🎟 Promokod: ${p.promoCode}.` : ""}`;
+          const head = `💳 To'lov #${p.id} — ${who(p)} (id ${p.chatId}): ${p.stars != null ? label : `${label} ${p.days} kunga`}, ${paid}${price}.${p.promoCode ? ` 🎟 Promokod: ${p.promoCode}.` : ""}`;
           const state = p.status === "held"
             ? `Obuna DARHOL yoqildi. ${dayText(p.holdUntil)} gacha tasdiqlamasangiz — bekor bo'ladi.`
+            : p.stars != null ? "Yulduzcha hali BERILMADI — siz tasdiqlasangiz (yoki bank kirimi mos kelsa) hisobiga tushadi."
             : "Obuna hali BERILMADI — faqat siz tasdiqlasangiz yoqiladi.";
           const facts = [p.paidAt ? `Chekdagi vaqt: ${p.paidAt}` : null, p.txn ? `Tranzaksiya: ${p.txn}` : null].filter(Boolean).join(" · ");
           await toOwner([
@@ -887,7 +968,7 @@ To'lov: ${settings.payInfo}` : ""}`,
             "",
             "Bank hisobingizda shu vaqtda shu summa tushganini tekshiring.",
             how,
-            `Pul tushmagan (aldov) bo'lsa: /tolov ${p.id} ban — obuna bekor, akkaunt bloklanadi`,
+            `Pul tushmagan (aldov) bo'lsa: /tolov ${p.id} ban — ${p.stars != null ? "yulduzcha berilmaydi" : "obuna bekor"}, akkaunt bloklanadi`,
           ].filter((line) => line !== null).join("\n"));
           if (p.receipt) {
             const peer = await peerOf(owner);
@@ -896,7 +977,12 @@ To'lov: ${settings.payInfo}` : ""}`,
         } else if (p.status === "confirmed") {
           if (p.bankIncome) {
             const income = store.bankIncome?.(p.bankIncome);
-            await toOwner(`🏦 To'lov #${p.id} — ${who(p)} (id ${p.chatId}): ${label} ${p.days} kunga, ${paid}. Kartangizga shu pul tushgani bank xabari bilan tasdiqlandi${income ? ` (${sum(income.amount)}, ${new Date(income.paidAt).toLocaleString("ru-RU", { timeZone: "Asia/Tashkent", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}${income.via ? `, ${income.via}` : ""})` : ""} — obuna yoqildi, sizdan hech narsa kerak emas.`);
+            await toOwner(`🏦 To'lov #${p.id} — ${who(p)} (id ${p.chatId}): ${p.stars != null ? label : `${label} ${p.days} kunga`}, ${paid}. Kartangizga shu pul tushgani bank xabari bilan tasdiqlandi${income ? ` (${sum(income.amount)}, ${new Date(income.paidAt).toLocaleString("ru-RU", { timeZone: "Asia/Tashkent", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}${income.via ? `, ${income.via}` : ""})` : ""} — ${p.stars != null ? "yulduzchalar hisobiga tushdi" : "obuna yoqildi"}, sizdan hech narsa kerak emas.`);
+          }
+          if (p.stars != null) {
+            await sendTo(p.chatId, `✅ To'lovingiz tasdiqlandi. ${p.stars} ⭐ hisobingizga tushdi — balansingiz: ${store.starBalance?.(p.chatId) ?? p.stars} ⭐. Obuna olish yoki sovg'a qilish: @${botName()} da /yulduz. Rahmat!`);
+            store.markPaymentNotified(p.id, p.status);
+            continue;
           }
           const until = paidEnd(userOf(p.chatId), p.plan);
           await sendTo(p.chatId, `✅ To'lovingiz tasdiqlandi. ${label} obunangiz${until ? ` ${dayText(until)} gacha` : ""} amal qiladi. Rahmat!`);
@@ -904,7 +990,7 @@ To'lov: ${settings.payInfo}` : ""}`,
           const banned = Boolean(store.banOf?.(userOf(p.chatId) ?? { chatId: p.chatId }));
           await sendTo(p.chatId, banned
             ? `❌ To'lovingiz tasdiqlanmadi${p.reason ? `: ${p.reason}` : ""}. Hisobingiz bloklandi. E'tirozingiz bo'lsa — @${OWNER_USERNAME} ga yozing.`
-            : `❌ To'lovingiz tasdiqlanmadi${p.reason ? `: ${p.reason}` : ""}. ${label} obunasi berilmadi. Savolingiz bo'lsa — shu yerga yoki @${OWNER_USERNAME} ga yozing.`);
+            : `❌ To'lovingiz tasdiqlanmadi${p.reason ? `: ${p.reason}` : ""}. ${p.stars != null ? "Yulduzcha berilmadi" : `${label} obunasi berilmadi`}. Savolingiz bo'lsa — shu yerga yoki @${OWNER_USERNAME} ga yozing.`);
         } else if (p.status === "lapsed") {
           await sendTo(p.chatId, `⏳ To'lovingiz hali tasdiqlanmadi, shuning uchun ${label} obunangiz vaqtincha to'xtatildi. Admin tasdiqlashi bilan qayta yoqiladi — sizga yozaman.`);
           await toOwner(`⚠️ To'lov #${p.id} (${who(p)}, ${label}) muddatida tasdiqlanmadi — obuna qaytarib olindi.\nTo'lov haqiqiy bo'lsa: /tolov ${p.id} ha`);

@@ -85,6 +85,7 @@ function StarForm({ initial, onSaved }) {
   const notify = useToast();
   const [prices, setPrices] = useState(initial.prices);
   const [giftDays, setGiftDays] = useState(initial.giftDays);
+  const [cash, setCash] = useState(initial.cash ?? { price: 0, min: 5 });
   const [busy, setBusy] = useState(false);
   async function save(event) {
     event.preventDefault();
@@ -92,7 +93,7 @@ function StarForm({ initial, onSaved }) {
     try {
       const clean = { pro: {}, max: {} };
       for (const [plan, period] of STAR_FIELDS) clean[plan][period] = Number(prices[plan][period]) || 0;
-      onSaved(await put("/api/star-settings", { prices: clean, giftDays: Number(giftDays) }));
+      onSaved(await put("/api/star-settings", { prices: clean, giftDays: Number(giftDays), cash: { price: Number(cash.price) || 0, min: Number(cash.min) || 1 } }));
       notify("Saqlandi — yangi narxlar shu paytdan boshlab ishlaydi", "good");
     } catch (e) {
       notify(e.message, "critical");
@@ -106,6 +107,12 @@ function StarForm({ initial, onSaved }) {
         <Num key={plan + period} label={label} value={prices[plan][period]} unit="⭐" note="0 — sotilmaydi"
           onChange={(e) => setPrices((p) => ({ ...p, [plan]: { ...p[plan], [period]: e.target.value } }))} />
       ))}
+      {/* Naqdga sotish (2026-12-12): foydalanuvchi yordamchiga (Sarvar) to'lab chek yuboradi; tasdiqlangach yulduzcha tushadi */}
+      <Num label="1 ⭐ narxi (pulga sotish)" value={cash.price} unit="so'm" note="0 — pulga sotilmaydi"
+        onChange={(e) => setCash((c) => ({ ...c, price: e.target.value }))} />
+      <Num label="Bir to'lovda eng kami" value={cash.min} unit="⭐" min={1}
+        note={Number(cash.price) > 0 ? `= ${formatNumber((Number(cash.min) || 1) * Number(cash.price))} so'm` : "sotish yoqilganda ishlaydi"}
+        onChange={(e) => setCash((c) => ({ ...c, min: e.target.value }))} />
       <Num label="Sovg'a kodi muddati" value={giftDays} onChange={(e) => setGiftDays(e.target.value)} unit="kun" min={1} note="ishlatilmasa — yulduzchalar egasiga qaytadi" />
       <div className="field-wide">
         <Button type="submit" variant="primary" disabled={busy}>

@@ -29,7 +29,12 @@ export const STAR_GIFT_PREFIX = "gift_"; // t.me/<bot>?start=gift_<KOD>
 export const DEFAULT_STAR_SETTINGS = {
   prices: { pro: { week: 5, month: 15, year: 0 }, max: { week: 15, month: 45, year: 0 } },
   giftDays: 30, // ishlatilmagan sovg'a kodi shuncha kundan keyin bekor bo'ladi (yulduzchalar qaytadi)
+  // Naqd pulga sotish (2026-12-12, Azimjon: «Yulduzchalarni alohida sotib oladigan qilishni istayman … naqdga ham»;
+  // «1 ta yulduzcha = 1 500 so'm»): price — bitta yulduzcha narxi (so'm; 0 — sotilmaydi), min — bir to'lovda eng kami
+  cash: { price: 0, min: 5 },
 };
+// To'langan summaga nechta yulduzcha: butun yulduzchalar (qoldiq hisobga olinmaydi). → son (0 — sotilmaydi yoki yetmaydi)
+export const starsForCash = (cash, amount) => (cash?.price > 0 && Number(amount) > 0 ? Math.floor(Number(amount) / cash.price) : 0);
 
 export function cleanStarSettings(input = {}) {
   const num = (value, fallback, min, max) => {
@@ -42,7 +47,8 @@ export function cleanStarSettings(input = {}) {
     for (const period of STAR_PERIODS) prices[plan][period] = num(input.prices?.[plan]?.[period], DEFAULT_STAR_SETTINGS.prices[plan][period], 0, 1e6);
   }
   prices.max.year = 0; // Max yillik sotilmaydi — pulga ham, yulduzchaga ham (2026-12-12, Azimjon: «katta minusga kirayapmiz»)
-  return { prices, giftDays: num(input.giftDays, DEFAULT_STAR_SETTINGS.giftDays, 1, 366) };
+  const cash = { price: num(input.cash?.price, DEFAULT_STAR_SETTINGS.cash.price, 0, 1e7), min: num(input.cash?.min, DEFAULT_STAR_SETTINGS.cash.min, 1, 100000) };
+  return { prices, giftDays: num(input.giftDays, DEFAULT_STAR_SETTINGS.giftDays, 1, 366), cash };
 }
 
 // 16 belgi: adashtiradigan harflarsiz (0/O, 1/I yo'q) — 32^16 ≈ 10^24 ta variant, taxmin qilib bo'lmaydi
@@ -96,7 +102,7 @@ CREATE TABLE IF NOT EXISTS star_tx (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   chat_id INTEGER NOT NULL,
   amount INTEGER NOT NULL,           -- + yig'ildi, − sarflandi
-  kind TEXT NOT NULL,                -- invite_join | invite_buy | buy | gift_code | gift_direct | refund | admin
+  kind TEXT NOT NULL,                -- invite_join | invite_buy | buy | gift_code | gift_direct | refund | admin | cash (naqdga olindi) | cash_back
   ref TEXT,                          -- nima uchun (do'st id, obuna, kod)
   created_at INTEGER NOT NULL
 );
@@ -250,7 +256,7 @@ export function createStarQueries(db, now) {
     if (m.kind === "profile") return { ok: one("SELECT 1 FROM drivers WHERE chat_id = ? AND profile IS NOT NULL", chatId) };
     if (m.kind === "tg_account") return { ok: one("SELECT 1 FROM tg_accounts WHERE (added_by = ? OR user_id = ?) AND COALESCE(status, 'ok') NOT IN ('logged_out', 'duplicate')", chatId, String(chatId)) };
     if (m.kind === "app") return { ok: one("SELECT 1 FROM app_devices WHERE chat_id = ?", chatId) };
-    if (m.kind === "buy") return { ok: one("SELECT 1 FROM payments WHERE chat_id = ? AND status = 'confirmed'", chatId) };
+    if (m.kind === "buy") return { ok: one("SELECT 1 FROM payments WHERE chat_id = ? AND status = 'confirmed' AND stars IS NULL", chatId) }; // yulduzcha xaridi — obuna emas
     if (m.kind === "invites") {
       const need = m.target ?? 1;
       const have = Math.min(invitedCount(chatId), need);
@@ -348,13 +354,51 @@ export function createStarQueries(db, now) {
     starSettings: settings,
     setStarSettings(input) {
       const current = settings();
-      const merged = { ...current, ...(input ?? {}), prices: { pro: { ...current.prices.pro, ...(input?.prices?.pro ?? {}) }, max: { ...current.prices.max, ...(input?.prices?.max ?? {}) } } };
+      const merged = { ...current, ...(input ?? {}), cash: { ...current.cash, ...(input?.cash ?? {}) }, prices: { pro: { ...current.prices.pro, ...(input?.prices?.pro ?? {}) }, max: { ...current.prices.max, ...(input?.prices?.max ?? {}) } } };
       const value = cleanStarSettings(merged);
       db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)").run(SETTINGS_KEY, JSON.stringify(value));
       return value;
     },
     starOffers: offers,
     starBalance: balance,
+    // Naqdga sotish sozlamasi: { price, min } (price 0 — sotilmaydi)
+    starCash: () => settings().cash,
+    // Shu odam yulduzcha sotib ola oladimi (2026-12-12, Azimjon: «sotib olishi uchun ham guruh/kanallarga a'zo va kontakt
+    // ulashgan bo'lishi kerak»). member — hozirgina tekshirilgan a'zolik (true | false | null = tekshirib bo'lmadi: unda
+    // botning oxirgi yozgani — drivers.sub_ok — ishlatiladi; u ham yo'q bo'lsa to'silmaydi).
+    // → { ok: true } | { ok: false, error: "off" | "no_user" | "phone" | "sub", missing }
+    starBuyCheck(chatId, { member = null, missing = null } = {}) {
+      if (!(settings().cash.price > 0)) return { ok: false, error: "off" };
+      const user = db.prepare("SELECT chat_id, phone, sub_ok, sub_missing, deleted_at FROM drivers WHERE chat_id = ?").get(chatId);
+      if (!user || user.deleted_at != null) return { ok: false, error: "no_user" };
+      if (!user.phone) return { ok: false, error: "phone" };
+      const isMember = member ?? (user.sub_ok == null ? null : user.sub_ok === 1);
+      if (isMember === false) {
+        let list = missing;
+        if (!list) try { list = JSON.parse(user.sub_missing ?? "[]"); } catch { list = []; }
+        return { ok: false, error: "sub", missing: Array.isArray(list) ? list : [] };
+      }
+      return { ok: true };
+    },
+    // Tasdiqlangan naqd to'lov uchun yulduzcha (plans.js decidePayment chaqiradi). Bir to'lov — bir marta. → balans | null
+    creditStarPayment(paymentId, chatId, stars) {
+      return atomic(() => {
+        if (db.prepare("SELECT 1 FROM star_tx WHERE kind = 'cash' AND ref = ?").get(String(paymentId))) return null;
+        if (!userRow(chatId) || !(stars > 0)) return null;
+        tx(chatId, stars, "cash", String(paymentId));
+        return balance(chatId);
+      });
+    },
+    // Aldov aniqlandi (to'lov tasdiqlangandan keyin pul tushmagani bilindi): shu to'lov bergan yulduzchalardan balansda
+    // qolgani qaytarib olinadi (sarflab bo'lingani — yo'q). → olingan son
+    revokeStarPayment(paymentId, chatId) {
+      return atomic(() => {
+        const given = db.prepare("SELECT COALESCE(SUM(amount), 0) AS n FROM star_tx WHERE kind IN ('cash', 'cash_back') AND ref = ?").get(String(paymentId)).n;
+        const take = Math.min(given, Math.max(0, balance(chatId)));
+        if (take > 0) tx(chatId, -take, "cash_back", String(paymentId));
+        return take;
+      });
+    },
 
     // Yulduzcha qo'shish / ayirish (taklif mukofoti, boshqaruv markazi). told — odamga yoziladigan yangilik (bo'lsa)
     addStars(chatId, amount, kind, ref = null, told = null) {
@@ -381,6 +425,7 @@ export function createStarQueries(db, now) {
         balance: balance(chatId),
         offers: offers(),
         giftDays: settings().giftDays,
+        cash: settings().cash,
         history: db.prepare("SELECT id, amount, kind, ref, created_at FROM star_tx WHERE chat_id = ? ORDER BY id DESC LIMIT 20").all(chatId)
           .map((r) => ({ id: r.id, amount: r.amount, kind: r.kind, at: r.created_at, ref: r.kind === "buy" ? r.ref : null })),
         gifts: db.prepare("SELECT * FROM star_gifts WHERE from_id = ? ORDER BY created_at DESC LIMIT 20").all(chatId).map(giftRow),

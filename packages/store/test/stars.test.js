@@ -147,3 +147,60 @@ test("yulduzcha: Max yillik sotilmaydi — narx kiritilsa ham 0 bo'lib qoladi (2
   assert.deepEqual([saved.prices.pro.year, saved.prices.max.year], [266, 0]);
   assert.equal(store.starOffers().some((o) => o.plan === "max" && o.period === "year"), false);
 });
+
+test("yulduzcha naqdga (2026-12-12): shartlar, summa → yulduzcha, faqat tasdiqdan keyin tushadi, ikki marta tushmaydi", () => {
+  let time = Date.UTC(2026, 11, 12, 7, 30);
+  const store = openStore({ file: ":memory:", now: () => time });
+  for (const id of [1, 2, 3]) store.saveDriver(id, { name: `U${id}` });
+  // Narx belgilanmagan — sotilmaydi
+  assert.equal(store.claimStarPayment({ chatId: 1, amount: 15_000 }).error, "off");
+  assert.deepEqual(store.setStarSettings({ cash: { price: 1500, min: 5 } }).cash, { price: 1500, min: 5 });
+  // Kontakt ulashmagan → yo'q; a'zo emas → yo'q
+  assert.equal(store.claimStarPayment({ chatId: 1, amount: 15_000 }).error, "phone");
+  store.saveDriver(1, { phone: "+998901112233" });
+  store.setSubscription(1, { ok: false, missing: ["@Yuk_Ekspert"] });
+  assert.deepEqual(store.claimStarPayment({ chatId: 1, amount: 15_000 }), { ok: false, error: "sub", missing: ["@Yuk_Ekspert"] });
+  // Yordamchi hozirgina tekshirdi: a'zo — bazadagi eski «a'zo emas» ustidan
+  const made = store.claimStarPayment({ chatId: 1, amount: 16_000, member: true, paidAt: "12:29 12.12.2026", txn: "S-1" });
+  assert.deepEqual([made.ok, made.payment.status, made.payment.plan, made.payment.stars, made.payment.price], [true, "asked", "stars", 10, 15_000]);
+  assert.equal(store.starBalance(1), 0, "tasdiqlanmaguncha yulduzcha yo'q");
+  assert.equal(store.claimStarPayment({ chatId: 1, amount: 15_000, member: true }).error, "open");
+  assert.equal(store.lapsePayments().length, 0);
+  // Tasdiq: yulduzcha tushadi; qayta tasdiqlab bo'lmaydi; obuna o'zgarmaydi
+  assert.equal(store.decidePayment(made.payment.id, true).status, "confirmed");
+  assert.equal(store.starBalance(1), 10);
+  assert.equal(store.decidePayment(made.payment.id, true), null);
+  assert.equal(store.creditStarPayment(made.payment.id, 1, 10), null);
+  assert.equal(store.starBalance(1), 10);
+  assert.equal(store.getDriver(1).plan, "free");
+  // Rad etilgan to'lov yulduzcha bermaydi
+  store.saveDriver(2, { phone: "+998901112244" });
+  const bad = store.claimStarPayment({ chatId: 2, amount: 150_000 }).payment;
+  assert.equal(bad.stars, 100);
+  assert.equal(store.decidePayment(bad.id, false, "pul tushmagan").status, "rejected");
+  assert.equal(store.starBalance(2), 0);
+  // Eng kamidan oz summa: so'rov yoziladi (egasi hal qiladi), narx summadan katta — bank o'zi tasdiqlamaydi
+  const small = store.claimStarPayment({ chatId: 2, amount: 3_000 }).payment;
+  assert.deepEqual([small.stars, small.price], [5, 7_500]);
+  store.addBankIncome({ msgId: 1, amount: 3_000, paidAt: time, via: "CLICK" });
+  assert.deepEqual(store.matchBankIncomes(), []);
+  // Aldov: tasdiqlangandan keyin qaytarib olish — faqat balansda qolgani
+  store.buyWithStars(1, "pro", "week"); // standart narx: 5 ⭐
+  assert.equal(store.revokeStarPayment(made.payment.id, 1), 5);
+  assert.equal(store.starBalance(1), 0);
+  assert.equal(store.revokeStarPayment(made.payment.id, 1), 0);
+});
+
+test("yulduzcha naqdga + bank: kirim mos kelsa o'zi tasdiqlanadi va yulduzcha tushadi", () => {
+  let time = Date.UTC(2026, 11, 12, 7, 30); // 12:30 Toshkent
+  const store = openStore({ file: ":memory:", now: () => time });
+  store.saveDriver(7, { name: "A", phone: "+998901112233" });
+  store.setStarSettings({ cash: { price: 1500, min: 5 } });
+  const p = store.claimStarPayment({ chatId: 7, amount: 30_000, paidAt: "12:28 12.12.2026", app: "Click" }).payment;
+  store.addBankIncome({ msgId: 9, amount: 30_000, paidAt: Date.UTC(2026, 11, 12, 7, 28), via: "CLICK P2P" });
+  const [done] = store.matchBankIncomes();
+  assert.deepEqual([done.id, done.status, done.stars], [p.id, "confirmed", 20]);
+  assert.equal(store.starBalance(7), 20);
+  assert.deepEqual(store.matchBankIncomes(), []);
+  assert.equal(store.starBalance(7), 20);
+});

@@ -7,6 +7,7 @@ export const offerName = (o) => `${PLAN[o.plan] ?? o.plan} — ${PERIOD[o.period
 const KIND = {
   invite_join: "Do'stingiz a'zo bo'ldi", invite_buy: "Do'stingiz obuna sotib oldi", mission: "Missiya bajarildi",
   buy: "Obuna olindi", gift_code: "Sovg'a kodi yaratildi", gift_direct: "Obuna sovg'a qilindi", refund: "Sovg'a kodi qaytarildi",
+  cash: "Sotib olindi", cash_back: "To'lov bekor qilindi",
 };
 const PERIOD_OF = { week: "1 hafta", month: "1 oy", year: "1 yil" };
 export function historyLine(h) {
@@ -29,3 +30,14 @@ export function inviteHint(invite) {
   }
   return `Har ${invite.per} ta do'stingiz botga birinchi marta kirib, kanal va guruhimizga a'zo bo'lsa — sizga ${invite.days} kun Pro bepul.${invite.buyDays > 0 ? ` Do'stingiz obuna sotib olsa — yana ${invite.buyDays} kun Pro.` : ""}`;
 }
+
+// Naqdga sotib olish (2026-12-12): tayyor miqdorlar va yordamchi chatiga havola (to'lov cheki o'sha yerda qabul qilinadi)
+const money = (n) => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, " ");
+export const sumText = (n) => `${money(n)} so'm`;
+export const buyAmounts = (buy) => [...new Set([buy.min, 10, 20, 50, 100].filter((n) => n >= buy.min))].sort((a, b) => a - b).slice(0, 5);
+export const buyUrl = (buy, stars) =>
+  `https://t.me/${buy.support}?text=${encodeURIComponent(`Assalomu alaykum! ${stars} ta yulduzcha sotib olmoqchiman (${sumText(stars * buy.price)}).`)}`;
+export const buyBlockText = (buy) =>
+  buy.why === "phone" ? "Sotib olish uchun avval telefon raqamingizni ulashing (Account → Telefon raqam)."
+  : buy.why === "sub" ? "Sotib olish uchun kanal va guruhimizga a'zo bo'ling, keyin botda /start ni bosing."
+  : buy.why ? "Hozircha sotib olib bo'lmaydi." : null;

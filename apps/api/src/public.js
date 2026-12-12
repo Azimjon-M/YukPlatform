@@ -863,7 +863,11 @@ export function createPublicApp({ store, env = process.env, sessions, calls = nu
     const bot = (store.getSetting("bot_username") ?? env.BOT_USERNAME ?? "").replace(/^@/, "");
     const gifts = info.gifts.map((g) => ({ ...g, text: formatStarCode(g.code), link: bot ? `https://t.me/${bot}?start=${STAR_GIFT_PREFIX}${g.code}` : null }));
     const earn = invite.enabled && invite.mode === "stars" ? { joinStars: invite.joinStars, buyStars: invite.buyStars } : null;
-    return { ...info, gifts, earn };
+    // Naqdga sotib olish: narx, shart bajarilganmi va yordamchi (Sarvar) chatiga havola — to'lov o'sha yerda qabul qilinadi
+    const support = (env.SUPPORT_USERNAME ?? "YukExperti").replace(/^@/, "").trim();
+    const check = info.cash?.price > 0 && support ? store.starBuyCheck(chatId) : null;
+    const buy = check ? { price: info.cash.price, min: info.cash.min, can: check.ok, why: check.ok ? null : check.error, missing: check.missing ?? [], support } : null;
+    return { ...info, gifts, earn, buy };
   };
   const starAnswer = (req, res, result, who = "me") => {
     if (!result.ok) return res.status(result.error === "balance" ? 409 : 400).json({ error: starErrorText(result, who), code: "stars" });

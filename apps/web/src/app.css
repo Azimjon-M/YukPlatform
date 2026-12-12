@@ -1645,6 +1645,9 @@ a.star-mission-side {
   grid-template-columns: 1fr 1fr;
   gap: 8px;
 }
+.invite-actions.star-buy {
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+}
 .invite-actions .plan-action {
   white-space: nowrap;
   text-align: center;

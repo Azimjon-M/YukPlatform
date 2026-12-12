@@ -12,7 +12,7 @@ import { USER_DAILY, agySettingsFor, cleanAgentEnv, createResponder, limitText, 
 const OWNER = "1000";
 const HOUR = 3_600_000;
 
-function setup({ replies = [] } = {}) {
+function setup({ replies = [], memberCheck = async () => ({ member: null, missing: [] }) } = {}) {
   let time = Date.UTC(2026, 10, 27, 6);
   const store = openStore({ file: ":memory:", now: () => time });
   store.setPlanSettings({ prices: { pro: 50_000, max: 120_000 }, days: 30, payInfo: "Click: 8600 0000 0000 0001 (A. A.)", holdHours: 48 });
@@ -32,7 +32,7 @@ function setup({ replies = [] } = {}) {
     return { ok: true, text: typeof next === "function" ? next(options) : (next ?? "Javob."), sessionId: "s1" };
   };
   const dir = mkdtempSync(path.join(tmpdir(), "yuk-ops-"));
-  const responder = createResponder({ client, name: "t", ownerId: OWNER, opsDir: dir, root: dir, audit: async () => {}, store, receiptsDir: path.join(dir, "receipts"), run, now: () => time });
+  const responder = createResponder({ client, name: "t", ownerId: OWNER, opsDir: dir, root: dir, audit: async () => {}, store, receiptsDir: path.join(dir, "receipts"), run, now: () => time, memberCheck });
   const say = (fromId, text, extra = {}) => responder.handle({ fromId: String(fromId), from: `@u${fromId}`, text, id: 1, bot: false, ...extra }, String(fromId));
   const settle = () => responder.idle(); // navbatlar bo'shaguncha (vaqtga bog'liq emas)
   return { store, responder, sent, files, prompts, say, settle, advance: (ms) => (time += ms), to: (id) => sent.filter(([peer]) => peer === String(id)).map(([, text]) => text) };
@@ -318,4 +318,41 @@ test("promokod: tizim tekshiradi va narxni o'zi yozadi; keyingi suhbatda narxlar
   assert.deepEqual([store.getDriver(7).plan, store.listPayments()[0].promoCode, store.listPayments()[0].status], ["pro", "DOST2027", "held"]);
   assert.match(to(OWNER).find((t) => t.startsWith("💳")), /29 000 so'm/);
   assert.equal(store.planSettingsFor(7).prices.pro, 50_000, "kod ishlatildi — keyingi to'lov odatdagi narxda");
+});
+
+test("yulduzcha sotib olish (2026-12-12): raqam va a'zolik sharti; yulduzcha faqat tasdiqdan keyin; ban — qaytarib olinadi", async () => {
+  const block = 'Chekni qabul qildim.\n<<TOLOV>>{"plan":"stars","period":null,"app":"Click","amount":30000,"time":"12:10 12.12.2026","txn":"X1","sure":true,"why":"Click, muvaffaqiyatli"}<</TOLOV>>';
+  let member = false;
+  const { store, say, settle, to, prompts } = setup({ replies: [block, block, block, "Ha."], memberCheck: async () => ({ member, missing: member ? [] : ["@Yuk_Ekspert"] }) });
+  store.setStarSettings({ cash: { price: 1500, min: 5 } });
+  store.saveDriver(7, { name: "Ali", role: "haydovchi" });
+  // 1) raqam ulashmagan
+  await say(7, "yulduzcha oldim", { receipt: "receipts/7/1.jpg" });
+  await settle();
+  assert.match(to(7).at(-1), /telefon raqamingizni botga ulashing/);
+  assert.equal(store.listPayments().length, 0);
+  assert.match(prompts.at(-1).system, /1 ⭐ = 1 500 so'm/);
+  // 2) raqam bor, lekin kanalga a'zo emas — chek saqlanib turadi
+  store.saveDriver(7, { phone: "+998901112233" });
+  await say(7, "tayyor");
+  await settle();
+  assert.match(to(7).at(-1), /a'zo bo'lishingiz kerak: @Yuk_Ekspert/);
+  assert.equal(store.listPayments().length, 0);
+  // 3) a'zo bo'ldi — so'rov yoziladi, yulduzcha hali yo'q
+  member = true;
+  await say(7, "a'zo bo'ldim");
+  await settle();
+  assert.match(to(7).at(-1), /Chekingiz qabul qilindi: 20 ⭐/);
+  assert.equal(store.starBalance(7), 0);
+  assert.match(to(OWNER).join("\n"), /To'lov #1 — .*20 ⭐ yulduzcha, 30 000 so'm[\s\S]*Yulduzcha hali BERILMADI/);
+  // Egasi tasdiqladi — tushdi
+  await say(OWNER, "/tolov 1 ha");
+  await settle();
+  assert.equal(store.starBalance(7), 20);
+  assert.match(to(7).at(-1), /^✅ To'lovingiz tasdiqlandi\. 20 ⭐ hisobingizga tushdi — balansingiz: 20 ⭐/);
+  assert.equal(store.getDriver(7).plan, "free");
+  // Keyin pul tushmagani bilindi
+  await say(OWNER, "/tolov 1 ban");
+  await settle();
+  assert.equal(store.starBalance(7), 0);
 });

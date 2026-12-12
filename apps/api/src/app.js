@@ -689,6 +689,8 @@ export function createApp({
       const user = store.getDriver(before.chatId);
       for (const other of store.listPayments({ status: "open", chatId: before.chatId })) store.decidePayment(other.id, false, reason);
       if (user && user.plan !== "free") store.saveDriver(before.chatId, { plan: "free", why: "admin" });
+      // Yulduzcha xaridi tasdiqlangan bo'lsa — balansda qolgan o'sha yulduzchalar ham qaytarib olinadi
+      if (before.stars != null) store.revokeStarPayment?.(id, before.chatId);
       if (user && !isAdmin(user, parseAdminIds(env.ADMIN_IDS))) {
         store.banDriver(before.chatId, { reason });
         banned = true;

@@ -13,6 +13,7 @@
 //   lapsed    — held, lekin egasi muddatida tasdiqlamadi — avvalgi obunasi qaytarildi (egasi keyin ham tasdiqlashi mumkin).
 // notified — oxirgi aytilgan holat (yordamchi foydalanuvchiga va egasiga yozadi; ikki marta yozmaslik uchun).
 import { PLAN_FEATURES_MAX, PLAN_FEATURE_LEN } from "@yuk/shared";
+import { starsForCash } from "./stars.js";
 import { activeDiscount, applyDiscount, userCodeDiscount } from "./promos.js";
 
 const HOUR = 60 * 60 * 1000;
@@ -130,6 +131,7 @@ export function migratePlans(db) {
   const pay = db.prepare("PRAGMA table_info(payments)").all().map((c) => c.name);
   if (!pay.includes("txn")) db.exec("ALTER TABLE payments ADD COLUMN txn TEXT");
   if (!pay.includes("paid_at")) db.exec("ALTER TABLE payments ADD COLUMN paid_at TEXT");
+  if (!pay.includes("stars")) db.exec("ALTER TABLE payments ADD COLUMN stars INTEGER"); // yulduzcha xaridi (plan = 'stars'); NULL — obuna to'lovi
   if (!pay.includes("promo_code")) db.exec("ALTER TABLE payments ADD COLUMN promo_code TEXT"); // shu kod narxi bilan to'langan
   // Avvaldan berilgan muddatli obunalar (plan_days ustuni bo'lmagan): oxirgi tasdiqlangan / held to'lov kunini yozish
   db.exec(`UPDATE drivers SET plan_days = (
@@ -153,6 +155,7 @@ const paymentRow = (row) =>
     reason: row.reason ?? null,
     txn: row.txn ?? null,
     paidAt: row.paid_at ?? null,
+    stars: row.stars ?? null, // yulduzcha xaridi: nechta (obuna to'lovida null)
     promoCode: row.promo_code ?? null,
     bankIncome: row.bank_income ?? null, // shu bank kirimi bilan o'zi tasdiqlangan (bank.js)
     payApp: row.pay_app ?? null, // chekdagi to'lov ilovasi (Sarvar o'qigan)
@@ -256,6 +259,29 @@ export function createPlanQueries(db, now) {
       return { ok: true, payment: { ...get(Number(id)), dupOf: dup?.id ?? null } };
     },
 
+    // Yulduzcha xaridi (stars.js; 2026-12-12). Obunadan farqi: yulduzcha HECH QACHON oldindan berilmaydi (held yo'q) —
+    // u darhol sarflanishi yoki sovg'a qilinishi mumkin, qaytarib bo'lmaydi; faqat to'lov tasdiqlanganda (egasi yoki bank
+    // kirimi — bank.js) tushadi. Nechta yulduzcha — to'langan summaga qarab (starsForCash); eng kamiga yetmasa ham so'rov
+    // yoziladi (egasi hal qiladi), lekin bank uni o'zi tasdiqlamaydi (price > amount).
+    // member / missing — a'zolikning yangi tekshiruvi (yordamchi Bot API orqali so'raydi), starBuyCheck ga uzatiladi.
+    // → { ok: true, payment } | { ok: false, error: "off" | "no_user" | "phone" | "sub" | "open", missing?, payment? }
+    claimStarPayment({ chatId, amount = null, receipt = null, note = null, txn = null, paidAt = null, app = null, member = null, missing = null }) {
+      const check = this.starBuyCheck(chatId, { member, missing });
+      if (!check.ok) return check;
+      const open = db.prepare("SELECT id FROM payments WHERE chat_id = ? AND status IN ('held', 'asked') ORDER BY id DESC").get(chatId);
+      if (open) return { ok: false, error: "open", payment: get(open.id) };
+      const cash = this.starCash();
+      const paid = Number.isFinite(Number(amount)) && Number(amount) > 0 ? Math.round(Number(amount)) : null;
+      const stars = Math.max(starsForCash(cash, paid), cash.min);
+      const code = txn ? String(txn).replace(/\s+/g, "").slice(0, 60) || null : null;
+      const dup = code ? db.prepare("SELECT id FROM payments WHERE txn = ? AND status <> 'rejected' ORDER BY id LIMIT 1").get(code) : null;
+      const id = db
+        .prepare("INSERT INTO payments (chat_id, plan, days, stars, amount, price, status, receipt, note, created_at, txn, paid_at, pay_app) VALUES (?, 'stars', 0, ?, ?, ?, 'asked', ?, ?, ?, ?, ?, ?)")
+        .run(chatId, stars, paid, stars * cash.price, receipt, note ? String(note).slice(0, 500) : null, now(), code, paidAt ? String(paidAt).slice(0, 40) : null, app ? String(app).slice(0, 40) : null)
+        .lastInsertRowid;
+      return { ok: true, payment: { ...get(Number(id)), dupOf: dup?.id ?? null } };
+    },
+
     // Yangi muddat oxiri: shu obuna hali amalda bo'lsa — ustiga qo'shiladi. Xuddi shu obuna SOVG'A sifatida turgan bo'lsa —
     // pulli muddat sovg'a tugagandan boshlanadi (sovg'a paytida to'lagan odam sovg'a kunlarini yo'qotmasin)
     planEnd(user, plan, days, time = now()) {
@@ -269,6 +295,21 @@ export function createPlanQueries(db, now) {
       const p = db.prepare("SELECT * FROM payments WHERE id = ?").get(id);
       if (!p || ["confirmed", "rejected"].includes(p.status)) return null;
       const time = now();
+      if (p.stars != null) {
+        // Yulduzcha xaridi: holat va yulduzcha bitta tranzaksiyada (yarmida uzilsa — ikkalasi ham yo'q, qayta tasdiqlanadi)
+        const own = !db.isTransaction;
+        if (own) db.exec("BEGIN IMMEDIATE");
+        try {
+          db.prepare("UPDATE payments SET status = ?, decided_at = ?, reason = ? WHERE id = ?").run(ok ? "confirmed" : "rejected", time, reason ? String(reason).slice(0, 500) : null, id);
+          if (ok) this.creditStarPayment(id, p.chat_id, p.stars);
+          if (own) db.exec("COMMIT");
+        } catch (error) {
+          if (own) db.exec("ROLLBACK");
+          throw error;
+        }
+        if (ok && p.bank_income == null) this.spendBankIncome?.(id);
+        return get(id);
+      }
       if (ok) {
         // asked / lapsed — obuna shu paytda yoqiladi; held — allaqachon yoqilgan
         if (p.status !== "held") {

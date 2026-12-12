@@ -21,6 +21,10 @@ const START_RE = new RegExp(`^/start(?:@\\w+)?\\s+${STAR_GIFT_PREFIX}([A-Za-z0-9
 export const giftFromStart = (text) => START_RE.exec(String(text ?? "").trim())?.[1]?.toUpperCase() ?? null;
 
 // /yulduz oynasi. info — store.starInfo, invite — store.inviteStats. → { text, keyboard }
+// Naqdga sotib olish yordamchi akkaunt (Sarvar) chatida: chekni u qabul qiladi (collector opsResponder.js)
+const STAR_SUPPORT = (process.env.SUPPORT_USERNAME ?? "YukExperti").replace(/^@/, "").trim();
+const sumText = (n) => `${String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, " ")} so'm`;
+
 export function starScreen(info, invite) {
   const lines = [`⭐ <b>Yulduzchalaringiz: ${info.balance}</b>`, ""];
   if (invite?.enabled && invite.mode === "stars") {
@@ -32,6 +36,7 @@ export function starScreen(info, invite) {
   if (info.offers.length) {
     lines.push("<b>Nimaga almashtiriladi:</b>", ...info.offers.map((o) => `• ${offerName(o)} — <b>${o.stars} ⭐</b>`), "", "Obunani o'zingizga olasiz yoki do'stingizga sovg'a qilasiz.");
   } else lines.push("Yulduzchaga obuna almashtirish hozircha yoqilmagan — yig'ib turing.");
+  if (info.cash?.price > 0) lines.push("", `<b>Sotib olish:</b> 1 ⭐ = ${sumText(info.cash.price)} (eng kami ${info.cash.min} ⭐)${STAR_SUPPORT ? ` — @${STAR_SUPPORT} ga yozing: to'lab, chekni yuborasiz, tasdiqlangach yulduzchalar hisobingizga tushadi.` : "."}`);
   const todo = (info.missions ?? []).filter((m) => !m.done);
   if (info.earned?.length) lines.push("", ...info.earned.map((e) => `🎉 Missiya bajarildi: ${esc(e.title)} — <b>+${e.stars} ⭐</b>`));
   if (todo.length) lines.push("", "<b>🎯 Missiyalar:</b>", ...todo.map((m) => `• ${esc(m.title)} — <b>+${m.stars} ⭐</b>${m.need ? ` (${m.have}/${m.need})` : ""}`));
@@ -40,6 +45,7 @@ export function starScreen(info, invite) {
   const keyboard = new InlineKeyboard();
   if (info.offers.length) keyboard.text("🛒 Obuna olish", "st:buy").text("🎁 Sovg'a qilish", "st:gift").row();
   keyboard.text("🔑 Sovg'a kodini kiritish", "st:code");
+  if (info.cash?.price > 0 && STAR_SUPPORT) keyboard.row().url("💳 Yulduzcha sotib olish", `https://t.me/${STAR_SUPPORT}?text=${encodeURIComponent("Assalomu alaykum! Yulduzcha sotib olmoqchiman.")}`);
   return { text: lines.join("\n"), keyboard };
 }
 
