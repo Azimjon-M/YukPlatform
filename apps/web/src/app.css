@@ -1669,34 +1669,19 @@ a.star-mission-side {
   background: rgba(255, 170, 0, 0.14);
 }
 
-/* Yulduzcha jo'natish formasi: yorliq tepada, maydon ostida, tugma alohida (Azimjon, 2026-12-12) */
+/* Yulduzcha jo'natish formasi: tayyor .ctrl maydonlari (yorliq tepada), tugma maydondan ajratilgan (Azimjon, 2026-12-12) */
 .star-send {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
   margin-bottom: 12px;
 }
-.star-send-field {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.star-send-label {
-  font-size: 14px;
-  font-weight: 600;
-}
-.star-send-field input {
-  width: 100%;
-  box-sizing: border-box;
-}
-.star-send-note {
-  color: var(--hint);
-  font-size: 12.5px;
-}
-.star-send-note.bad {
-  color: var(--danger, #d33);
-  font-weight: 600;
+.star-send .ctrl:first-child {
+  margin-top: 4px;
 }
 .star-send-btn {
-  margin-top: 4px;
+  display: block;
+  width: 100%;
+  margin-top: 16px;
+}
+.ctrl-label .ctrl-bad {
+  background: color-mix(in srgb, #d33 14%, transparent);
+  color: #d33;
 }

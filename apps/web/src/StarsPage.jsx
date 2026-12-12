@@ -130,16 +130,17 @@ export function StarsPage({ stars, setStars, focus, onMe }) {
       {stars.send && (
         <Section id="yulduz-jonat" title="📤 Yulduzcha jo'natish" hint={`Boshqa foydalanuvchiga — kamida ${sendMin} ⭐.`}>
           <form className="star-send" onSubmit={sendTo}>
-            <label className="star-send-field">
-              <span className="star-send-label">Kimga</span>
+            <label className="ctrl">
+              <span className="ctrl-label">Kimga</span>
               <input value={sendTarget} onChange={(e) => setSendTarget(e.target.value)} placeholder="@username yoki telefon raqami" autoCapitalize="none" autoCorrect="off" />
             </label>
-            <label className="star-send-field">
-              <span className="star-send-label">Nechta</span>
+            <label className="ctrl">
+              <span className="ctrl-label">
+                Nechta <em className={sendAmount !== "" && Number(sendAmount) < sendMin ? "ctrl-bad" : "ctrl-opt"}>eng kami {sendMin} ⭐</em>
+              </span>
               <input type="number" inputMode="numeric" min={sendMin} max={stars.balance} value={sendAmount} onChange={(e) => setSendAmount(e.target.value)} placeholder={`masalan: ${sendMin}`} />
-              <span className={`star-send-note${sendAmount !== "" && Number(sendAmount) < sendMin ? " bad" : ""}`}>Eng kami {sendMin} ⭐</span>
             </label>
-            <button type="submit" className="secondary plan-action star-send-btn" disabled={busy || !sendTarget.trim() || !(Number(sendAmount) >= sendMin) || Number(sendAmount) > stars.balance}>
+            <button type="submit" className="primary star-send-btn" disabled={busy || !sendTarget.trim() || !(Number(sendAmount) >= sendMin) || Number(sendAmount) > stars.balance}>
               📤 Jo'natish
             </button>
           </form>
