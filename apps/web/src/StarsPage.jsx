@@ -20,7 +20,12 @@ export function StarsPage({ stars, setStars, focus, onMe }) {
   const [note, setNote] = useState(null); // { ok, text }
   const [copied, setCopied] = useState(null);
   useEffect(() => {
-    if (focus !== "earn") return window.scrollTo(0, 0);
+    // Effekt hech narsa qaytarmasin: Telegram Android'da window.scrollTo qiymat qaytaradi — React uni «tozalash
+    // funksiyasi» deb chaqirib, sahifadan chiqishda yiqilardi («l is not a function», 2026-12-12)
+    if (focus !== "earn") {
+      window.scrollTo(0, 0);
+      return undefined;
+    }
     const timer = setTimeout(() => {
       const el = document.getElementById(EARN_ID);
       if (!el) return;
