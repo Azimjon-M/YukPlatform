@@ -477,7 +477,13 @@ test("adminlar: egasi tayinlaydi, admin o'z logini bilan kiradi, «Adminlar» un
     assert.ok(log.some((r) => r.login === "sardor" && r.status === 403), "rad etilgan urinish ham yoziladi");
     const only = (await call("GET", "/api/admin-log?login=sardor", { ...asOwner })).body.items;
     assert.ok(only.length > 0 && only.every((r) => r.login === "sardor"));
-    assert.equal((await call("GET", "/api/admins", asOwner)).body.items[0].actions > 0, true);
+    const listed = (await call("GET", "/api/admins", asOwner)).body;
+    assert.equal(listed.items[0].actions > 0, true);
+    // Egasi ham ro'yxatda: logini, ishlari soni, oxirgi kirishi; jurnalni faqat o'zi bo'yicha ham ko'ra oladi
+    assert.equal(listed.owner, "egasi");
+    assert.ok(listed.ownerStats.actions > 0 && listed.ownerStats.lastLoginAt > 0);
+    const own = (await call("GET", "/api/admin-log?role=owner", { ...asOwner })).body.items;
+    assert.ok(own.length > 0 && own.every((r) => r.role === "owner"));
 
     // Admin o'z parolini almashtiradi — o'zi kirgan holda qoladi
     const changed = await call("POST", "/api/password", { ...asAdmin, body: { oldPassword: "sardor-parol-1", password: "sardor-parol-2", repeat: "sardor-parol-2" } });

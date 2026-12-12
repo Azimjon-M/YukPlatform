@@ -90,9 +90,16 @@ export function createAdminAccounts(db, now = Date.now) {
       if (Math.random() < 0.02) db.prepare("DELETE FROM admin_log WHERE at < ?").run(now() - ADMIN_LOG_KEEP_DAYS * DAY);
     },
     // Yangi → eski. login — bitta odamniki; before — sahifalash (shu id dan eskilari)
-    adminLog({ login = null, before = null, limit = 100 } = {}) {
+    // Egasining o'zi haqida (ro'yxatda u ham ko'rinsin): ishlari soni, oxirgi ishi va oxirgi kirishi
+    ownerLogStats() {
+      const r = db.prepare("SELECT COUNT(*) AS actions, MAX(at) AS last_action_at, MAX(CASE WHEN path = '/login' THEN at END) AS last_login_at FROM admin_log WHERE role = 'owner'").get();
+      return { actions: r.actions, lastActionAt: r.last_action_at ?? null, lastLoginAt: r.last_login_at ?? null };
+    },
+    // role: "owner" — faqat egasining ishlari (logini o'zgargan bo'lsa ham hammasi)
+    adminLog({ login = null, role = null, before = null, limit = 100 } = {}) {
       const where = [];
       const args = [];
+      if (role === "owner" || role === "admin") where.push("role = ?"), args.push(role);
       if (login) where.push("login = ?"), args.push(String(login));
       if (before) where.push("id < ?"), args.push(Number(before));
       const size = Math.min(Math.max(Number(limit) || 100, 1), 500);

@@ -281,7 +281,7 @@ export function createApp({
     if (!Number.isSafeInteger(id) || id <= 0) throw httpError(400, "Admin raqami noto'g'ri");
     return id;
   };
-  api.get("/admins", ownerOnly, (req, res) => res.json({ items: store.listAdmins(), owner: guard?.enabled ? guard.currentLogin() : null }));
+  api.get("/admins", ownerOnly, (req, res) => res.json({ items: store.listAdmins(), owner: guard?.enabled ? guard.currentLogin() : null, ownerStats: store.ownerLogStats() }));
   api.post("/admins", ownerOnly, (req, res) => {
     if (!guard?.enabled) throw httpError(503, "Kirish tizimi yoqilmagan");
     const answer = guard.createAdmin({ login: req.body?.login ?? req.body?.username, name: req.body?.name, password: req.body?.password });
@@ -306,7 +306,7 @@ export function createApp({
     res.json({ ok: true });
   });
   // Ish jurnali: ?login=…&before=<id>&limit=…
-  api.get("/admin-log", ownerOnly, (req, res) => res.json(store.adminLog({ login: req.query.login || null, before: req.query.before || null, limit: req.query.limit || 100 })));
+  api.get("/admin-log", ownerOnly, (req, res) => res.json(store.adminLog({ login: req.query.login || null, role: req.query.role || null, before: req.query.before || null, limit: req.query.limit || 100 })));
 
   // Jonli yangilanish: ochiq sahifaga «drivers o'zgardi» kabi xabarlar (SSE, live.js). Ma'lumotning o'zi — oddiy GET'larda
   api.get("/live", (req, res) => changes.handler(req, res));

@@ -113,16 +113,41 @@ function AdminRow({ admin, onChanged, onPick, picked }) {
   );
 }
 
-function LogCard({ login, onClear }) {
+// Egasining o'zi — ro'yxat boshida (Azimjon, 2026-12-12: «men o'zimni ham ko'rishni istayman»). Uni to'xtatib yoki
+// o'chirib bo'lmaydi; login va parol — yon paneldagi «Hisob» da
+function OwnerRow({ login, stats, onPick, picked }) {
+  return (
+    <li className="row-item admin-row">
+      <div className="row-main">
+        <strong>
+          {login} <Badge tone="good">👑 Egasi (siz)</Badge>
+        </strong>
+        <div className="muted small">
+          oxirgi kirish: {stats?.lastLoginAt ? formatDateTime(stats.lastLoginAt) : "jurnalda yo'q"} · {stats?.actions ?? 0} ta ish
+          {stats?.lastActionAt ? ` (oxirgisi ${formatDateTime(stats.lastActionAt)})` : ""} · login va parol — «Hisob» da
+        </div>
+      </div>
+      <div className="admin-actions">
+        <Button onClick={() => onPick(picked ? null : OWNER)}>{picked ? "Hamma ishlar" : "Ishlarim"}</Button>
+      </div>
+    </li>
+  );
+}
+const OWNER = { owner: true }; // jurnal filtri: faqat egasining ishlari
+
+function LogCard({ login: pickedWho, onClear }) {
+  const ownerOnly = pickedWho === OWNER;
+  const login = ownerOnly ? null : pickedWho;
+  const who = ownerOnly ? { role: "owner" } : { login: login ?? "" };
   const [older, setOlder] = useState([]);
   const [more, setMore] = useState(null);
   const [busy, setBusy] = useState(false);
-  const state = useApi(() => get("/api/admin-log", { login: login ?? "", limit: 100 }).then((data) => (setOlder([]), setMore(null), data)), [login], { interval: 30_000 });
+  const state = useApi(() => get("/api/admin-log", { ...who, limit: 100 }).then((data) => (setOlder([]), setMore(null), data)), [pickedWho], { interval: 30_000 });
 
   async function loadMore(lastId) {
     setBusy(true);
     try {
-      const next = await get("/api/admin-log", { login: login ?? "", limit: 100, before: lastId });
+      const next = await get("/api/admin-log", { ...who, limit: 100, before: lastId });
       setOlder((list) => [...list, ...next.items]);
       setMore(next.more);
     } finally {
@@ -131,7 +156,7 @@ function LogCard({ login, onClear }) {
   }
 
   return (
-    <Card title={login ? `📜 Ish jurnali — ${login}` : "📜 Ish jurnali — hamma"} actions={login ? <Button onClick={onClear}>Hammasini ko'rsatish</Button> : null}>
+    <Card title={ownerOnly ? "📜 Ish jurnali — siz" : login ? `📜 Ish jurnali — ${login}` : "📜 Ish jurnali — hamma"} actions={pickedWho ? <Button onClick={onClear}>Hammasini ko'rsatish</Button> : null}>
       <Async state={state}>
         {(data) => {
           const items = [...data.items, ...older];
@@ -202,18 +227,14 @@ export function AdminsPage() {
           {(data) => (
             <>
               <AddAdmin onAdded={() => state.reload()} />
-              <Card title={`Adminlar (${data.items.length})`} actions={data.owner ? <Badge tone="neutral">👑 Egasi: {data.owner}</Badge> : null}>
-                {data.items.length === 0 ? (
-                  <Empty title="Hali admin tayinlanmagan">
-                    <p>Hozir panelga faqat siz kirasiz.</p>
-                  </Empty>
-                ) : (
-                  <ul className="rows">
-                    {data.items.map((admin) => (
-                      <AdminRow key={admin.id} admin={admin} onChanged={() => state.reload()} onPick={setPicked} picked={picked === admin.login} />
-                    ))}
-                  </ul>
-                )}
+              <Card title={`Panelga kira oladiganlar (${data.items.length + 1})`}>
+                <ul className="rows">
+                  <OwnerRow login={data.owner ?? "—"} stats={data.ownerStats} onPick={setPicked} picked={picked === OWNER} />
+                  {data.items.map((admin) => (
+                    <AdminRow key={admin.id} admin={admin} onChanged={() => state.reload()} onPick={setPicked} picked={picked === admin.login} />
+                  ))}
+                </ul>
+                {data.items.length === 0 && <p className="muted small">Hali admin tayinlanmagan — hozir panelga faqat siz kirasiz.</p>}
               </Card>
             </>
           )}
