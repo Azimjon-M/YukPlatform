@@ -2,8 +2,8 @@
 // yozadigan, obunani tanlab pulni Click qilib chek tashlasa…»). Oddiy brauzerdan parametrsiz kelgan odamga ko'rsatiladi;
 // Telegram Mini App (manzilida ?t=, ?v=… yoki #tgWebAppData) — ilovaning o'zi (public.js).
 // Bitta HTML, tashqi fayllarsiz. Narx / muddat / rekvizit — boshqaruv markazidagi sozlamadan (store.planSettings),
-// obuna imkoniyatlari — @yuk/shared PLANS dan: qoida o'zgarsa sahifa ham o'zgaradi.
-import { PLANS } from "@yuk/shared";
+// obuna tavsifi (kartadagi bandlar) ham o'sha sozlamadan (settings.features, 2026-12-12); bo'sh bo'lsa — @yuk/shared standarti.
+import { PLANS, planFeatures } from "@yuk/shared";
 
 export const esc = (text) => String(text ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const sum = (n) => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, " ");
@@ -113,11 +113,6 @@ export function headTags({ title, description, path = "/", site = {}, jsonLd = [
 <meta name="color-scheme" content="light dark">${site.google ? `\n<meta name="google-site-verification" content="${esc(site.google)}">` : ""}${site.yandex ? `\n<meta name="yandex-verification" content="${esc(site.yandex)}">` : ""}${ld ? `\n${ld}` : ""}`;
 }
 
-const FEATURES = {
-  free: [`Ochiq guruhlardagi yuk e'lonlari — ~30 soniyada`, "Filtr: transport turi va viloyatlar", `${PLANS.free.maxSources} tagacha guruh tanlash`, "Mini App va Android ilova", "Yordamchiga kuniga 3 ta savol"],
-  pro: ["Free'dagi hammasi", "Ovozli e'lonlar (matnga o'girilgan)", "O'z Telegram akkauntingizdagi yopiq guruhlar", `${PLANS.pro.maxSources} tagacha guruh tanlash`, PLANS.pro.speedText, "Yordamchi 24/7: kuniga 20 ta xabar, muammoingiz egasiga yetkaziladi"],
-  max: ["Pro'dagi hammasi", "Hamma yopiq guruhlardagi e'lonlar", `${PLANS.max.maxSources} tagacha guruh tanlash`, PLANS.max.speedText, "Yordamchi navbatsiz: kuniga 50 ta xabar"],
-};
 
 // settings — store.planSettings(); stats — { sources, posts, sent } | null; bot / support — username'lar (@ siz); apk — ilova bormi
 export function landingPage({ settings, stats = null, bot = null, support = null, owner = null, apk = false, site = {}, regions = [] } = {}) {
@@ -141,7 +136,7 @@ export function landingPage({ settings, stats = null, bot = null, support = null
         <p class="price">${was(plan, "prices")}${esc(price(plan))} <small>${esc(per(plan))}</small></p>
         ${weekly(plan) ? `<p class="alt">yoki 7 kunga — ${was(plan, "week")}<b>${esc(weekly(plan))}</b></p>` : ""}
         ${yearly(plan) ? `<p class="alt">yoki 1 yilga — ${was(plan, "year")}<b>${esc(yearly(plan))}</b></p>` : ""}
-        <ul>${FEATURES[plan].map((f) => `<li>${esc(f)}</li>`).join("")}</ul>
+        <ul>${planFeatures(settings, plan).map((f) => `<li>${esc(f)}</li>`).join("")}</ul>
         ${plan === "free" ? (botUrl ? `<a class="btn ghost" href="${botUrl}">Botni ochish</a>` : "") : askUrl(plan) ? `<a class="btn ${plan === "pro" ? "" : "ghost"}" href="${askUrl(plan)}">${esc(PLANS[plan].name)} olish</a>` : ""}
       </article>`;
   const numbers = stats

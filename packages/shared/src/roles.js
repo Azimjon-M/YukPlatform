@@ -96,6 +96,17 @@ export const PLANS = {
     shareNote: "Jamiyatimizga va barcha / tanlangan guruhlarga darhol · o'z guruhlaringizdan 20 tasiga",
   },
 };
+// Saytdagi (yuk.gtpro.uz «Obunalar») tarif kartalarining standart tavsifi — har satr bitta «✓» band. Egasi boshqaruv
+// markazida («Obuna sozlamalari») o'zgartirsa, o'sha matn bazadan olinadi (plan_settings.features); bo'sh bo'lsa — shu.
+export const PLAN_FEATURES_MAX = 12; // bitta obunada nechta band
+export const PLAN_FEATURE_LEN = 160; // bitta band uzunligi
+export const DEFAULT_PLAN_FEATURES = {
+  free: ["Ochiq guruhlardagi yuk e'lonlari — ~30 soniyada", "Filtr: transport turi va viloyatlar", `${PLANS.free.maxSources} tagacha guruh tanlash`, "Mini App va Android ilova", "Yordamchiga kuniga 3 ta savol"],
+  pro: ["Free'dagi hammasi", "Ovozli e'lonlar (matnga o'girilgan)", "O'z Telegram akkauntingizdagi yopiq guruhlar", `${PLANS.pro.maxSources} tagacha guruh tanlash`, PLANS.pro.speedText, "Yordamchi 24/7: kuniga 20 ta xabar, muammoingiz egasiga yetkaziladi"],
+  max: ["Pro'dagi hammasi", "Hamma yopiq guruhlardagi e'lonlar", `${PLANS.max.maxSources} tagacha guruh tanlash`, PLANS.max.speedText, "Yordamchi navbatsiz: kuniga 50 ta xabar"],
+};
+// Amaldagi tavsif: bazadagi (bo'sh bo'lmasa) yoki standart
+export const planFeatures = (settings, plan) => (settings?.features?.[plan]?.length ? settings.features[plan] : (DEFAULT_PLAN_FEATURES[plan] ?? []));
 export const AGENT_DAILY_LIMIT = {
   free: PLANS.free.agentDaily,
   pro: PLANS.pro.agentDaily,

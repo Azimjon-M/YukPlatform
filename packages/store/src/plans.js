@@ -12,6 +12,7 @@
 //   rejected  — egasi rad etdi (held bo'lsa — avvalgi obunasi qaytariladi);
 //   lapsed    — held, lekin egasi muddatida tasdiqlamadi — avvalgi obunasi qaytarildi (egasi keyin ham tasdiqlashi mumkin).
 // notified — oxirgi aytilgan holat (yordamchi foydalanuvchiga va egasiga yozadi; ikki marta yozmaslik uchun).
+import { PLAN_FEATURES_MAX, PLAN_FEATURE_LEN } from "@yuk/shared";
 import { activeDiscount, applyDiscount, userCodeDiscount } from "./promos.js";
 
 const HOUR = 60 * 60 * 1000;
@@ -29,7 +30,7 @@ export const WEEK_DAYS = 7;
 export const YEAR_DAYS = 365;
 // Muddat → sozlamadagi narx guruhi (prices — oylik)
 export const PERIOD_GROUP = { week: "week", month: "prices", year: "year" };
-export const DEFAULT_PLAN_SETTINGS = { prices: { pro: 0, max: 0 }, week: { pro: 0, max: 0 }, year: { pro: 0, max: 0 }, days: 30, payInfo: "", holdHours: 48, autoGrant: true };
+export const DEFAULT_PLAN_SETTINGS = { prices: { pro: 0, max: 0 }, week: { pro: 0, max: 0 }, year: { pro: 0, max: 0 }, days: 30, payInfo: "", holdHours: 48, autoGrant: true, features: { free: [], pro: [], max: [] } };
 
 // Shu obunaning sotiladigan muddatlari: [{ period: "week" | "month" | "year", price, days }] (narxi belgilanganlari, arzonidan)
 export function planOffers(settings, plan) {
@@ -64,7 +65,18 @@ export function cleanPlanSettings(input = {}) {
     payInfo: String(input.payInfo ?? "").trim().slice(0, 500),
     holdHours: num(input.holdHours, DEFAULT_PLAN_SETTINGS.holdHours, 1, 24 * 14),
     autoGrant: input.autoGrant !== false,
+    features: cleanFeatures(input.features),
   };
+}
+
+// Saytdagi tarif tavsiflari: { free, pro, max } — har biri satrlar ro'yxati; bo'sh ro'yxat = standart matn (@yuk/shared)
+function cleanFeatures(input) {
+  const lines = (value) =>
+    (Array.isArray(value) ? value : String(value ?? "").split("\n"))
+      .map((line) => String(line ?? "").replace(/\s+/g, " ").trim().slice(0, PLAN_FEATURE_LEN))
+      .filter(Boolean)
+      .slice(0, PLAN_FEATURES_MAX);
+  return { free: lines(input?.free), pro: lines(input?.pro), max: lines(input?.max) };
 }
 
 export const PLAN_RANK = { free: 0, pro: 1, max: 2 };
@@ -178,7 +190,7 @@ export function createPlanQueries(db, now) {
     planSettingsBase: base, // boshqaruv markazidagi tahrir va chegirmani tekshirish uchun
     planSettingsFor: settingsFor, // yordamchi akkaunt shu odamga aytadigan va chekida qabul qilinadigan narxlar
     setPlanSettings(input) {
-      const value = cleanPlanSettings({ ...base(), ...input, prices: { ...base().prices, ...(input?.prices ?? {}) }, week: { ...base().week, ...(input?.week ?? {}) }, year: { ...base().year, ...(input?.year ?? {}) } });
+      const value = cleanPlanSettings({ ...base(), ...input, prices: { ...base().prices, ...(input?.prices ?? {}) }, week: { ...base().week, ...(input?.week ?? {}) }, year: { ...base().year, ...(input?.year ?? {}) }, features: { ...base().features, ...(input?.features ?? {}) } });
       db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)").run(SETTINGS_KEY, JSON.stringify(value));
       return value;
     },

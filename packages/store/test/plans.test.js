@@ -78,9 +78,9 @@ test("to'lov: tekshirib bo'lmagan / summa kam / narx belgilanmagan — darhol yo
   assert.equal(store.claimPayment({ chatId: 7, plan: "vip", amount: 1, sure: true }).error, "plan");
   assert.deepEqual(store.listPayments({ status: "open" }).map((p) => p.chatId), [8]);
 
-  assert.deepEqual(store.setPlanSettings({ prices: { pro: "70000" }, days: 0, holdHours: 24 }), { prices: { pro: 70_000, max: 120_000 }, week: { pro: 0, max: 0 }, year: { pro: 0, max: 0 }, days: 30, payInfo: "Click: 8600 …", holdHours: 24, autoGrant: true });
+  assert.deepEqual(store.setPlanSettings({ prices: { pro: "70000" }, days: 0, holdHours: 24 }), { prices: { pro: 70_000, max: 120_000 }, week: { pro: 0, max: 0 }, year: { pro: 0, max: 0 }, days: 30, payInfo: "Click: 8600 …", holdHours: 24, autoGrant: true, features: { free: [], pro: [], max: [] } });
   const fresh = openStore({ file: ":memory:" });
-  assert.deepEqual(fresh.planSettings(), { prices: { pro: 0, max: 0 }, week: { pro: 0, max: 0 }, year: { pro: 0, max: 0 }, days: 30, payInfo: "", holdHours: 48, autoGrant: true });
+  assert.deepEqual(fresh.planSettings(), { prices: { pro: 0, max: 0 }, week: { pro: 0, max: 0 }, year: { pro: 0, max: 0 }, days: 30, payInfo: "", holdHours: 48, autoGrant: true, features: { free: [], pro: [], max: [] } });
   fresh.saveDriver(1, { name: "X" });
   assert.equal(fresh.claimPayment({ chatId: 1, plan: "pro", amount: 999_999, sure: true }).payment.status, "asked", "narx belgilanmagan — egasi hal qiladi");
 });
@@ -158,4 +158,16 @@ test("yillik obuna (2026-12-12): yillik narx to'lansa — 365 kun; narxi belgila
   const cut = applyDiscount(store.planSettingsBase(), { title: "Yil", until: now() + DAY, prices: { prices: { pro: 0, max: 0 }, week: { pro: 0, max: 0 }, year: { pro: 390_000, max: 0 } } });
   assert.equal(cut.year.pro, 390_000);
   assert.equal(cut.discount.base.year.pro, 490_000);
+});
+
+test("sayt tarif tavsifi (2026-12-12): boshqaruv markazida yozilgan bandlar saqlanadi; bo'sh — standart matn", async () => {
+  const { planFeatures, DEFAULT_PLAN_FEATURES } = await import("@yuk/shared");
+  const store = openStore({ file: ":memory:" });
+  assert.deepEqual(planFeatures(store.planSettings(), "pro"), DEFAULT_PLAN_FEATURES.pro);
+  const saved = store.setPlanSettings({ features: { pro: ["  Birinchi   band ", "", "Ikkinchi"], max: "Bir\nIkki" } });
+  assert.deepEqual(saved.features, { free: [], pro: ["Birinchi band", "Ikkinchi"], max: ["Bir", "Ikki"] });
+  // Narxni saqlash tavsifni o'chirmaydi
+  assert.deepEqual(store.setPlanSettings({ prices: { pro: 49_000 } }).features.pro, ["Birinchi band", "Ikkinchi"]);
+  assert.deepEqual(planFeatures(store.planSettings(), "pro"), ["Birinchi band", "Ikkinchi"]);
+  assert.deepEqual(planFeatures(store.planSettings(), "free"), DEFAULT_PLAN_FEATURES.free);
 });

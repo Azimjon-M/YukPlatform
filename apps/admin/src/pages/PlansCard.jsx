@@ -2,7 +2,7 @@
 // va foydalanuvchilar yuborgan to'lov cheklari. Chekni yordamchi akkaunt qabul qiladi: ishonchli ko'rinsa obunani darhol
 // yoqadi (⏳ tasdiq kutilmoqda), bo'lmasa — so'raydi. Qaror shu yerda yoki Telegram'da (/tolov N ha|yoq) beriladi.
 import { useState } from "react";
-import { PLANS } from "@yuk/shared";
+import { DEFAULT_PLAN_FEATURES, PLANS, PLAN_FEATURES_MAX, planFeatures } from "@yuk/shared";
 import { get, post, put } from "../api.js";
 import { formatDateTime, formatNumber } from "../format.js";
 import { useApi } from "../hooks.js";
@@ -32,16 +32,22 @@ function Money({ label, value, onChange, placeholder }) {
   );
 }
 
+// Matn maydoni → bandlar. Standart matn bilan bir xil bo'lsa bo'sh yuboriladi: bazada «standart» bo'lib qoladi
+function featureLines(plan, text) {
+  const lines = String(text ?? "").split("\n").map((line) => line.trim()).filter(Boolean);
+  return lines.join("\n") === DEFAULT_PLAN_FEATURES[plan].join("\n") ? [] : lines;
+}
+
 function SettingsForm({ initial, onSaved }) {
   const notify = useToast();
-  const [form, setForm] = useState({ pro: initial.prices.pro || "", max: initial.prices.max || "", weekPro: initial.week?.pro || "", weekMax: initial.week?.max || "", yearPro: initial.year?.pro || "", days: initial.days, holdHours: initial.holdHours, payInfo: initial.payInfo, autoGrant: initial.autoGrant !== false });
+  const [form, setForm] = useState({ pro: initial.prices.pro || "", max: initial.prices.max || "", weekPro: initial.week?.pro || "", weekMax: initial.week?.max || "", yearPro: initial.year?.pro || "", featFree: planFeatures(initial, "free").join("\n"), featPro: planFeatures(initial, "pro").join("\n"), featMax: planFeatures(initial, "max").join("\n"), days: initial.days, holdHours: initial.holdHours, payInfo: initial.payInfo, autoGrant: initial.autoGrant !== false });
   const [busy, setBusy] = useState(false);
   const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
   async function save(event) {
     event.preventDefault();
     setBusy(true);
     try {
-      const saved = await put("/api/plan-settings", { prices: { pro: Number(form.pro) || 0, max: Number(form.max) || 0 }, week: { pro: Number(form.weekPro) || 0, max: Number(form.weekMax) || 0 }, year: { pro: Number(form.yearPro) || 0, max: 0 }, days: Number(form.days), holdHours: Number(form.holdHours), payInfo: form.payInfo, autoGrant: form.autoGrant });
+      const saved = await put("/api/plan-settings", { prices: { pro: Number(form.pro) || 0, max: Number(form.max) || 0 }, week: { pro: Number(form.weekPro) || 0, max: Number(form.weekMax) || 0 }, year: { pro: Number(form.yearPro) || 0, max: 0 }, features: { free: featureLines("free", form.featFree), pro: featureLines("pro", form.featPro), max: featureLines("max", form.featMax) }, days: Number(form.days), holdHours: Number(form.holdHours), payInfo: form.payInfo, autoGrant: form.autoGrant });
       notify("Saqlandi — sayt, Mini App va yordamchi shu narxlarni ko'rsatadi", "good");
       onSaved(saved);
     } catch (e) {
@@ -80,6 +86,25 @@ function SettingsForm({ initial, onSaved }) {
       <Field label="To'lov rekvizitlari (foydalanuvchiga shu matn ko'rsatiladi)" className="field-wide">
         <textarea rows="2" maxLength={500} value={form.payInfo} onChange={set("payInfo")} placeholder="Masalan: Click yoki Payme orqali 8600 **** **** 1234 kartaga (F. I.)" />
       </Field>
+      {/* Saytdagi «Obunalar» kartalari shu matndan chiziladi (bazadan o'qiladi) — Azimjon, 2026-12-12 */}
+      <div className="field-wide plan-texts">
+        <span className="plan-row-title">Saytdagi tavsif</span>
+        <span className="muted small">
+          yuk.gtpro.uz dagi obuna kartalarida chiqadi: har satr — bitta «✓» band ({PLAN_FEATURES_MAX} tagacha). Bo'sh qoldirsangiz standart matn
+          qaytadi. Bu faqat matn — haqiqiy cheklovlar (guruhlar soni, tezlik) o'zgarmaydi.
+        </span>
+        <div className="plan-texts-grid">
+          <Field label="Free">
+            <textarea rows="7" value={form.featFree} onChange={set("featFree")} />
+          </Field>
+          <Field label="⭐ Pro">
+            <textarea rows="7" value={form.featPro} onChange={set("featPro")} />
+          </Field>
+          <Field label="💎 Max">
+            <textarea rows="7" value={form.featMax} onChange={set("featMax")} />
+          </Field>
+        </div>
+      </div>
       <label className="field-wide plan-auto">
         <input type="checkbox" checked={form.autoGrant} onChange={(e) => setForm((f) => ({ ...f, autoGrant: e.target.checked }))} />{" "}
         Ishonchli ko'ringan chekda obunani darhol yoqish (o'chirilsa — har bir to'lovda obuna faqat siz tasdiqlagandan keyin yoqiladi)

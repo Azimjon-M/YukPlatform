@@ -3155,6 +3155,21 @@ a.btn {
   padding-top: 30px;
 }
 
+.plan-texts {
+  display: grid;
+  gap: 6px;
+}
+
+.plan-texts .plan-row-title {
+  padding-top: 0;
+}
+
+.plan-texts-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 10px 14px;
+}
+
 @media (max-width: 560px) {
   .plan-row {
     grid-template-columns: 1fr;
