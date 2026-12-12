@@ -124,6 +124,30 @@ export function StarsPage({ stars, setStars, focus, onMe }) {
         ))}
       </div>
 
+      {/* Bir-biriga jo'natish — sahifaning tepasida, darhol ko'rinsin (Azimjon, 2026-12-12: «Mini App dagi Yulduzcha
+          sahifasiga ham qo'sh» — pastda edi, ko'rinmagan) */}
+      {stars.send && (
+        <Section id="yulduz-jonat" title="📤 Yulduzcha jo'natish" hint={`Boshqa foydalanuvchiga — kamida ${sendMin} ⭐.`}>
+          <form onSubmit={sendTo}>
+            <label className="field">
+              <span>Kimga (@username yoki telefon)</span>
+              <input value={sendTarget} onChange={(e) => setSendTarget(e.target.value)} placeholder="@ali_uz yoki 90 123 45 67" autoCapitalize="none" autoCorrect="off" />
+            </label>
+            <label className="field">
+              <span>Nechta ⭐</span>
+              <input type="number" inputMode="numeric" min={sendMin} max={stars.balance} value={sendAmount} onChange={(e) => setSendAmount(e.target.value)} placeholder={`${sendMin} va undan ko'p`} />
+            </label>
+            <div className="account-actions">
+              <button type="submit" className="secondary plan-action" disabled={busy || !sendTarget.trim() || !(Number(sendAmount) >= sendMin) || Number(sendAmount) > stars.balance}>
+                📤 Jo'natish
+              </button>
+            </div>
+          </form>
+          <p className="hint">U bizning foydalanuvchimiz bo'lishi kerak (botga kirgan). Kuniga {stars.send.perDay} marta va jami {stars.send.starsPerDay} ⭐ gacha. Jo'natilgan yulduzcha qaytarilmaydi.</p>
+          {noteLine}
+        </Section>
+      )}
+
       {/* Naqdga sotib olish (Azimjon, 2026-12-12): to'lov yordamchi chatida — chek tasdiqlangach yulduzcha shu hisobga tushadi */}
       {stars.buy && (
         <Section id="yulduz-sotib" title="💳 Yulduzcha sotib olish" hint={`1 ⭐ = ${sumText(stars.buy.price)}`}>
@@ -218,28 +242,6 @@ export function StarsPage({ stars, setStars, focus, onMe }) {
         </form>
         {noteLine}
       </Section>
-
-      {stars.send && (
-        <Section id="yulduz-jonat" title="📤 Yulduzcha jo'natish" hint={`Boshqa foydalanuvchiga — kamida ${sendMin} ⭐.`}>
-          <form onSubmit={sendTo}>
-            <label className="field">
-              <span>Kimga (@username yoki telefon)</span>
-              <input value={sendTarget} onChange={(e) => setSendTarget(e.target.value)} placeholder="@ali_uz yoki 90 123 45 67" autoCapitalize="none" autoCorrect="off" />
-            </label>
-            <label className="field">
-              <span>Nechta ⭐</span>
-              <input type="number" inputMode="numeric" min={sendMin} max={stars.balance} value={sendAmount} onChange={(e) => setSendAmount(e.target.value)} placeholder={`${sendMin} va undan ko'p`} />
-            </label>
-            <div className="account-actions">
-              <button type="submit" className="secondary plan-action" disabled={busy || !sendTarget.trim() || !(Number(sendAmount) >= sendMin) || Number(sendAmount) > stars.balance}>
-                📤 Jo'natish
-              </button>
-            </div>
-          </form>
-          <p className="hint">U bizning foydalanuvchimiz bo'lishi kerak (botga kirgan). Kuniga {stars.send.perDay} marta va jami {stars.send.starsPerDay} ⭐ gacha. Jo'natilgan yulduzcha qaytarilmaydi.</p>
-          {noteLine}
-        </Section>
-      )}
 
       {/* Asosiy yo'l — do'st taklif qilish (Azimjon, 2026-12-12: «default qilib do'stni qo'shish … haqida bo'lsin»);
           missiyalar — uning ostida. Taklif dasturi o'chirilgan bo'lsa InviteCard hech narsa chizmaydi */}
