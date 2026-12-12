@@ -30,7 +30,7 @@ export function starScreen(info, invite) {
   if (invite?.enabled && invite.mode === "stars") {
     lines.push("<b>Qanday yig'iladi:</b>");
     if (invite.joinStars > 0) lines.push(`• Do'stingiz havolangiz bilan botga kirib, kanal va guruhimizga a'zo bo'lsa${invite.needPhone ? " va telefon raqamini ulashsa" : ""} — <b>+${invite.joinStars} ⭐</b>`);
-    if (invite.joinStars > 0 && invite.needPhone) lines.push("⚠️ <b>Muhim:</b> do'stingiz botda telefon raqamini (kontaktini) ham ulashishi shart — ulashmaguncha yulduzcha berilmaydi.");
+    if (invite.joinStars > 0 && invite.needPhone) lines.push("⚠️ Do'stingiz <b>kontaktini ulashishi shart</b>.");
     if (invite.buyStars > 0) lines.push(`• Do'stingiz obuna sotib olsa — <b>+${invite.buyStars} ⭐</b>`);
     lines.push("Havolangiz — /taklif", "");
   }

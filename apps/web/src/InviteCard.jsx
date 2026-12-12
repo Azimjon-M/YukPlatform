@@ -43,7 +43,7 @@ export function InviteCard() {
           ogohlantir — kontakt jo'natishi shart») */}
       {invite.needPhone && (
         <p className="hint invite-warn">
-          ⚠️ <b>Muhim:</b> do'stingiz botda <b>telefon raqamini (kontaktini) ham ulashishi shart</b>. Ulashmaguncha u hisobga olinmaydi va yulduzcha berilmaydi.
+          ⚠️ Do'stingiz <b>kontaktini ulashishi shart</b>.
         </p>
       )}
       {/* Havola — alohida, bir qatorda (sig'masa «…»); tugmalar qisqa: bir qatorga sig'adi (Azimjon, 2026-12-12) */}
