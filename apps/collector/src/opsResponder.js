@@ -186,7 +186,7 @@ Obuna sotib olish (foydalanuvchi so'rasa yoki chek yuborsa):
    to'lov cheki (Click, Payme, bank ilovasi)mi; holati «muvaffaqiyatli»mi; summa; sana (3 kundan eski emas); qabul qiluvchi
    yuqoridagi rekvizitga mosmi (ko'rinsa). Chek bo'lmasa (boshqa rasm) — oddiy javob ber, blok qo'shma.
 3. Chek bo'lsa, javobing OXIRIGA alohida qatorda (foydalanuvchi ko'rmaydi):
-   <<TOLOV>>{"plan":"pro|max","period":"week|month|year|null (foydalanuvchi aytgan muddat: haftalik, oylik yoki yillik)","amount":<chekdagi summa, so'mda, raqam yoki null>,"time":"<chekdagi sana va vaqt, ko'ringanidek, yoki null>","txn":"<tranzaksiya / chek raqami yoki null>","sure":true|false,"why":"egasi uchun 1 jumla: nimani ko'rding (to'lov tizimi, holati, qabul qiluvchi)"}<</TOLOV>>
+   <<TOLOV>>{"plan":"pro|max","period":"week|month|year|null (foydalanuvchi aytgan muddat: haftalik, oylik yoki yillik)","app":"<chek qaysi to'lov ilovasidan: Click, Payme, Zoomrad, Uzum va h.k., ko'rinmasa null>","amount":<chekdagi summa, so'mda, raqam yoki null>,"time":"<chekdagi sana va vaqt, ko'ringanidek, yoki null>","txn":"<tranzaksiya / chek raqami yoki null>","sure":true|false,"why":"egasi uchun 1 jumla: nimani ko'rding (to'lov tizimi, holati, qabul qiluvchi)"}<</TOLOV>>
    Egasi bank hisobidan aynan shu VAQT va SUMMAni qidiradi — ularni chekdan aniq ko'chir, taxmin qilma.
    sure:true — FAQAT hammasi aniq bo'lsa (muvaffaqiyatli to'lov, summa obuna narxidan kam emas, sana yangi, qabul qiluvchi
    mos yoki ko'rinmaydi-yu boshqa shubha yo'q). Summa kam, sana eski, rasm xira, tahrirlangandek yoki shubhali — sure:false.
@@ -725,7 +725,7 @@ To'lov: ${settings.payInfo}` : ""}`,
     }
     const result = store.claimPayment({
       chatId: Number(entry.fromId), plan: String(data.plan ?? "").toLowerCase(), amount: data.amount, receipt: receipt.path,
-      note: data.why, sure: data.sure === true, txn: data.txn ?? null, paidAt: data.time ?? null,
+      note: data.why, sure: data.sure === true, txn: data.txn ?? null, paidAt: data.time ?? null, app: data.app ?? null,
       period: /^(week|hafta)/i.test(String(data.period ?? "")) ? "week" : /^(month|oy)/i.test(String(data.period ?? "")) ? "month" : /^(year|yil)/i.test(String(data.period ?? "")) ? "year" : null,
     });
     if (!result.ok) {
@@ -858,8 +858,18 @@ To'lov: ${settings.payInfo}` : ""}`,
   async function notices() {
     if (!store) return;
     try {
+      // Bank kirimi bilan mos kelgan cheklar shu yerda o'zi tasdiqlanadi (store bank.js) — lapse'dan OLDIN
+      try {
+        store.matchBankIncomes?.();
+      } catch (error) {
+        console.error(`Bank kirimlarini solishtirib bo'lmadi: ${error.message}`);
+      }
       store.lapsePayments();
+      const bankOn = store.bankSeenSince?.(now() - 7 * 24 * 60 * 60_000) ?? false;
       for (const p of store.paymentNotices()) {
+        // Bank kuzatuvi ishlayotgan bo'lsa, yangi chek haqida egasiga 3 daqiqa kutib yoziladi: kirim xabari kelib,
+        // to'lov o'zi tasdiqlanishi mumkin — unda «tasdiqlang» degan xabar umuman kerak bo'lmaydi
+        if (bankOn && (p.status === "held" || p.status === "asked") && now() - p.createdAt < 3 * 60_000) continue;
         const label = planLabel(p.plan);
         const paid = p.amount != null ? sum(p.amount) : "summa o'qilmadi";
         const price = p.price ? ` (narx ${sum(p.price)})` : " (narx belgilanmagan)";
@@ -884,6 +894,10 @@ To'lov: ${settings.payInfo}` : ""}`,
             if (peer) await client.sendFile(peer, { file: path.resolve(root, p.receipt), caption: `Chek — to'lov #${p.id}` }).catch((e) => console.error(`Chek yuborilmadi: ${e.message}`));
           }
         } else if (p.status === "confirmed") {
+          if (p.bankIncome) {
+            const income = store.bankIncome?.(p.bankIncome);
+            await toOwner(`🏦 To'lov #${p.id} — ${who(p)} (id ${p.chatId}): ${label} ${p.days} kunga, ${paid}. Kartangizga shu pul tushgani bank xabari bilan tasdiqlandi${income ? ` (${sum(income.amount)}, ${new Date(income.paidAt).toLocaleString("ru-RU", { timeZone: "Asia/Tashkent", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}${income.via ? `, ${income.via}` : ""})` : ""} — obuna yoqildi, sizdan hech narsa kerak emas.`);
+          }
           const until = paidEnd(userOf(p.chatId), p.plan);
           await sendTo(p.chatId, `✅ To'lovingiz tasdiqlandi. ${label} obunangiz${until ? ` ${dayText(until)} gacha` : ""} amal qiladi. Rahmat!`);
         } else if (p.status === "rejected") {

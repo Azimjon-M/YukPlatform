@@ -15,6 +15,7 @@ import { createAiQueries } from "./ai.js";
 import { AUTO_PRO_SQL, createTgAccountQueries, hashPhone } from "./tgAccounts.js";
 import { createFeedQueries, migrateFeed } from "./feed.js";
 import { createPlanQueries, effectivePlan, migratePlans, planView } from "./plans.js";
+import { createBankQueries, migrateBank } from "./bank.js";
 import { createAppLoginQueries } from "./appLogins.js";
 import { createAppDeviceQueries } from "./appDevices.js";
 import { createPushQueries } from "./push.js";
@@ -34,6 +35,7 @@ export { APK_PATH, UPDATE_GRACE_MS, readRelease, releaseUpdateState, sizeText } 
 export { hashPhone, MAIN_TG_ACCOUNT, SCAN_RECHECK, TG_ACCOUNT_NAME } from "./tgAccounts.js";
 export { DEFAULT_INVITE_SETTINGS, INVITE_PREFIX, cleanInviteSettings, inviteCode, inviterOf } from "./referrals.js";
 export { PROMO_AUDIENCES, PROMO_KINDS, PROMO_TEXT_MAX, PROMO_TITLE_MAX, cleanPromo, normalizePromoCode, promoState } from "./promos.js";
+export { BANK_MATCH, payApp, pickIncome, receiptTime, tashkentMs } from "./bank.js";
 export { DEFAULT_PLAN_SETTINGS, PAID_PLANS, PAYMENT_OPEN, PERIOD_GROUP, WEEK_DAYS, YEAR_DAYS, cleanPlanSettings, pickOffer, planOffers } from "./plans.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
@@ -587,6 +589,7 @@ export function openStore({ file = DEFAULT_DB_FILE, now = () => Date.now() } = {
   db.exec(SCHEMA);
   migrate(db);
   migratePlans(db);
+  migrateBank(db);
   migrateFeed(db);
   // Qidiruv: fold(matn) LIKE fold(so'rov) — kirill/lotin va katta-kichik harf farqi yo'q (@yuk/shared searchText.js)
   db.function("fold", { deterministic: true }, (value) => (value == null ? null : foldText(value)));
@@ -662,6 +665,7 @@ export function openStore({ file = DEFAULT_DB_FILE, now = () => Date.now() } = {
     // Haydovchining tezkor rejimi: asl matn bilan kimga ketgani, «Mening guruhlarim» ro'yxati (feed.js)
     ...createFeedQueries(db, now),
     ...createPlanQueries(db, now),
+    ...createBankQueries(db, now),
     // Ilovaga bot orqali kirish kodlari (appLogins.js)
     ...createAppLoginQueries(db, now),
     // Ilova qurilmalari — ko'pi bilan 2 ta (appDevices.js)

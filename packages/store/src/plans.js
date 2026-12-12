@@ -141,6 +141,8 @@ const paymentRow = (row) =>
     txn: row.txn ?? null,
     paidAt: row.paid_at ?? null,
     promoCode: row.promo_code ?? null,
+    bankIncome: row.bank_income ?? null, // shu bank kirimi bilan o'zi tasdiqlangan (bank.js)
+    payApp: row.pay_app ?? null, // chekdagi to'lov ilovasi (Sarvar o'qigan)
     dupOf: row.dup_of ?? null, // shu tranzaksiya raqami avval ishlatilgan to'lov (claimPayment natijasida)
     holdUntil: row.hold_until ?? null,
     createdAt: row.created_at,
@@ -201,7 +203,7 @@ export function createPlanQueries(db, now) {
     // uning ustiga qo'shiladi (uzaytirish)
     // txn — chekdagi tranzaksiya raqami: avval (rad etilmagan) to'lovda ishlatilgan bo'lsa — darhol yoqilmaydi, dupOf qaytadi
     // period — foydalanuvchi aytgan muddat ("week" | "month" | "year" | null): haqiqiy muddat summaga qarab tanlanadi (pickOffer)
-    claimPayment({ chatId, plan, amount = null, receipt = null, note = null, sure = false, txn = null, paidAt = null, period = null }) {
+    claimPayment({ chatId, plan, amount = null, receipt = null, note = null, sure = false, txn = null, paidAt = null, period = null, app = null }) {
       if (!PAID_PLANS.includes(plan)) return { ok: false, error: "plan" };
       const user = db.prepare("SELECT chat_id, plan, plan_until, gift_plan, gift_until FROM drivers WHERE chat_id = ?").get(chatId);
       if (!user) return { ok: false, error: "no_user" };
@@ -225,6 +227,7 @@ export function createPlanQueries(db, now) {
         )
         .run(chatId, plan, days, paid, price, held ? "held" : "asked", receipt, note ? String(note).slice(0, 500) : null, user.plan ?? "free", user.plan_until ?? null, held ? time + holdHours * HOUR : null, time, code, paidAt ? String(paidAt).slice(0, 40) : null)
         .lastInsertRowid;
+      if (app) db.prepare("UPDATE payments SET pay_app = ? WHERE id = ?").run(String(app).slice(0, 40), Number(id));
       if (held) setPlan(chatId, plan, this.planEnd(user, plan, days, time), days);
       // Promokod: shu to'lov kodsiz narxga yetmagan-u kod narxiga yetgan bo'lsa — kod shu to'lovga «ishlatildi»
       // (to'lov rad etilsa yoki muddati o'tsa, kod yana ishlaydi — promos.js CODE_SPENT_SQL)

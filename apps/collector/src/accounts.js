@@ -147,6 +147,12 @@ export async function runAccount({ name, client, telegram, store, me = null, sou
 
   const reader = telegram.createReader(client);
   const readSources = sources ?? accountSources(store, name);
+  // Bank botining kirim xabarlari (to'lov cheklarini tasdiqlash uchun) — faqat asosiy akkauntda; .env BANK_BOT=0 — o'chiq
+  const bankBot = (process.env.BANK_BOT ?? "HUMOcardbot").trim();
+  if (main && reader.watchBank && bankBot && !/^(0|off|false)$/i.test(bankBot)) {
+    reader.watchBank({ bot: bankBot, store, log });
+    log(`🏦 Bank kirimlari kuzatilyapti (@${bankBot.replace(/^@/, "")})`);
+  }
   // Yopiq guruh rasmlari (boshqaruv markazidagi ro'yxat uchun) — sekin, bittadan
   const avatarTick = createAvatarRefresher({ reader, sources: readSources, log, now });
   // Ovozli xabar / dumaloq video → matn (Premium bo'lsa Telegram, bo'lmasa Gemini) → odatdagi navbat

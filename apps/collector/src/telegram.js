@@ -7,6 +7,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Api, TelegramClient, utils } from "telegram";
 import { NewMessage, Raw } from "telegram/events/index.js";
+import { isBankBot, parseBankIncome, takeBankMessage } from "./bank.js";
 import { Logger, LogLevel } from "telegram/extensions/Logger.js";
 import { computeCheck } from "telegram/Password.js";
 import { StringSession } from "telegram/sessions/index.js";
@@ -642,6 +643,38 @@ export function createReader(client) {
         client.removeEventHandler(handler, event);
         client.removeEventHandler(raw);
       };
+    },
+
+    // Bank botining kirim xabarlari (bank.js; faqat asosiy akkaunt). Shaxsiy chatga kelgan, ko'rinishi kirim xabariga
+    // o'xshagan xabarning yozuvchisi tekshiriladi (bot va username aynan shu bo'lsin — soxta xabardan himoya); birinchi
+    // haqiqiy xabarda botning oxirgi 30 ta xabari ham o'qiladi (collector o'chiq turgan paytdagi kirimlar). Manzil
+    // nom bo'yicha QIDIRILMAYDI (resolveUsername cheklovi) — bot o'zi yozganda Telegram uni xabar bilan birga beradi.
+    // → stop()
+    watchBank({ bot, store, log = () => {} }) {
+      const event = new NewMessage({ incoming: true });
+      const seen = new Map(); // yozgan odam id → bank botimi
+      let caughtUp = false;
+      const plain = (m, sender) => ({ id: m.id, text: m.message ?? "", out: Boolean(m.out), sender: sender ? { bot: Boolean(sender.bot), username: sender.username ?? null } : null });
+      const handler = async (update) => {
+        const m = update.message;
+        if (!m?.message || m.out || m.peerId?.className !== "PeerUser" || !parseBankIncome(m.message)) return;
+        try {
+          const id = String(m.peerId.userId);
+          let sender = null;
+          if (seen.get(id) !== false) sender = m.sender ?? (await m.getSender());
+          const ok = isBankBot(sender, bot);
+          seen.set(id, ok);
+          if (!ok) return;
+          takeBankMessage(plain(m, sender), { store, bot, log });
+          if (caughtUp) return;
+          caughtUp = true;
+          for (const old of await client.getMessages(sender, { limit: 30 })) takeBankMessage(plain(old, sender), { store, bot, log });
+        } catch (error) {
+          log(`Bank xabarini o'qib bo'lmadi — ${error?.errorMessage ?? error?.message}`);
+        }
+      };
+      client.addEventHandler(handler, event);
+      return () => client.removeEventHandler(handler, event);
     },
 
     // Guruhga a'zo bo'lish (live.js sekin, bittadan chaqiradi). → "joined" | "requested"
