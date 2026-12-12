@@ -79,7 +79,7 @@ function InviteForm({ initial, onSaved }) {
 // ⭐ Yulduzcha narxlari: necha yulduzchaga qaysi obuna (0 — sotilmaydi) va sovg'a kodining muddati
 const STAR_FIELDS = [
   ["pro", "week", "⭐ Pro — 1 hafta"], ["pro", "month", "⭐ Pro — 1 oy"], ["pro", "year", "⭐ Pro — 1 yil"],
-  ["max", "week", "💎 Max — 1 hafta"], ["max", "month", "💎 Max — 1 oy"], ["max", "year", "💎 Max — 1 yil"],
+  ["max", "week", "💎 Max — 1 hafta"], ["max", "month", "💎 Max — 1 oy"], // Max yillik yo'q (Azimjon, 2026-12-12)
 ];
 function StarForm({ initial, onSaved }) {
   const notify = useToast();

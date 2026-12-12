@@ -140,3 +140,10 @@ test("missiyalar: o'zi tekshiriladi va bir marta beriladi; havola missiyasi — 
   assert.equal(store.starBalance(1), 9, "o'chirilgan missiya yulduzchasi qoladi");
   assert.deepEqual([store.findStarUser("@ALI_uz"), store.findStarUser("1"), store.findStarUser("90 123 45 67"), store.findStarUser("@yoq_odam")], [1, null, 1, null]);
 });
+
+test("yulduzcha: Max yillik sotilmaydi — narx kiritilsa ham 0 bo'lib qoladi (2026-12-12)", () => {
+  const store = openStore({ file: ":memory:" });
+  const saved = store.setStarSettings({ prices: { pro: { year: 266 }, max: { year: 800 } } });
+  assert.deepEqual([saved.prices.pro.year, saved.prices.max.year], [266, 0]);
+  assert.equal(store.starOffers().some((o) => o.plan === "max" && o.period === "year"), false);
+});

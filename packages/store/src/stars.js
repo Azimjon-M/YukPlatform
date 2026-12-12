@@ -41,6 +41,7 @@ export function cleanStarSettings(input = {}) {
     prices[plan] = {};
     for (const period of STAR_PERIODS) prices[plan][period] = num(input.prices?.[plan]?.[period], DEFAULT_STAR_SETTINGS.prices[plan][period], 0, 1e6);
   }
+  prices.max.year = 0; // Max yillik sotilmaydi — pulga ham, yulduzchaga ham (2026-12-12, Azimjon: «katta minusga kirayapmiz»)
   return { prices, giftDays: num(input.giftDays, DEFAULT_STAR_SETTINGS.giftDays, 1, 366) };
 }
 
