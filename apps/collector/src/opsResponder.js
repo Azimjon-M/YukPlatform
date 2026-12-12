@@ -17,7 +17,7 @@ import { mkdir, readdir, readFile, unlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { Api } from "telegram";
-import { AGENT_DAILY_LIMIT, BLOCKED_TEXT, OWNER_CONTACT, PLANS, PLAN_IDS, banText, isAdmin, planOf } from "@yuk/shared";
+import { AGENT_DAILY_LIMIT, BLOCKED_TEXT, OWNER_CONTACT, PLANS, PLAN_IDS, banText, isAdmin, planFeatures, planOf } from "@yuk/shared";
 
 const CHAT_TIMEOUT_MS = Number(process.env.OPS_CLAUDE_TIMEOUT_MS) || 10 * 60_000;
 const FIX_TIMEOUT_MS = Number(process.env.OPS_FIX_TIMEOUT_MS) || 40 * 60_000;
@@ -122,6 +122,31 @@ export function starsText(cash) {
   ].join("\n");
 }
 
+// Obunalar ro'yxati — foydalanuvchiga boradigan TAYYOR matn (Azimjon, 2026-12-12: «javoblari yana qorishib ketgan»).
+// Model narxlarni o'zi terganda bitta abzasga yopishtirardi, shuning uchun u faqat PLANS_MARK yozadi, matnni KOD qo'yadi.
+export const PLANS_MARK = "<<OBUNALAR>>";
+export function plansCard(settings) {
+  const rows = (plan) =>
+    [
+      settings?.week?.[plan] ? `• Haftalik (7 kun) — ${sum(settings.week[plan])}` : null,
+      settings?.prices?.[plan] ? `• Oylik (${settings.days} kun) — ${sum(settings.prices[plan])}` : null,
+      settings?.year?.[plan] ? `• Yillik (365 kun) — ${sum(settings.year[plan])}` : null,
+    ].filter(Boolean);
+  const feats = (plan) => planFeatures(settings, plan).map((line) => `✓ ${line}`);
+  const paid = (plan, title) => {
+    const prices = rows(plan);
+    return [title, "Narxi:", ...(prices.length ? prices : ["• hali belgilanmagan"]), "Imkoniyatlari:", ...feats(plan)].join("\n");
+  };
+  return [
+    "📋 Obunalar",
+    ["🆓 Free — bepul", ...feats("free")].join("\n"),
+    paid("pro", "⭐ Pro"),
+    paid("max", "💎 Max"),
+    settings?.discount ? `🔥 Hozir chegirma — narxlar ${dayText(settings.discount.until)} gacha amal qiladi.` : null,
+    settings?.payInfo ? `💳 To'lov: ${settings.payInfo}\nTo'lagach, chek rasmini shu yerga yuboring.` : "💳 To'lov rekvizitlari hali kiritilmagan — egasi tez orada yozadi.",
+  ].filter(Boolean).join("\n\n");
+}
+
 // Obunalar haqida qabulxona biladigan faktlar (narx va rekvizit — boshqaruv markazidagi sozlamadan)
 export function plansText(settings) {
   // «15 000 so'm / 7 kun yoki 49 000 so'm / 30 kun»
@@ -133,17 +158,6 @@ export function plansText(settings) {
     ].filter(Boolean);
     return offers.length ? offers.join(" yoki ") : "narxi hali belgilanmagan — egasi aytadi";
   };
-  // Foydalanuvchiga ko'rsatiladigan tayyor ro'yxat: har narx alohida qatorda (Azimjon, 2026-12-12: «javobi bir-biriga
-  // yopishib ketgan … pro haftalik mana buncha, pro oylik mana buncha kabi aniq tushuntirsin»)
-  const table = (plan, title) => {
-    const rows = [
-      settings?.week?.[plan] ? `• Haftalik (7 kun) — ${sum(settings.week[plan])}` : null,
-      settings?.prices?.[plan] ? `• Oylik (${settings.days} kun) — ${sum(settings.prices[plan])}` : null,
-      settings?.year?.[plan] ? `• Yillik (365 kun) — ${sum(settings.year[plan])}` : null,
-    ].filter(Boolean);
-    return rows.length ? [title, ...rows].join("\n") : null;
-  };
-  const tables = [table("pro", "⭐ Pro"), table("max", "💎 Max")].filter(Boolean);
   return [
     "Obunalar:",
     "- Free (bepul): ochiq guruhlarning matnli e'lonlari, 30 tagacha guruh tanlash, yordamchiga kuniga 3 ta savol.",
@@ -155,14 +169,9 @@ export function plansText(settings) {
       : null,
     settings?.payInfo ? `To'lov: ${settings.payInfo}` : "To'lov rekvizitlari hali kiritilmagan — «egasi tez orada yozadi» de va chek so'rama.",
     `Batafsil: ${SITE}`,
-    tables.length
-      ? [
-          "",
-          "NARX SO'RALGANDA javobni AYNAN shu shaklda yoz — har narx alohida qatorda, obunalar orasida bo'sh qator, hech narsani bitta abzasga yopishtirma:",
-          tables.join("\n\n"),
-          "Farqlarini ham so'rasa — har obunaning imkoniyatlarini alohida qatorlarda («• …») yoz, obunalar orasida bo'sh qator qoldir. So'ralmagan narxni (masalan faqat Pro so'ralsa Max'ni) qo'shma.",
-        ].join("\n")
-      : null,
+    "",
+    `Foydalanuvchi obunalar, tariflar yoki narxlar haqida UMUMIY so'rasa («obunalar qanday», «narxlar», «Pro va Max farqi») — narx va imkoniyatlarni O'ZING YOZMA: javobingda alohida qatorda faqat ${PLANS_MARK} deb yoz, tizim o'sha joyga tayyor, tartibli ro'yxatni (narxlar, imkoniyatlar, to'lov) o'zi qo'yadi. Undan oldin bir qator salom, keyin bir qator savol («Qaysi biri kerak?») yozsang bo'ladi — ro'yxatni takrorlama.`,
+    "Faqat bitta aniq narsa so'ralsa (masalan «Pro oyligi qancha?») — bir-ikki qatorda o'zing javob ber, belgini ishlatma.",
   ].filter((line) => line != null).join("\n");
 }
 
@@ -944,7 +953,11 @@ To'lov: ${settings.payInfo}` : ""}`,
       }
       const promo = takeBlock(result.text, "PROMOKOD");
       const pay = takeBlock(promo.text, "TOLOV");
-      const { text, block } = takeBlock(pay.text, "TIKET");
+      const { text: rawText, block } = takeBlock(pay.text, "TIKET");
+      // Obunalar ro'yxatini kod qo'yadi — har doim bir xil, tartibli (plansCard)
+      const text = rawText.includes(PLANS_MARK)
+        ? rawText.split(PLANS_MARK).join(`\n\n${plansCard(store?.planSettingsFor?.(Number(entry.fromId)) ?? store?.planSettings?.() ?? null)}\n\n`).replace(/\n{3,}/g, "\n\n").trim()
+        : rawText;
       await reply(text);
       // Avval promokod (o'sha javobda chek ham bo'lsa — to'lov kod narxi bilan hisoblanadi)
       if (promo.block) await reply(promoCodeAnswer(entry, promo.block));

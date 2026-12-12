@@ -356,3 +356,13 @@ test("yulduzcha sotib olish (2026-12-12): raqam va a'zolik sharti; yulduzcha faq
   await settle();
   assert.equal(store.starBalance(7), 0);
 });
+
+test("obunalar ro'yxati (2026-12-12): har narx alohida qatorda, obunalar orasida bo'sh qator", async () => {
+  const { plansCard, PLANS_MARK } = await import("../src/opsResponder.js");
+  const card = plansCard({ week: { pro: 15000, max: 0 }, prices: { pro: 49000, max: 119000 }, year: { pro: 0, max: 0 }, days: 30, payInfo: "Humo 1234" });
+  assert.match(card, /⭐ Pro\nNarxi:\n• Haftalik \(7 kun\) — 15 000 so'm\n• Oylik \(30 kun\) — 49 000 so'm\nImkoniyatlari:\n✓ /);
+  assert.match(card, /\n\n💎 Max\nNarxi:\n• Oylik \(30 kun\) — 119 000 so'm\n/);
+  assert.doesNotMatch(card, /Yillik/);
+  assert.match(card, /💳 To'lov: Humo 1234/);
+  assert.equal(PLANS_MARK, "<<OBUNALAR>>");
+});
