@@ -8,7 +8,7 @@ import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import express from "express";
 import { PLAN_IDS, isAdmin, parseAdminIds } from "@yuk/shared";
-import { MAIN_TG_ACCOUNT, PROMO_DIR, tunnelUrl } from "@yuk/store";
+import { MAIN_TG_ACCOUNT, MISSION_KINDS, PROMO_DIR, tunnelUrl } from "@yuk/store";
 import { createAiTools } from "./ai.js";
 import { createAvatars } from "./avatars.js";
 import { COOKIE_NAME, createAdminAuth, requestToken } from "./adminAuth.js";
@@ -489,6 +489,36 @@ export function createApp({
   // ⭐ Yulduzchalar: narxlar (necha yulduzchaga qaysi obuna) va jami; qo'lda berish / ayirish
   api.get("/star-settings", (req, res) => res.json({ ...store.starSettings(), totals: store.starTotals() }));
   api.put("/star-settings", (req, res) => res.json({ ...store.setStarSettings(req.body ?? {}), totals: store.starTotals() }));
+  // «Yulduzchalar» sahifasi: sozlamalar, missiyalar, kimda nechta, oxirgi harakatlar
+  const starsView = () => ({
+    settings: store.starSettings(), totals: store.starTotals(), kinds: MISSION_KINDS,
+    missions: store.listMissions(), holders: store.starHolders(), log: store.starLog(),
+  });
+  api.get("/stars", (req, res) => res.json(starsView()));
+  api.post("/star-missions", (req, res) => {
+    const saved = store.saveMission(req.body ?? {});
+    if (saved.error) throw httpError(400, saved.error);
+    res.json(starsView());
+  });
+  api.patch("/star-missions/:id", (req, res) => {
+    if (!store.setMissionOn(Number(req.params.id), bool(req.body?.on, "on"))) throw httpError(404, "Missiya topilmadi");
+    res.json(starsView());
+  });
+  api.delete("/star-missions/:id", (req, res) => {
+    if (!store.deleteMission(Number(req.params.id))) throw httpError(404, "Missiya topilmadi");
+    res.json(starsView());
+  });
+  // Yulduzcha sovg'a qilish / ayirish: to — id, @username yoki telefon
+  api.post("/stars/grant", (req, res) => {
+    const chatId = store.findStarUser(req.body?.to);
+    if (!chatId) throw httpError(404, "Bunday foydalanuvchi topilmadi (id, @username yoki telefon raqami)");
+    const amount = Math.round(Number(req.body?.amount));
+    if (!Number.isFinite(amount) || amount === 0 || Math.abs(amount) > 100000) throw httpError(400, "Yulduzcha soni noto'g'ri");
+    if (amount < 0 && store.starBalance(chatId) + amount < 0) throw httpError(400, "Hisobida buncha yulduzcha yo'q");
+    const note = String(req.body?.note ?? "").trim().slice(0, 200) || null;
+    const balance = store.addStars(chatId, amount, "admin", null, { type: "earn", why: "admin", note });
+    res.json({ ...starsView(), granted: { chatId, amount, balance } });
+  });
   api.post("/drivers/:chatId/stars", (req, res) => {
     const chatId = Number(req.params.chatId);
     const amount = Math.round(Number(req.body?.amount));

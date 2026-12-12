@@ -77,6 +77,19 @@ export function starErrorText(result, who = "me") {
   return ERRORS[result.error] ?? "Bajarilmadi. Birozdan keyin qayta urinib ko'ring.";
 }
 
+// Missiyalar (2026-12-12, Azimjon: «Dashboardda … yulduzcha yig'ish uchun missiyalar kiritadigan bo'lsin»): egasi
+// boshqaruv markazida yozadi; har missiya har odamga BIR marta yulduzcha beradi. Bajarilganini tizim o'zi tekshiradi
+// (link — tekshirib bo'lmaydi: havolani ochganda beriladi).
+export const MISSION_KINDS = {
+  phone: { title: "Telefon raqamini ulashish", auto: true },
+  profile: { title: "Ro'yxatdan o'tish (filtrni to'ldirish)", auto: true },
+  tg_account: { title: "Telegram akkauntini ulash", auto: true },
+  app: { title: "Android ilovaga kirish", auto: true },
+  invites: { title: "N ta do'st taklif qilish", auto: true, target: true },
+  buy: { title: "Obuna sotib olish", auto: true },
+  link: { title: "Havolani ochish (tekshirilmaydi)", auto: false, url: true },
+};
+
 export const STARS_SQL = `
 CREATE TABLE IF NOT EXISTS star_tx (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -100,6 +113,25 @@ CREATE TABLE IF NOT EXISTS star_gifts (
   refunded_at INTEGER                -- bekor qilindi / muddati o'tdi — yulduzchalar qaytarildi
 );
 CREATE INDEX IF NOT EXISTS star_gifts_from ON star_gifts (from_id, created_at);
+CREATE TABLE IF NOT EXISTS star_missions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  kind TEXT NOT NULL,                -- MISSION_KINDS
+  title TEXT NOT NULL,
+  text TEXT,
+  stars INTEGER NOT NULL,
+  target INTEGER,                    -- invites: nechta do'st
+  url TEXT,                          -- link: qaysi havola
+  enabled INTEGER NOT NULL DEFAULT 1,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS star_mission_done (
+  mission_id INTEGER NOT NULL,
+  chat_id INTEGER NOT NULL,
+  stars INTEGER NOT NULL,
+  at INTEGER NOT NULL,
+  PRIMARY KEY (mission_id, chat_id)
+);
 CREATE TABLE IF NOT EXISTS star_news (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   chat_id INTEGER NOT NULL,
@@ -207,7 +239,111 @@ export function createStarQueries(db, now) {
     state: g.used_at != null ? "used" : g.refunded_at != null ? "refunded" : "open",
   });
 
+  // --- Missiyalar ---
+  const missionRow = (m) => ({ id: m.id, kind: m.kind, title: m.title, text: m.text ?? "", stars: m.stars, target: m.target ?? null, url: m.url ?? null, on: m.enabled === 1, createdAt: m.created_at });
+  const invitedCount = (chatId) => db.prepare("SELECT COUNT(*) AS n FROM referrals WHERE inviter_id = ? AND joined_at IS NOT NULL AND left_at IS NULL").get(chatId).n;
+  // Shart bajarilganmi. → { ok, have?, need? }
+  function missionState(m, chatId) {
+    const one = (sql, ...args) => Boolean(db.prepare(sql).get(...args));
+    if (m.kind === "phone") return { ok: one("SELECT 1 FROM drivers WHERE chat_id = ? AND phone IS NOT NULL", chatId) };
+    if (m.kind === "profile") return { ok: one("SELECT 1 FROM drivers WHERE chat_id = ? AND profile IS NOT NULL", chatId) };
+    if (m.kind === "tg_account") return { ok: one("SELECT 1 FROM tg_accounts WHERE (added_by = ? OR user_id = ?) AND COALESCE(status, 'ok') NOT IN ('logged_out', 'duplicate')", chatId, String(chatId)) };
+    if (m.kind === "app") return { ok: one("SELECT 1 FROM app_devices WHERE chat_id = ?", chatId) };
+    if (m.kind === "buy") return { ok: one("SELECT 1 FROM payments WHERE chat_id = ? AND status = 'confirmed'", chatId) };
+    if (m.kind === "invites") {
+      const need = m.target ?? 1;
+      const have = Math.min(invitedCount(chatId), need);
+      return { ok: have >= need, have, need };
+    }
+    return { ok: false }; // link — faqat claimMission (havola ochilganda)
+  }
+  const award = (m, chatId) => {
+    if (!db.prepare("INSERT OR IGNORE INTO star_mission_done (mission_id, chat_id, stars, at) VALUES (?, ?, ?, ?)").run(m.id, chatId, m.stars, now()).changes) return false;
+    tx(chatId, m.stars, "mission", String(m.id));
+    return true;
+  };
+  const findUser = (text) => {
+    const raw = String(text ?? "").trim();
+    if (/^-?\d{5,15}$/.test(raw) && !typedPhone(raw)) return db.prepare("SELECT chat_id FROM drivers WHERE chat_id = ?").get(Number(raw));
+    const username = /^@?[A-Za-z][A-Za-z0-9_]{3,31}$/.test(raw) ? raw.replace(/^@/, "").toLowerCase() : null;
+    if (username) return db.prepare("SELECT chat_id FROM drivers WHERE lower(username) = ? ORDER BY updated_at DESC LIMIT 1").get(username);
+    const phone = typedPhone(raw);
+    return phone ? db.prepare("SELECT chat_id FROM drivers WHERE phone = ? ORDER BY updated_at DESC LIMIT 1").get(phone) : null;
+  };
+
   return {
+    // Boshqaruv markazi: missiyalar ro'yxati (nechta odam bajargani bilan)
+    listMissions() {
+      return db.prepare("SELECT m.*, (SELECT COUNT(*) FROM star_mission_done d WHERE d.mission_id = m.id) AS done FROM star_missions m ORDER BY m.id").all().map((m) => ({ ...missionRow(m), done: m.done }));
+    },
+    // → { mission } | { error }
+    saveMission(input = {}) {
+      const kind = MISSION_KINDS[input.kind] ? input.kind : null;
+      const title = String(input.title ?? "").trim().slice(0, 80);
+      const text = String(input.text ?? "").trim().slice(0, 300) || null;
+      const stars = Math.round(Number(input.stars));
+      if (!kind) return { error: "Missiya turini tanlang" };
+      if (!title) return { error: "Missiya nomini yozing" };
+      if (!Number.isFinite(stars) || stars < 1 || stars > 100000) return { error: "Yulduzcha soni 1 dan katta bo'lsin" };
+      const target = MISSION_KINDS[kind].target ? Math.round(Number(input.target)) : null;
+      if (MISSION_KINDS[kind].target && !(target >= 1 && target <= 10000)) return { error: "Nechta do'st kerakligini yozing" };
+      const url = MISSION_KINDS[kind].url ? String(input.url ?? "").trim() : null;
+      if (MISSION_KINDS[kind].url && !/^https:\/\/[^\s]{4,300}$/.test(url)) return { error: "Havola https:// bilan boshlansin" };
+      const time = now();
+      const id = Number(input.id) || null;
+      if (id) {
+        if (!db.prepare("UPDATE star_missions SET kind = ?, title = ?, text = ?, stars = ?, target = ?, url = ?, updated_at = ? WHERE id = ?").run(kind, title, text, stars, target, url, time, id).changes) return { error: "Missiya topilmadi" };
+        return { mission: missionRow(db.prepare("SELECT * FROM star_missions WHERE id = ?").get(id)) };
+      }
+      const made = db.prepare("INSERT INTO star_missions (kind, title, text, stars, target, url, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run(kind, title, text, stars, target, url, time, time).lastInsertRowid;
+      return { mission: missionRow(db.prepare("SELECT * FROM star_missions WHERE id = ?").get(made)) };
+    },
+    setMissionOn(id, on) {
+      return db.prepare("UPDATE star_missions SET enabled = ?, updated_at = ? WHERE id = ?").run(on ? 1 : 0, now(), id).changes > 0;
+    },
+    // Missiya o'chadi; berilgan yulduzchalar va «kim bajargan» yozuvi qoladi (id qayta ishlatilmaydi — AUTOINCREMENT)
+    deleteMission(id) {
+      return db.prepare("DELETE FROM star_missions WHERE id = ?").run(id).changes > 0;
+    },
+    // Foydalanuvchiga: yoqilgan missiyalar holati bilan → [{ id, kind, title, text, stars, url, done, have, need }]
+    missionsFor(chatId) {
+      const done = new Set(db.prepare("SELECT mission_id FROM star_mission_done WHERE chat_id = ?").all(chatId).map((r) => r.mission_id));
+      return db.prepare("SELECT * FROM star_missions WHERE enabled = 1 ORDER BY id").all().map((m) => {
+        const state = done.has(m.id) ? { ok: true } : missionState(m, chatId);
+        return { id: m.id, kind: m.kind, title: m.title, text: m.text ?? "", stars: m.stars, url: m.url ?? null, done: done.has(m.id), have: state.have ?? null, need: state.need ?? null };
+      });
+    },
+    // O'zi tekshiriladigan missiyalar: bajarilganlari uchun yulduzcha (sahifa / /yulduz ochilganda). → [{ id, title, stars }]
+    settleMissions(chatId) {
+      if (!userRow(chatId)) return [];
+      return atomic(() => {
+        const given = [];
+        const rows = db.prepare("SELECT * FROM star_missions m WHERE enabled = 1 AND kind <> 'link' AND NOT EXISTS (SELECT 1 FROM star_mission_done d WHERE d.mission_id = m.id AND d.chat_id = ?) ORDER BY id").all(chatId);
+        for (const m of rows) if (missionState(m, chatId).ok && award(m, chatId)) given.push({ id: m.id, title: m.title, stars: m.stars });
+        return given;
+      });
+    },
+    // «Havolani ochish» missiyasi: bosilganda beriladi. → { ok, stars, balance } | { ok: false }
+    claimMission(chatId, id) {
+      return atomic(() => {
+        const m = db.prepare("SELECT * FROM star_missions WHERE id = ? AND enabled = 1").get(id);
+        if (!m || !userRow(chatId)) return { ok: false, error: "mission" };
+        if (m.kind !== "link" && !missionState(m, chatId).ok) return { ok: false, error: "not_done" };
+        if (!award(m, chatId)) return { ok: false, error: "done" };
+        return { ok: true, stars: m.stars, title: m.title, balance: balance(chatId) };
+      });
+    },
+    // Boshqaruv markazi: id / @username / telefon bo'yicha odam → chat id | null
+    findStarUser(text) {
+      return findUser(text)?.chat_id ?? null;
+    },
+    // Boshqaruv markazi: kimda nechta va oxirgi harakatlar
+    starHolders({ limit = 30 } = {}) {
+      return db.prepare("SELECT t.chat_id AS chatId, d.name, d.username, SUM(t.amount) AS balance FROM star_tx t LEFT JOIN drivers d ON d.chat_id = t.chat_id GROUP BY t.chat_id HAVING balance > 0 ORDER BY balance DESC LIMIT ?").all(limit);
+    },
+    starLog({ limit = 40 } = {}) {
+      return db.prepare("SELECT t.id, t.chat_id AS chatId, d.name, d.username, t.amount, t.kind, t.created_at AS at FROM star_tx t LEFT JOIN drivers d ON d.chat_id = t.chat_id ORDER BY t.id DESC LIMIT ?").all(limit);
+    },
     starSettings: settings,
     setStarSettings(input) {
       const current = settings();
@@ -237,12 +373,15 @@ export function createStarQueries(db, now) {
     // Account sahifasi: balans, takliflar, oxirgi harakatlar, o'zi yaratgan sovg'a kodlari
     starInfo(chatId) {
       atomic(() => expire(chatId));
+      const earned = this.settleMissions(chatId);
       return {
+        earned, // hozirgina berilgan missiya yulduzchalari (sahifa «🎉 +N ⭐» deb ko'rsatadi)
+        missions: this.missionsFor(chatId),
         balance: balance(chatId),
         offers: offers(),
         giftDays: settings().giftDays,
         history: db.prepare("SELECT id, amount, kind, ref, created_at FROM star_tx WHERE chat_id = ? ORDER BY id DESC LIMIT 20").all(chatId)
-          .map((r) => ({ id: r.id, amount: r.amount, kind: r.kind, at: r.created_at, ref: r.kind === "gift_code" || r.kind === "refund" ? null : r.ref })),
+          .map((r) => ({ id: r.id, amount: r.amount, kind: r.kind, at: r.created_at, ref: r.kind === "buy" ? r.ref : null })),
         gifts: db.prepare("SELECT * FROM star_gifts WHERE from_id = ? ORDER BY created_at DESC LIMIT 20").all(chatId).map(giftRow),
       };
     },

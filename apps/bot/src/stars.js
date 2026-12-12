@@ -8,6 +8,7 @@ import { STAR_GIFT_PREFIX, formatStarCode, starErrorText } from "@yuk/store";
 
 export const starError = starErrorText;
 
+const esc = (text) => String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const PLAN = { pro: "⭐ Pro", max: "💎 Max" };
 const PERIOD = { week: "1 hafta", month: "1 oy", year: "1 yil" };
 const dateText = (ms) => new Date(ms).toLocaleDateString("ru-RU", { timeZone: "Asia/Tashkent", day: "2-digit", month: "2-digit", year: "numeric" });
@@ -31,6 +32,9 @@ export function starScreen(info, invite) {
   if (info.offers.length) {
     lines.push("<b>Nimaga almashtiriladi:</b>", ...info.offers.map((o) => `• ${offerName(o)} — <b>${o.stars} ⭐</b>`), "", "Obunani o'zingizga olasiz yoki do'stingizga sovg'a qilasiz.");
   } else lines.push("Yulduzchaga obuna almashtirish hozircha yoqilmagan — yig'ib turing.");
+  const todo = (info.missions ?? []).filter((m) => !m.done);
+  if (info.earned?.length) lines.push("", ...info.earned.map((e) => `🎉 Missiya bajarildi: ${esc(e.title)} — <b>+${e.stars} ⭐</b>`));
+  if (todo.length) lines.push("", "<b>🎯 Missiyalar:</b>", ...todo.map((m) => `• ${esc(m.title)} — <b>+${m.stars} ⭐</b>${m.need ? ` (${m.have}/${m.need})` : ""}`));
   const open = info.gifts.filter((g) => g.state === "open");
   if (open.length) lines.push("", "<b>Ishlatilmagan sovg'a kodlaringiz:</b>", ...open.map((g) => `• <code>${formatStarCode(g.code)}</code> — ${planDays(g)}, ${dateText(g.expiresAt)} gacha`));
   const keyboard = new InlineKeyboard();
@@ -97,7 +101,7 @@ export function starNewsText(news) {
   }
   for (const n of news) {
     if (n.type === "earn" && n.why === "buy") lines.push(`🎉 Do'stingiz obuna sotib oldi — <b>+${n.stars} ⭐</b>`);
-    else if (n.type === "earn" && n.why !== "join") lines.push(n.stars > 0 ? `⭐ Sizga <b>+${n.stars} ⭐</b> berildi.` : `⭐ Hisobingizdan ${-n.stars} ⭐ yechildi.`);
+    else if (n.type === "earn" && n.why !== "join") lines.push((n.stars > 0 ? `🎁 Sizga <b>+${n.stars} ⭐</b> sovg'a qilindi!` : `⭐ Hisobingizdan ${-n.stars} ⭐ yechildi.`) + (n.note ? `\n${esc(n.note)}` : ""));
     else if (n.type === "gift") lines.push(`🎁 <b>Sizga ${planDays(n)} sovg'a qilindi!</b>${n.from ? `\nKimdan: ${n.from}` : ""}${n.until ? `\nObuna muddati: ${dateText(n.until)} gacha.` : ""}`);
     else if (n.type === "used") lines.push(`🎁 Sovg'a kodingiz ishlatildi — ${planDays(n)}${n.by ? ` (${n.by})` : ""}.`);
     else if (n.type === "refund") lines.push(`↩️ Sovg'a kodingiz ishlatilmadi (${planDays(n)}) — <b>${n.stars} ⭐</b> qaytarildi.`);

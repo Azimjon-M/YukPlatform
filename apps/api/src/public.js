@@ -868,6 +868,12 @@ export function createPublicApp({ store, env = process.env, sessions, calls = nu
     starAnswer(req, res, to ? store.giftStarsTo(chatId, ...starOffer(req.body), to) : store.createStarGift(chatId, ...starOffer(req.body)), "them");
   });
   pub.post("/me/stars/redeem", (req, res) => starAnswer(req, res, store.redeemStarGift(req.botDriver.chatId, req.body?.code)));
+  // Missiya (boshqaruv markazi → «Yulduzchalar»): «havolani ochish» turi bosilganda beriladi; qolganlari o'zi (starInfo)
+  pub.post("/me/stars/missions/:id/claim", (req, res) => {
+    const result = store.claimMission(req.botDriver.chatId, Number(req.params.id));
+    if (!result.ok) return res.status(400).json({ error: result.error === "done" ? "Bu missiya uchun yulduzcha olgansiz." : result.error === "not_done" ? "Missiya hali bajarilmagan." : "Missiya topilmadi.", code: "stars" });
+    res.json({ ok: true, result, stars: starView(req.botDriver.chatId) });
+  });
   pub.delete("/me/stars/gift/:code", (req, res) => starAnswer(req, res, store.cancelStarGift(req.botDriver.chatId, req.params.code)));
 
   // Ilova qurilmalari (Sozlamalar → Hisob): ro'yxat va chiqarish. current — shu qurilma

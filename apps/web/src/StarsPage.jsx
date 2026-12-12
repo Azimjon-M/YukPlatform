@@ -1,0 +1,225 @@
+// «⭐ Yulduzchalarim» sahifasi (2026-12-12, Azimjon: «alohida Yulduzchalarim sahifa … nechta yulduzcha, sotib olishlar
+// va qanday ko'paytirsa bo'ladi»). Account'ning o'ng tepasidagi «⭐ N +» dan ochiladi (App.jsx): yulduzcha soni —
+// sahifa boshiga, «+» — «Yulduzcha ko'paytirish» bo'limiga suradi (focus="earn").
+// Bo'limlar: balans → 🛒 Yulduzchaga obuna (o'ziga / sovg'a: 16 belgili kod yoki @username, telefon) + Promokod →
+// ➕ Yulduzcha ko'paytirish (missiyalar + do'stlarni taklif qilish) → 🧾 Tarix. Hisob-kitob serverda (@yuk/store stars.js).
+import { useEffect, useState } from "react";
+import { buyWithStars, cancelStarGift, claimStarMission, giftWithStars, redeemStarCode } from "./api.js";
+import { InviteCard } from "./InviteCard.jsx";
+import { confirmAction, openLink, useBackButton } from "./telegram.js";
+import { Section } from "./ui.jsx";
+import { historyLine, offerName } from "./stars.js";
+
+export const EARN_ID = "yulduz-yigish";
+
+export function StarsPage({ stars, setStars, focus, onBack, onMe }) {
+  const [gift, setGift] = useState(null); // sovg'a qilinayotgan taklif
+  const [to, setTo] = useState("");
+  const [code, setCode] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState(null); // { ok, text }
+  const [copied, setCopied] = useState(null);
+  useBackButton(onBack, true);
+  useEffect(() => {
+    if (focus !== "earn") return window.scrollTo(0, 0);
+    const timer = setTimeout(() => {
+      const el = document.getElementById(EARN_ID);
+      if (!el) return;
+      el.scrollIntoView({ behavior: "smooth", block: "start" });
+      el.classList.add("flash");
+      setTimeout(() => el.classList.remove("flash"), 1200);
+    }, 120);
+    return () => clearTimeout(timer);
+  }, [focus]);
+
+  async function run(work, done) {
+    if (busy) return;
+    setBusy(true);
+    setNote(null);
+    try {
+      const answer = await work();
+      setStars(answer.stars);
+      if (answer.me) onMe?.(answer.me);
+      setNote({ ok: true, text: done(answer.result) });
+      return answer.result;
+    } catch (error) {
+      setNote({ ok: false, text: error.message });
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function buy(offer) {
+    if (!(await confirmAction(`${offerName(offer)} — ${offer.stars} ⭐. Olasizmi?`))) return;
+    await run(() => buyWithStars(offer.plan, offer.period), (r) => `✅ ${offerName(offer)} yoqildi. Qoldi: ${r.balance} ⭐`);
+  }
+  async function sendGift() {
+    const target = to.trim();
+    const made = await run(
+      () => giftWithStars(gift.plan, gift.period, target),
+      (r) => (r.code ? "🎁 Sovg'a kodi tayyor — pastda. Do'stingizga yuboring." : `✅ ${r.to ?? "Do'stingiz"}ga ${offerName(gift)} sovg'a qilindi.`),
+    );
+    if (made) {
+      setGift(null);
+      setTo("");
+    }
+  }
+  async function redeem(event) {
+    event.preventDefault();
+    if (!code.trim()) return;
+    const got = await run(() => redeemStarCode(code), (r) => `🎁 Sovg'a qabul qilindi — ${r.plan === "max" ? "Max" : "Pro"} (${r.days} kun)${r.from ? `, ${r.from} dan` : ""}.`);
+    if (got) setCode("");
+  }
+  async function cancel(g) {
+    if (!(await confirmAction("Kodni bekor qilasizmi? Yulduzchalar qaytadi."))) return;
+    await run(() => cancelStarGift(g.code), (r) => `↩️ Kod bekor qilindi — ${r.stars} ⭐ qaytarildi.`);
+  }
+  // «Havolani ochish» missiyasi: havola ochiladi va yulduzcha beriladi
+  async function openMission(m, event) {
+    openLink(m.url, event);
+    await run(() => claimStarMission(m.id), (r) => `🎉 Missiya bajarildi — +${r.stars} ⭐`);
+  }
+  async function copy(g) {
+    try {
+      await navigator.clipboard.writeText(g.text);
+      setCopied(g.code);
+      setTimeout(() => setCopied(null), 2000);
+    } catch {
+      /* nusxa olinmadi — kod ekranda turibdi */
+    }
+  }
+  const open = stars.gifts.filter((g) => g.state === "open");
+  const shareUrl = (g) => `https://t.me/share/url?url=${encodeURIComponent(g.link ?? "")}&text=${encodeURIComponent(`🎁 Sizga Yuk Ekspertda sovg'a! Havolani bosing yoki botga kodni yozing: ${g.text}`)}`;
+  const missions = stars.missions ?? [];
+  const noteLine = note && <p className={note.ok ? "hint star-note" : "hint star-note star-error"}>{note.text}</p>;
+
+  return (
+    <>
+      <button type="button" className="link-inline star-back" onClick={onBack}>
+        ← Account
+      </button>
+      <div className="star-hero">
+        <span className="star-hero-n">⭐ {stars.balance}</span>
+        <span className="hint">yulduzchangiz bor</span>
+        {(stars.earned ?? []).map((e) => (
+          <span className="hint" key={e.id}>
+            🎉 Missiya bajarildi: {e.title} — <b>+{e.stars} ⭐</b>
+          </span>
+        ))}
+      </div>
+
+      <Section id="yulduz-xarid" title="🛒 Yulduzchaga obuna" hint={stars.offers.length ? "Obunani o'zingizga olasiz yoki do'stingizga sovg'a qilasiz." : "Yulduzchaga obuna almashtirish hozircha yoqilmagan — yig'ib turing."}>
+        {stars.offers.map((o) => {
+          const lack = stars.balance < o.stars;
+          return (
+            <div className="star-offer" key={`${o.plan}:${o.period}`}>
+              <span>
+                <b>{offerName(o)}</b> · {o.stars} ⭐{lack && <small className="hint"> — yana {o.stars - stars.balance} ⭐ kerak</small>}
+              </span>
+              <span className="star-offer-actions">
+                <button type="button" className="secondary plan-action" disabled={busy || lack} onClick={() => buy(o)}>
+                  Olish
+                </button>
+                <button type="button" className="secondary plan-action" disabled={busy || lack} onClick={() => setGift(gift === o ? null : o)}>
+                  🎁 Sovg'a
+                </button>
+              </span>
+            </div>
+          );
+        })}
+        {gift && (
+          <div className="plan-box">
+            <p className="hint">
+              🎁 <b>{offerName(gift)}</b> — kimga? @username yoki telefon raqamini yozing. Bo'sh qoldirsangiz — 16 belgili kod beriladi, uni do'stingizga
+              yuborasiz.
+            </p>
+            <label className="field">
+              <span>Kimga</span>
+              <input value={to} onChange={(e) => setTo(e.target.value)} placeholder="@username yoki 90 123 45 67" autoCapitalize="none" autoCorrect="off" />
+            </label>
+            <div className="account-actions">
+              <button type="button" className="secondary plan-action" disabled={busy} onClick={sendGift}>
+                {to.trim() ? "🎁 Sovg'a qilish" : "🔑 Kod olish"}
+              </button>
+              <button type="button" className="secondary" disabled={busy} onClick={() => setGift(null)}>
+                Bekor qilish
+              </button>
+            </div>
+          </div>
+        )}
+        {open.map((g) => (
+          <div className="plan-box" key={g.code}>
+            <p className="hint">
+              🔑 Sovg'a kodi — {g.plan === "max" ? "Max" : "Pro"} ({g.days} kun), bir marta ishlaydi:
+            </p>
+            <p className="hint star-code">{g.text}</p>
+            <div className="account-actions">
+              {g.link && (
+                <a className="secondary plan-action" href={shareUrl(g)} target="_blank" rel="noopener noreferrer" onClick={(e) => openLink(shareUrl(g), e)}>
+                  📤 Yuborish
+                </a>
+              )}
+              <button type="button" className="secondary plan-action" onClick={() => copy(g)}>
+                {copied === g.code ? "✅ Nusxa olindi" : "📋 Nusxa"}
+              </button>
+              <button type="button" className="secondary" disabled={busy} onClick={() => cancel(g)}>
+                ↩️ Bekor qilish
+              </button>
+            </div>
+          </div>
+        ))}
+        <form onSubmit={redeem}>
+          <p className="hint">Sizga sovg'a kodi yuborishganmi? Shu yerga kiriting:</p>
+          <label className="field">
+            <span>Promokod</span>
+            <input value={code} onChange={(e) => setCode(e.target.value)} placeholder="ABCD-EFGH-JKLM-NPQR" autoCapitalize="characters" autoCorrect="off" />
+          </label>
+          <div className="account-actions">
+            <button type="submit" className="secondary plan-action" disabled={busy || !code.trim()}>
+              🎁 Sovg'ani olish
+            </button>
+          </div>
+        </form>
+        {noteLine}
+      </Section>
+
+      <Section id={EARN_ID} title="➕ Yulduzcha ko'paytirish" hint="Missiyalarni bajaring va do'stlaringizni taklif qiling — yulduzcha o'zi qo'shiladi.">
+        {missions.map((m) => (
+          <div className={`star-mission${m.done ? " done" : ""}`} key={m.id}>
+            <span>
+              <b>{m.title}</b>
+              {m.text && <small className="hint">{m.text}</small>}
+              {!m.done && m.need != null && (
+                <small className="hint">
+                  {m.have} / {m.need}
+                </small>
+              )}
+            </span>
+            {m.done ? (
+              <span className="star-mission-side">✅ +{m.stars} ⭐</span>
+            ) : m.kind === "link" && m.url ? (
+              <a className="secondary plan-action star-mission-side" href={m.url} target="_blank" rel="noopener noreferrer" onClick={(e) => openMission(m, e)}>
+                Bajarish · +{m.stars} ⭐
+              </a>
+            ) : (
+              <span className="star-mission-side">+{m.stars} ⭐</span>
+            )}
+          </div>
+        ))}
+        {missions.length === 0 && <p className="hint">Hozircha missiya yo'q — do'stlaringizni taklif qiling 👇</p>}
+      </Section>
+      <InviteCard />
+
+      <Section id="yulduz-tarix" title="🧾 Tarix" hint={stars.history.length ? null : "Hali harakat yo'q."}>
+        {stars.history.map((h) => (
+          <div className="star-history" key={h.id}>
+            <span>{historyLine(h)}</span>
+            <b className={h.amount > 0 ? "plus" : "minus"}>
+              {h.amount > 0 ? "+" : "−"}
+              {Math.abs(h.amount)} ⭐
+            </b>
+          </div>
+        ))}
+      </Section>
+    </>
+  );
+}

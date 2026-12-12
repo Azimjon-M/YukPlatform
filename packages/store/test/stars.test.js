@@ -109,3 +109,34 @@ test("yulduzcha: @username yoki telefon bo'yicha sovg'a; Pro'si bor odamga Max â
   const vali = store.getDriver(2);
   assert.deepEqual([vali.plan, vali.paidPlan, vali.paidUntil], ["max", "pro", now() + 7 * DAY]);
 });
+
+test("missiyalar: o'zi tekshiriladi va bir marta beriladi; havola missiyasi â€” bosilganda; o'chirilgani ko'rinmaydi", () => {
+  const { store } = setup();
+  assert.match(store.saveMission({ kind: "phone", title: "", stars: 3 }).error, /nomini/);
+  assert.match(store.saveMission({ kind: "link", title: "Instagram", stars: 2, url: "instagram.com/x" }).error, /https/);
+  const phone = store.saveMission({ kind: "phone", title: "Raqam ulashing", stars: 3 }).mission;
+  const friends = store.saveMission({ kind: "invites", title: "2 do'st", stars: 4, target: 2 }).mission;
+  const link = store.saveMission({ kind: "link", title: "Instagram", stars: 2, url: "https://instagram.com/x" }).mission;
+  assert.deepEqual(store.starInfo(1).earned, []);
+  assert.deepEqual(store.missionsFor(1).map((m) => [m.id, m.done, m.have, m.need]), [[phone.id, false, null, null], [friends.id, false, 0, 2], [link.id, false, null, null]]);
+  store.saveDriver(1, { phone: "+998901234567" });
+  store.setInviteSettings({ joinStars: 0 });
+  for (const id of [21, 22]) {
+    store.addReferral(1, id);
+    store.referralJoined(id);
+  }
+  const info = store.starInfo(1);
+  assert.deepEqual(info.earned.map((e) => e.stars), [3, 4]);
+  assert.equal(info.balance, 7);
+  assert.deepEqual(store.starInfo(1).earned, [], "ikkinchi marta berilmaydi");
+  assert.equal(store.claimMission(1, phone.id).error, "done");
+  assert.deepEqual([store.claimMission(1, link.id).ok, store.claimMission(1, link.id).error, store.starBalance(1)], [true, "done", 9]);
+  assert.equal(store.claimMission(2, friends.id).error, "not_done");
+  store.setMissionOn(link.id, false);
+  assert.equal(store.missionsFor(2).length, 2);
+  assert.equal(store.claimMission(2, link.id).error, "mission");
+  assert.deepEqual(store.listMissions().map((m) => [m.on, m.done]), [[true, 1], [true, 1], [false, 1]]);
+  assert.equal(store.deleteMission(phone.id), true);
+  assert.equal(store.starBalance(1), 9, "o'chirilgan missiya yulduzchasi qoladi");
+  assert.deepEqual([store.findStarUser("@ALI_uz"), store.findStarUser("1"), store.findStarUser("90 123 45 67"), store.findStarUser("@yoq_odam")], [1, null, 1, null]);
+});

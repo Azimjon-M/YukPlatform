@@ -121,11 +121,10 @@ export function StarsCard() {
   const t = settings.data?.totals;
   const hint = t ? `${formatNumber(t.held)} ⭐ foydalanuvchilarda · ${formatNumber(t.codes)} ta sovg'a kodi (${formatNumber(t.used)} tasi ishlatilgan)` : null;
   return (
-    <Card title="⭐ Yulduzchalar" actions={<span className="muted small">{hint}</span>}>
+    <Card title="⭐ Yulduzcha narxlari" actions={<span className="muted small">{hint}</span>}>
       <p className="muted small">
         Foydalanuvchi yulduzchani do'st taklif qilib yig'adi (pastdagi «Do'stlarni taklif qilish») va shu narxlar bo'yicha obunaga almashtiradi: o'ziga
-        oladi yoki sovg'a qiladi — 16 belgili bir martalik kod bilan yoki @username / telefon bo'yicha. Botda — /yulduz, Mini App'da — Account → «⭐
-        Yulduzchalar».
+        oladi yoki sovg'a qiladi — 16 belgili bir martalik kod bilan yoki @username / telefon bo'yicha. Botda — /yulduz, Mini App'da — Account'ning o'ng tepasidagi «⭐ N +».
       </p>
       {settings.data && <StarForm key={JSON.stringify(settings.data.prices) + settings.data.giftDays} initial={settings.data} onSaved={() => settings.reload()} />}
     </Card>

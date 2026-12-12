@@ -14,13 +14,13 @@ import { BLOCKED_TEXT, ROLES, decodeProfile, routeLabel, sortedReady, validRole,
 import { AccountCard } from "./AccountCard.jsx";
 import { TgAccounts } from "./TgAccounts.jsx";
 import { AdminPage } from "./AdminPage.jsx";
-import { getConfig, logout, onBlocked, resume, setActive, setRole, signOut } from "./api.js";
+import { getConfig, getStars, logout, onBlocked, resume, setActive, setRole, signOut } from "./api.js";
 import { LoadFormPage } from "./LoadFormPage.jsx";
 import { LoginPage } from "./LoginPage.jsx";
 import { PhoneCard } from "./PhoneCard.jsx";
 import { PlanCard } from "./PlanCard.jsx";
 import { InviteCard } from "./InviteCard.jsx";
-import { StarsCard } from "./StarsCard.jsx";
+import { StarsPage } from "./StarsPage.jsx";
 import { AppCard } from "./AppCard.jsx";
 import { RolePage } from "./RolePage.jsx";
 import { RouteMapPage } from "./RouteMapPage.jsx";
@@ -53,7 +53,8 @@ const TAB_IDS = new Set([...Object.values(ROLE_TABS).flat(), ADMIN_TAB].map((t) 
 // Bot sozlamalar tugmasida ?v=sozlamalar&r=<rol>&p=<hozirgi profil>&s=<doira> beradi
 // ?v=akkaunt — botdagi /account_qosh: Sozlamalar ochilib, «📡 Telegram akkauntlarim» bo'limiga o'tadi
 const tgAccountsRequest = params.get("v") === "akkaunt";
-const requestedTab = TAB_IDS.has(params.get("v")) ? params.get("v") : params.has("p") || tgAccountsRequest ? "sozlamalar" : null;
+const starsRequest = params.get("v") === "yulduz"; // «⭐ Yulduzchalarim» sahifasi (Account ichida)
+const requestedTab = TAB_IDS.has(params.get("v")) ? params.get("v") : params.has("p") || tgAccountsRequest || starsRequest ? "sozlamalar" : null;
 let tgAccountsScrolled = false;
 // Bo'lim sarlavhasi chizilganda — bir marta unga suriladi (sozlamalar formasi tepada turadi)
 const scrollToTgAccounts = (el) => {
@@ -75,6 +76,10 @@ export function App() {
   const [config, setConfig] = useState(null);
   const [tab, setTab] = useState(requestedTab);
   const [tabPicked, setTabPicked] = useState(false); // pastki menyudan bo'lim tanlandi
+  // ⭐ Yulduzchalar: stars — /pub/me/stars (server eski bo'lsa null — hech narsa ko'rinmaydi); starsOpen — sahifa ochiq
+  // (null | "top" | "earn"); ?v=yulduz — botdan to'g'ri shu sahifaga
+  const [stars, setStars] = useState(null);
+  const [starsOpen, setStarsOpen] = useState(starsRequest ? "top" : null);
   const [toast, setToast] = useState(null);
   const [offlineRole, setOfflineRole] = useState(roleHint); // server bilan aloqa yo'q paytda tanlangan rol
   const [changingRole, setChangingRole] = useState(false);
@@ -88,6 +93,24 @@ export function App() {
   const scope = validRouteScope(params.get("s") ?? config?.scope);
   const me = session.me;
   const online = session.status === "in";
+  // Yulduzcha soni (Account tepasidagi «⭐ N +») — kirilgach bir marta; sahifa ochilganda yangilanadi (openStars)
+  useEffect(() => {
+    if (!online) return;
+    let alive = true;
+    getStars()
+      .then((data) => alive && setStars(data))
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [online]);
+  const openStars = (focus) => {
+    haptic.select();
+    setStarsOpen(focus);
+    getStars()
+      .then(setStars)
+      .catch(() => {});
+  };
   const role = online ? me.role : offlineRole;
 
   const connect = useCallback(async () => {
@@ -370,6 +393,7 @@ export function App() {
   const current = tabs.some((t) => t.id === wanted) ? wanted : (tabs[0]?.id ?? null);
   const switchTab = (id) => {
     haptic.select();
+    setStarsOpen(null);
     // Rol almashtirish oynasida pastki menyu ko'rinadi (rol tanlangan hisobda) — tab bosilsa o'sha oyna yopiladi,
     // aks holda sahifa o'zgarmas qolardi (Azimjon, 2026-11-12)
     if (changingRole) setChangingRole(false);
@@ -438,16 +462,15 @@ export function App() {
         <SettingsPage key={`${me?.chatId ?? "offline"}-${role}`} me={me} initialProfile={initialProfile} scope={scope} onSaved={onSaved} roleLine={roleLine} onConnectTg={openTgAccounts} />
       </>
     );
+  } else if (current === "sozlamalar" && starsOpen && stars) {
+    // «⭐ Yulduzchalarim» — Account ichidagi alohida sahifa (StarsPage.jsx); do'stlarni taklif qilish ham shu yerda
+    page = <StarsPage stars={stars} setStars={setStars} focus={starsOpen} onBack={() => setStarsOpen(null)} onMe={(updated) => setSession((s) => ({ ...s, me: updated }))} />;
   } else if (current === "sozlamalar") {
     page = (
       <>
         {listNotice}
         {/* Haydovchida filtr — alohida «🎛 Filtr» bo'limida; bu yerda obuna, rol, raqam, Telegram akkaunt, ilova va hisob */}
         {online && !registering && role !== "yuk_beruvchi" && <PlanCard me={me} />}
-        {/* Do'stlarni taklif qilish: havola va Pro mukofoti (InviteCard.jsx) */}
-        {online && !registering && role !== "yuk_beruvchi" && <InviteCard />}
-        {/* ⭐ Yulduzchalar: obuna olish, sovg'a qilish, «Promokod» (StarsCard.jsx) — yuk beruvchi ham sovg'a kodini kirita oladi */}
-        {online && !registering && <StarsCard onMe={(updated) => setSession((s) => ({ ...s, me: updated }))} />}
         {/* «🔄 Rol» — to'liq bo'lim (Azimjon, 2026-11-27). Yuk beruvchida yo'q (2026-11-12) */}
         {role === "haydovchi" && (
           <Section title="🔄 Rol" hint="Bugun yuk kerak, ertaga yuk berasizmi — rolni almashtiring. Har rolning sozlamalari alohida saqlanadi.">
@@ -523,6 +546,17 @@ export function App() {
           {/* «Chiqish» FAQAT pastki menyu yo'q bo'lgan holatlarda: rol tanlanmagan yoki ro'yxatdan o'tish bosqichida.
               Rol tanlangan odamda (almashtirish oynasi dahil) pastki menyu bor — u yerdan bo'limga o'tadi
               (Azimjon, 2026-11-12: «rol tanlansa pastgi menu va btn bor bo'lsin») */}
+          {/* Account'ning o'ng tepasi: yulduzcha soni (sahifani ochadi) va «+» («Yulduzcha ko'paytirish» bo'limiga suradi) */}
+          {online && stars && current === "sozlamalar" && !registering && !changingRole && (
+            <span className="star-pill">
+              <button type="button" onClick={() => openStars("top")} aria-label="Yulduzchalarim">
+                ⭐ {stars.balance}
+              </button>
+              <button type="button" className="star-plus" onClick={() => openStars("earn")} aria-label="Yulduzcha ko'paytirish">
+                +
+              </button>
+            </span>
+          )}
           {!inTelegram && (!role || registering) && (
             <button type="button" className="pill ghost" onClick={headerLogout}>
               Chiqish

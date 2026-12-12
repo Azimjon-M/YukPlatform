@@ -3,13 +3,20 @@ const PLAN = { pro: "⭐ Pro", max: "💎 Max" };
 const PERIOD = { week: "1 hafta", month: "1 oy", year: "1 yil" };
 export const offerName = (o) => `${PLAN[o.plan] ?? o.plan} — ${PERIOD[o.period] ?? `${o.days} kun`}`;
 
-// Bo'lim ostidagi izoh: qanday yig'iladi va nimaga almashtiriladi
-export function starHint(stars) {
-  const parts = [];
-  if (stars.earn?.joinStars > 0) parts.push(`Do'stingiz havolangiz bilan kirib, kanal va guruhimizga a'zo bo'lsa — +${stars.earn.joinStars} ⭐.`);
-  if (stars.earn?.buyStars > 0) parts.push(`Do'stingiz obuna sotib olsa — +${stars.earn.buyStars} ⭐.`);
-  parts.push(stars.offers.length ? "Yulduzchaga obuna olasiz — o'zingizga yoki do'stingizga sovg'a." : "Yulduzchaga obuna almashtirish hozircha yoqilmagan — yig'ib turing.");
-  return parts.join(" ");
+// Tarix qatori (StarsPage.jsx): yulduzcha qayerdan keldi / qayerga ketdi
+const KIND = {
+  invite_join: "Do'stingiz a'zo bo'ldi", invite_buy: "Do'stingiz obuna sotib oldi", mission: "Missiya bajarildi",
+  buy: "Obuna olindi", gift_code: "Sovg'a kodi yaratildi", gift_direct: "Obuna sovg'a qilindi", refund: "Sovg'a kodi qaytarildi",
+};
+const PERIOD_OF = { week: "1 hafta", month: "1 oy", year: "1 yil" };
+export function historyLine(h) {
+  const date = new Date(h.at).toLocaleDateString("ru-RU", { timeZone: "Asia/Tashkent", day: "2-digit", month: "2-digit" });
+  let what = KIND[h.kind] ?? (h.kind === "admin" ? (h.amount > 0 ? "Yuk Ekspertdan sovg'a" : "Yechildi") : "Yulduzcha");
+  if (h.kind === "buy" && h.ref) {
+    const [plan, period] = String(h.ref).split(":");
+    what = `${plan === "max" ? "Max" : "Pro"} obuna — ${PERIOD_OF[period] ?? ""}`.trim();
+  }
+  return `${date} · ${what}`;
 }
 
 // «🎁 Do'stlarni taklif qiling» izohi (InviteCard.jsx): yulduzcha rejimi yoki eski «Pro kunlari»
@@ -18,7 +25,7 @@ export function inviteHint(invite) {
     const parts = [];
     if (invite.joinStars > 0) parts.push(`Do'stingiz botga birinchi marta kirib, kanal va guruhimizga a'zo bo'lsa — sizga +${invite.joinStars} ⭐.`);
     if (invite.buyStars > 0) parts.push(`Do'stingiz obuna sotib olsa — yana +${invite.buyStars} ⭐.`);
-    parts.push("Yulduzchaga obuna olasiz — pastdagi «⭐ Yulduzchalar» bo'limida.");
+    parts.push("Yulduzchaga obuna olasiz — shu sahifa tepasida.");
     return parts.join(" ");
   }
   return `Har ${invite.per} ta do'stingiz botga birinchi marta kirib, kanal va guruhimizga a'zo bo'lsa — sizga ${invite.days} kun Pro bepul.${invite.buyDays > 0 ? ` Do'stingiz obuna sotib olsa — yana ${invite.buyDays} kun Pro.` : ""}`;
