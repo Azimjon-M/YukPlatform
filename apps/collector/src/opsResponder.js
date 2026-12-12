@@ -133,6 +133,17 @@ export function plansText(settings) {
     ].filter(Boolean);
     return offers.length ? offers.join(" yoki ") : "narxi hali belgilanmagan — egasi aytadi";
   };
+  // Foydalanuvchiga ko'rsatiladigan tayyor ro'yxat: har narx alohida qatorda (Azimjon, 2026-12-12: «javobi bir-biriga
+  // yopishib ketgan … pro haftalik mana buncha, pro oylik mana buncha kabi aniq tushuntirsin»)
+  const table = (plan, title) => {
+    const rows = [
+      settings?.week?.[plan] ? `• Haftalik (7 kun) — ${sum(settings.week[plan])}` : null,
+      settings?.prices?.[plan] ? `• Oylik (${settings.days} kun) — ${sum(settings.prices[plan])}` : null,
+      settings?.year?.[plan] ? `• Yillik (365 kun) — ${sum(settings.year[plan])}` : null,
+    ].filter(Boolean);
+    return rows.length ? [title, ...rows].join("\n") : null;
+  };
+  const tables = [table("pro", "⭐ Pro"), table("max", "💎 Max")].filter(Boolean);
   return [
     "Obunalar:",
     "- Free (bepul): ochiq guruhlarning matnli e'lonlari, 30 tagacha guruh tanlash, yordamchiga kuniga 3 ta savol.",
@@ -144,6 +155,14 @@ export function plansText(settings) {
       : null,
     settings?.payInfo ? `To'lov: ${settings.payInfo}` : "To'lov rekvizitlari hali kiritilmagan — «egasi tez orada yozadi» de va chek so'rama.",
     `Batafsil: ${SITE}`,
+    tables.length
+      ? [
+          "",
+          "NARX SO'RALGANDA javobni AYNAN shu shaklda yoz — har narx alohida qatorda, obunalar orasida bo'sh qator, hech narsani bitta abzasga yopishtirma:",
+          tables.join("\n\n"),
+          "Farqlarini ham so'rasa — har obunaning imkoniyatlarini alohida qatorlarda («• …») yoz, obunalar orasida bo'sh qator qoldir. So'ralmagan narxni (masalan faqat Pro so'ralsa Max'ni) qo'shma.",
+        ].join("\n")
+      : null,
   ].filter((line) => line != null).join("\n");
 }
 
