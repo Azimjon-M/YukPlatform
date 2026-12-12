@@ -15,7 +15,6 @@
 // asosiy tavsiya «guruhlarim» (haydovchi o'zi biladigan 3–5 guruh).
 
 import { REGIONS, REGION_IDS } from "./regions.js";
-import { PLANS } from "./roles.js";
 import { truckFamily } from "./vehicles.js";
 
 export const FEED_MODE_IDS = ["saralangan", "tezkor", "hududim", "guruhlarim", "guruhlarim_plus", "guruh_hammasi"];
@@ -76,8 +75,7 @@ export const FEED_MODES = {
   guruh_hammasi: {
     icon: "📣",
     name: "Tanlangan guruhlardagi hamma xabarlar",
-    // Tavsifda obunaga qarab nechta guruh tanlash mumkinligi ham yoziladi (Azimjon, 2026-12-12)
-    about: `Siz tanlagan guruhlarda nima yozilsa — hammasi keladi (yuk e'loni bo'lmasa ham). Nechta guruh tanlash mumkin: Free — ${PLANS.free.maxAllSources} ta, ⭐ Pro — ${PLANS.pro.maxAllSources} ta, 💎 Max — ${PLANS.max.maxAllSources} ta`,
+    about: "Siz tanlagan guruhlarda nima yozilsa — hammasi keladi (yuk e'loni bo'lmasa ham)",
     vehicle: false,
     groups: true,
     sorted: false,

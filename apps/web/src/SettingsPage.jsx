@@ -17,6 +17,7 @@ import {
   REGIONS,
   FEED_MODE_CHOICES,
   FORM_SIDES,
+  PLANS,
   SIDE_LABELS,
   TRUCK_CLASSES,
   TRUCK_FILTERS,
@@ -257,7 +258,8 @@ export function SettingsPage({ me, initialProfile, scope, onSaved, roleLine = nu
         <Section id="feed" title="🎛 Qaysi e'lonlar kelsin?" hint={FEED_MODES[form.feed]?.all ? "Tanlangan guruhlarda nima yozilsa — hammasi keladi: yuk e'loni bo'lmasa ham." : "Yuk e'lonlari guruhda chiqishi bilan keladi, quruq gap tashlanadi."} error={errorFor("feed")}>
           <Chips
             layout="list"
-            options={FEED_OPTIONS}
+            // «📣 hamma xabarlar» tavsifida FAQAT shu foydalanuvchining obunasi bo'yicha chegara yoziladi (Azimjon, 2026-12-12)
+            options={FEED_OPTIONS.map((o) => (FEED_MODES[o.id]?.all && PLANS[me?.plan] ? { ...o, note: `${o.note}. Sizning obunangizda (${[PLANS[me.plan].icon, PLANS[me.plan].name].filter(Boolean).join(" ")}) — ${PLANS[me.plan].maxAllSources} tagacha guruh` } : o))}
             selected={(id) => form.feed === id}
             onPick={(id) => {
               setProblem(null);
