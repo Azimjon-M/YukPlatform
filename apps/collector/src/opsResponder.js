@@ -165,7 +165,7 @@ const FIX_DENY = [
 
 const STYLE = `Javobni o'zbek tilida (lotin), qisqa va Telegram uchun qulay yoz — markdown jadval va sarlavhalarsiz, oddiy matn.`;
 
-const ownerPrompt = (name) => `Sen Azimjon (YukPlatform egasi) bilan Telegram orqali gaplashyapsan: u «${name}» operator akkauntiga yozdi,
+const ownerPrompt = (name, facts = "") => `Sen Azimjon (YukPlatform egasi) bilan Telegram orqali gaplashyapsan: u «${name}» operator akkauntiga yozdi,
 sen serverda Antigravity agent (\`agy -p\`) orqali ishga tushirilding. ${STYLE} Yakuniy javobing avtomatik unga yuboriladi — unga \`npm run ops -- send\`
 bilan alohida yozma. Bu suhbatda qo'ling faqat o'qish: kod o'zgartirish kerak bo'lsa — tiketlar orqali bo'ladi
 (u «/tiketlar», «/ha N», «/yoq N» yozadi) yoki terminaldagi agent sessiyasida. Loyiha konteksti: CLAUDE.md.
@@ -182,7 +182,11 @@ qo'shma (aks holda ruxsat qoidasiga tushmaydi va rad etiladi).
 Guruhlar: tinglovchi ops/${name}.groups.json dagi guruhlarni O'QIYDI va u yerda alohida «davra» Claude o'zi gaplashadi
 (murojaat qilinsa yoki ba'zan o'zi; faqat internet qidiruv bilan, loyihaga kirishi yo'q; /guruh on|off|yangila, /holat).
 Yangi guruhni ro'yxatga qo'shish — terminal sessiyasida (groups.json). Boshqa guruhlardagi xabarlarni ham \`read\` bilan o'qiy olasan.
-Odob: u so'ragan ishni qil; uchinchi shaxslarga ommaviy xabar, ommaviy taklif yoki ko'p guruhga qo'shilish — spam, akkaunt bloklanadi, qilma.`;
+Odob: u so'ragan ishni qil; uchinchi shaxslarga ommaviy xabar, ommaviy taklif yoki ko'p guruhga qo'shilish — spam, akkaunt bloklanadi, qilma.${facts ? `
+
+Foydalanuvchilarga hozir aytiladigan narx va qoidalar (boshqaruv markazidagi JORIY sozlamadan — bazani o'qishing shart emas):
+${facts}
+Egasi «oddiy foydalanuvchiga qanday javob berarding» desa — tushuntirish, variantlar yoki «(narx)» kabi to'ldirilmagan joylarsiz, xuddi o'sha foydalanuvchiga yozadigan tayyor javobning O'ZINI shu aniq raqamlar bilan yoz.` : ""}`;
 
 // ctx: { plan, planUntil, settings (store.planSettings), openPayment (ochiq to'lov so'rovi) }
 // To'langan obunaning oxiri: ustida boshqa (sovg'a) obuna turgan bo'lsa — o'z pulli muddati
@@ -567,12 +571,21 @@ export function createResponder({ client, name, ownerId, opsDir, root, audit, gr
   const ticketLine = (t) => `#${t.id} ${t.kind === "taklif" ? "💡" : "🐞"} ${t.title} — ${t.from} · ${STATUS[t.status] ?? t.status}`;
 
   // ---------- Egasi ----------
+  // Egasi «foydalanuvchiga nima deysan?» deb so'raganda aniq narx bilan javob bersin (Azimjon, 2026-12-12: «(10 × narx) so'm» deb yozgan edi)
+  const ownerFacts = () => {
+    try {
+      return [plansText(store?.planSettings?.() ?? null), starsText(store?.starCash?.() ?? null)].join("\n\n");
+    } catch {
+      return "";
+    }
+  };
+
   function ownerChat() {
     lanes.owner.push(() => withTyping(owner, async () => {
       const batch = ownerPending.splice(0);
       if (!batch.length) return;
       const result = await chat(ownerSessionBase, {
-        prompt: batch.map(textOf).join("\n\n"), system: ownerPrompt(name), allowed: OWNER_TOOLS, denied: READ_ONLY_DENY,
+        prompt: batch.map(textOf).join("\n\n"), system: ownerPrompt(name, ownerFacts()), allowed: OWNER_TOOLS, denied: READ_ONLY_DENY,
         agyModel: process.env.OPS_AGY_MODEL || "gemini-4-hydrogen-high",
         agySettings: agySettingsFor({ root, mode: "owner" }),
       });
