@@ -482,6 +482,11 @@ test("adminlar: egasi tayinlaydi, admin o'z logini bilan kiradi, «Adminlar» un
     // Egasi ham ro'yxatda: logini, ishlari soni, oxirgi kirishi; jurnalni faqat o'zi bo'yicha ham ko'ra oladi
     assert.equal(listed.owner, "egasi");
     assert.ok(listed.ownerStats.actions > 0 && listed.ownerStats.lastLoginAt > 0);
+    // Egasi login va parollarni ko'ra oladi (o'zinikini ham — birinchi kirishda saqlangan); admin ko'ra olmaydi
+    assert.deepEqual((await call("GET", `/api/admins/${made.body.admin.id}/secret`, asOwner)).body, { login: "sardor", password: "sardor-parol-1" });
+    assert.deepEqual((await call("GET", "/api/admins/owner/secret", asOwner)).body, { login: "egasi", password: "egasi-paroli-1" });
+    assert.equal((await call("GET", "/api/admins/owner/secret", asAdmin)).status, 403);
+    assert.equal(JSON.stringify(store.db.prepare("SELECT * FROM admins").all()).includes("sardor-parol-1"), false, "bazada ochiq parol yo'q");
     const own = (await call("GET", "/api/admin-log?role=owner", { ...asOwner })).body.items;
     assert.ok(own.length > 0 && own.every((r) => r.role === "owner"));
 

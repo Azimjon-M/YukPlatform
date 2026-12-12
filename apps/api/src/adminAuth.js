@@ -16,6 +16,7 @@
 // parol so'ralmaydi (token imzosi hali ham to'g'ri), sessiya esa 12 soatda (yoki «Meni eslab qol» — 30 kun) o'zi
 // tugaydi. Imzo kaliti web/Mini App tokenlaridan (sessions.js) alohida: bittasi ikkinchisini almashtira olmasin.
 import { createHmac, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
+import { decryptText, encryptText } from "@yuk/store";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 export const SESSION_TTL_MS = 12 * 60 * 60 * 1000; // «Meni eslab qol»siz: 12 soat
@@ -118,6 +119,16 @@ export function createAdminAuth({
   if (!secret) return { enabled: false };
   const key = hmac(secret, "yuk-admin-session-v1");
 
+  // Parolning shifrlangan nusxasi (AES-256-GCM, data/secret.key): egasi «Adminlar» sahifasida parollarni ko'ra olishi
+  // uchun (Azimjon, 2026-12-12). Kirishni tekshirish eskicha scrypt hisobi bilan; bu nusxa faqat ko'rsatish uchun
+  const seal = (password) => encryptText(password, secret);
+  const unseal = (blob) => {
+    try {
+      return blob ? decryptText(blob, secret) : null;
+    } catch {
+      return null; // kalit almashgan / buzilgan yozuv — «saqlanmagan» deb ko'rsatiladi
+    }
+  };
   const sign = (body) => b64url(hmac(key, body));
   // → token; ichida login («kim»), tugash vaqti (sekundlarda) va «eslab qolinganmi» belgisi
   // admin — egasi tayinlagan qo'shimcha admin (store admins.js); berilmasa — egasining o'zi. Tokenda «a» = admin id
@@ -239,6 +250,7 @@ export function createAdminAuth({
       }
       if (value) {
         store.setSetting("admin_pass_hash", hashPassword(value));
+        store.setSetting("admin_pass_enc", seal(value));
         store.setSetting("admin_pass_source", "manual");
         store.setSetting("admin_pass_set_at", String(now()));
       }
@@ -254,15 +266,19 @@ export function createAdminAuth({
       if (!from) return { changed: false, configured: Boolean(stored()) };
       if (!stored()) {
         store.setSetting("admin_pass_hash", hashPassword(from));
+        store.setSetting("admin_pass_enc", seal(from));
         store.setSetting("admin_pass_source", "env");
         store.setSetting("admin_pass_set_at", String(now()));
         return { changed: true, configured: true };
       }
       if (source() === "env" && !verifyPassword(from, stored())) {
         store.setSetting("admin_pass_hash", hashPassword(from));
+        store.setSetting("admin_pass_enc", seal(from));
         store.setSetting("admin_pass_set_at", String(now()));
         return { changed: true, configured: true };
       }
+      // Parol .env dan olingan va u bilan bir xil — ko'rinadigan nusxasi hali yo'q bo'lsa, hozir saqlanadi
+      if (source() === "env" && !store.getSetting("admin_pass_enc")) store.setSetting("admin_pass_enc", seal(from));
       return { changed: false, configured: true };
     },
 
@@ -335,6 +351,7 @@ export function createAdminAuth({
       if (admin?.active && passOk) {
         attempts.delete(ip);
         store.touchAdminLogin?.(admin.id);
+        if (!admin.passEnc) store.updateAdmin(admin.id, { passEnc: seal(password) });
         return { ...issue(remember ? rememberMs : ttlMs, admin.login, admin), remember: Boolean(remember), login: admin.login, role: "admin" };
       }
       if (given !== user() || !passOk) {
@@ -345,6 +362,8 @@ export function createAdminAuth({
           : { error: "Login yoki parol noto'g'ri", status: 401 };
       }
       attempts.delete(ip);
+      // Shu o'zgarishdan oldin qo'yilgan parolning ko'rinadigan nusxasi yo'q — birinchi to'g'ri kirishda saqlanadi
+      if (!store.getSetting("admin_pass_enc") || unseal(store.getSetting("admin_pass_enc")) !== password) store.setSetting("admin_pass_enc", seal(password));
       return { ...issue(remember ? rememberMs : ttlMs, given), remember: Boolean(remember), login: given, role: "owner" };
     },
 
@@ -359,10 +378,17 @@ export function createAdminAuth({
         return { error: error.message, status: 400 };
       }
       if (value === user()) return { error: "Bu login egasiniki — boshqasini tanlang", status: 400 };
-      const made = store.addAdmin({ login: value, name, passHash: hashPassword(pass) });
+      const made = store.addAdmin({ login: value, name, passHash: hashPassword(pass), passEnc: seal(pass) });
       if (made.error === "taken") return { error: "Bunday loginli admin bor", status: 409 };
       if (made.error === "limit") return { error: "Adminlar soni chegaraga yetdi", status: 409 };
       return { admin: made };
+    },
+    // Login va parolni ko'rsatish (faqat egasiga, app.js ownerOnly): id = null — egasining o'zi.
+    // password null — nusxa hali saqlanmagan (eski parol): o'sha odam bir marta qayta kirsa saqlanadi
+    reveal(id = null) {
+      if (id == null) return { login: user(), password: unseal(store.getSetting("admin_pass_enc")) };
+      const admin = store.adminSecret?.(Number(id));
+      return admin ? { login: admin.login, password: unseal(admin.passEnc) } : null;
     },
     // Egasi adminga yangi parol qo'yadi (eskisi so'ralmaydi) — adminning ochiq sessiyalari uziladi
     resetAdminPassword(id, password) {
@@ -372,7 +398,7 @@ export function createAdminAuth({
       } catch (error) {
         return { error: error.message, status: 400 };
       }
-      const admin = store.updateAdmin(id, { passHash: hashPassword(pass) });
+      const admin = store.updateAdmin(id, { passHash: hashPassword(pass), passEnc: seal(pass) });
       return admin ? { admin } : { error: "Admin topilmadi", status: 404 };
     },
     // Admin o'z parolini almashtiradi (eski paroli bilan)
@@ -391,7 +417,7 @@ export function createAdminAuth({
       } catch (error) {
         return { error: error.message, status: 400 };
       }
-      store.updateAdmin(admin.id, { passHash: hashPassword(pass) });
+      store.updateAdmin(admin.id, { passHash: hashPassword(pass), passEnc: seal(pass) });
       attempts.delete(ip);
       return { ok: true, login: admin.login };
     },
@@ -413,6 +439,7 @@ export function createAdminAuth({
       store.setSetting("admin_user_source", "manual");
       store.setSetting("admin_user_set_at", String(now()));
       store.setSetting("admin_pass_hash", hashPassword(value));
+      store.setSetting("admin_pass_enc", seal(value));
       store.setSetting("admin_pass_source", "manual");
       store.setSetting("admin_pass_set_at", String(now()));
       return { ...issue(rememberMs, nextLogin), remember: true };
@@ -430,6 +457,7 @@ export function createAdminAuth({
       }
       const value = checkNewPassword(password, repeat);
       store.setSetting("admin_pass_hash", hashPassword(value));
+      store.setSetting("admin_pass_enc", seal(value));
       store.setSetting("admin_pass_source", "manual");
       store.setSetting("admin_pass_set_at", String(now()));
       attempts.delete(ip);

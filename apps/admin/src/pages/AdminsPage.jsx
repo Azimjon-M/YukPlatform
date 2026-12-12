@@ -6,7 +6,7 @@ import { useState } from "react";
 import { del, get, patch, post } from "../api.js";
 import { formatDateTime } from "../format.js";
 import { useApi } from "../hooks.js";
-import { Async, Badge, Button, Card, Empty, Field, PageHeader, useTitle, useToast } from "../ui.jsx";
+import { Async, Badge, Button, Card, Empty, ExpandRow, Field, PageHeader, useTitle, useToast } from "../ui.jsx";
 
 function AddAdmin({ onAdded }) {
   const notify = useToast();
@@ -53,21 +53,50 @@ function AddAdmin({ onAdded }) {
         </p>
       )}
       <p className="muted small">
-        Admin panelning hamma bo'limida ishlay oladi, faqat shu «Adminlar» sahifasini ko'rmaydi va sizning hisobingizni o'zgartira olmaydi. Parol keyin
-        ko'rinmaydi — hozir yozib oling. Har bir ishi pastdagi jurnalga yoziladi.
+        Admin panelning hamma bo'limida ishlay oladi, faqat shu «Adminlar» sahifasini ko'rmaydi va sizning hisobingizni o'zgartira olmaydi. Login va parolni
+        keyin ham ro'yxatda adminni ochib ko'rasiz. Har bir ishi pastdagi jurnalga yoziladi.
       </p>
     </Card>
+  );
+}
+
+// Accordion ochilganda login va parol serverdan olinadi (faqat egasiga beriladi; har ko'rish jurnalga yoziladi)
+function Secret({ id }) {
+  const state = useApi(() => get(`/api/admins/${id}/secret`), [id]);
+  return (
+    <Async state={state}>
+      {(data) => (
+        <dl className="admin-secret">
+          <dt>Login</dt>
+          <dd>
+            <code>{data.login}</code>
+          </dd>
+          <dt>Parol</dt>
+          <dd>
+            {data.password ? (
+              <code>{data.password}</code>
+            ) : (
+              <span className="muted">
+                saqlanmagan — parol shu imkoniyatdan oldin qo'yilgan. {id === "owner" ? "Paneldan chiqib, qayta kiring" : "U bir marta qayta kirsa yoki siz yangi parol qo'ysangiz"} — shundan keyin ko'rinadi.
+              </span>
+            )}
+          </dd>
+        </dl>
+      )}
+    </Async>
   );
 }
 
 function AdminRow({ admin, onChanged, onPick, picked }) {
   const notify = useToast();
   const [busy, setBusy] = useState(false);
+  const [version, setVersion] = useState(0); // parol almashsa — ko'rsatilgani qayta olinadi
   const run = async (work, done) => {
     setBusy(true);
     try {
       await work();
       if (done) notify(done, "good");
+      setVersion((v) => v + 1);
       onChanged();
     } catch (e) {
       notify(e.message, "critical");
@@ -87,16 +116,17 @@ function AdminRow({ admin, onChanged, onPick, picked }) {
     run(() => del(`/api/admins/${admin.id}`), "Admin olib tashlandi");
   };
   return (
-    <li className={`row-item admin-row ${admin.active ? "" : "is-off"}`}>
-      <div className="row-main">
-        <strong>
-          {admin.login} {admin.active ? <Badge tone="good">Faol</Badge> : <Badge tone="neutral">To'xtatilgan</Badge>}
-        </strong>
-        <div className="muted small">
-          {admin.name ? `${admin.name} · ` : ""}tayinlangan: {formatDateTime(admin.createdAt)} · oxirgi kirish: {admin.lastLoginAt ? formatDateTime(admin.lastLoginAt) : "hali kirmagan"} ·{" "}
-          {admin.actions} ta ish{admin.lastActionAt ? ` (oxirgisi ${formatDateTime(admin.lastActionAt)})` : ""}
-        </div>
-      </div>
+    <ExpandRow
+      className={admin.active ? "" : "is-off"}
+      title={admin.login}
+      sub={`${admin.name ? `${admin.name} · ` : ""}oxirgi kirish: ${admin.lastLoginAt ? formatDateTime(admin.lastLoginAt) : "hali kirmagan"} · ${admin.actions} ta ish`}
+      side={admin.active ? <Badge tone="good">Faol</Badge> : <Badge tone="neutral">To'xtatilgan</Badge>}
+    >
+      <Secret key={version} id={admin.id} />
+      <p className="muted small">
+        Tayinlangan: {formatDateTime(admin.createdAt)}
+        {admin.lastActionAt ? ` · oxirgi ishi: ${formatDateTime(admin.lastActionAt)}` : ""}
+      </p>
       <div className="admin-actions">
         <Button onClick={() => onPick(picked ? null : admin.login)}>{picked ? "Hamma ishlar" : "Ishlari"}</Button>
         <Button onClick={newPassword} disabled={busy}>
@@ -109,28 +139,25 @@ function AdminRow({ admin, onChanged, onPick, picked }) {
           O'chirish
         </Button>
       </div>
-    </li>
+    </ExpandRow>
   );
 }
 
 // Egasining o'zi — ro'yxat boshida (Azimjon, 2026-12-12: «men o'zimni ham ko'rishni istayman»). Uni to'xtatib yoki
-// o'chirib bo'lmaydi; login va parol — yon paneldagi «Hisob» da
+// o'chirib bo'lmaydi; login va parolni almashtirish — yon paneldagi «Hisob» da
 function OwnerRow({ login, stats, onPick, picked }) {
   return (
-    <li className="row-item admin-row">
-      <div className="row-main">
-        <strong>
-          {login} <Badge tone="good">👑 Egasi (siz)</Badge>
-        </strong>
-        <div className="muted small">
-          oxirgi kirish: {stats?.lastLoginAt ? formatDateTime(stats.lastLoginAt) : "jurnalda yo'q"} · {stats?.actions ?? 0} ta ish
-          {stats?.lastActionAt ? ` (oxirgisi ${formatDateTime(stats.lastActionAt)})` : ""} · login va parol — «Hisob» da
-        </div>
-      </div>
+    <ExpandRow
+      title={login}
+      sub={`oxirgi kirish: ${stats?.lastLoginAt ? formatDateTime(stats.lastLoginAt) : "jurnalda yo'q"} · ${stats?.actions ?? 0} ta ish`}
+      side={<Badge tone="good">👑 Egasi (siz)</Badge>}
+    >
+      <Secret id="owner" />
+      <p className="muted small">Login va parolni almashtirish — yon paneldagi «Hisob» da.</p>
       <div className="admin-actions">
         <Button onClick={() => onPick(picked ? null : OWNER)}>{picked ? "Hamma ishlar" : "Ishlarim"}</Button>
       </div>
-    </li>
+    </ExpandRow>
   );
 }
 const OWNER = { owner: true }; // jurnal filtri: faqat egasining ishlari

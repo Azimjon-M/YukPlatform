@@ -37,6 +37,9 @@ CREATE TABLE IF NOT EXISTS admin_log (
 CREATE INDEX IF NOT EXISTS admin_log_at ON admin_log (at);
 CREATE INDEX IF NOT EXISTS admin_log_login ON admin_log (login, at);
 `);
+  // pass_enc — parolning data/secret.key bilan SHIFRLANGAN nusxasi (Azimjon, 2026-12-12: «accordion ochilsa login va
+  // parollar ko'rinsin, hatto o'zimniki ham»). Faqat egasiga ko'rsatiladi; kalit faylisiz o'qib bo'lmaydi
+  if (!db.prepare("PRAGMA table_info(admins)").all().some((c) => c.name === "pass_enc")) db.exec("ALTER TABLE admins ADD COLUMN pass_enc TEXT");
 }
 
 const adminRow = (r) =>
@@ -59,22 +62,23 @@ export function createAdminAccounts(db, now = Date.now) {
     // Kirish tekshiruvi uchun: parol hisobi bilan (faqat adminAuth ishlatadi, javoblarga chiqmaydi)
     adminSecret(key) {
       const r = typeof key === "number" ? db.prepare("SELECT * FROM admins WHERE id = ?").get(key) : db.prepare("SELECT * FROM admins WHERE login = ?").get(String(key));
-      return r ? { ...adminRow(r), passHash: r.pass_hash } : null;
+      return r ? { ...adminRow(r), passHash: r.pass_hash, passEnc: r.pass_enc ?? null } : null;
     },
     // → admin | { error: "taken" | "limit" }
-    addAdmin({ login, name = null, passHash }) {
+    addAdmin({ login, name = null, passHash, passEnc = null }) {
       if (db.prepare("SELECT COUNT(*) AS n FROM admins").get().n >= ADMIN_MAX) return { error: "limit" };
       if (db.prepare("SELECT 1 FROM admins WHERE login = ?").get(login)) return { error: "taken" };
       const time = now();
-      const id = db.prepare("INSERT INTO admins (login, name, pass_hash, pass_set_at, created_at) VALUES (?, ?, ?, ?, ?)").run(login, name ? String(name).trim().slice(0, 80) || null : null, passHash, time, time).lastInsertRowid;
+      const id = db.prepare("INSERT INTO admins (login, name, pass_hash, pass_enc, pass_set_at, created_at) VALUES (?, ?, ?, ?, ?, ?)").run(login, name ? String(name).trim().slice(0, 80) || null : null, passHash, passEnc, time, time).lastInsertRowid;
       return adminRow(db.prepare("SELECT * FROM admins WHERE id = ?").get(Number(id)));
     },
     // name / active / passHash dan berilgani o'zgaradi. Parol almashsa yoki o'chirilsa — sessiyalari uziladi (pass_set_at)
-    updateAdmin(id, { name, active, passHash } = {}) {
+    updateAdmin(id, { name, active, passHash, passEnc } = {}) {
       const row = db.prepare("SELECT * FROM admins WHERE id = ?").get(Number(id));
       if (!row) return null;
       if (name !== undefined) db.prepare("UPDATE admins SET name = ? WHERE id = ?").run(name ? String(name).trim().slice(0, 80) || null : null, row.id);
       if (active !== undefined) db.prepare("UPDATE admins SET active = ? WHERE id = ?").run(active ? 1 : 0, row.id);
+      if (passEnc !== undefined) db.prepare("UPDATE admins SET pass_enc = ? WHERE id = ?").run(passEnc, row.id); // sessiyalarni uzmaydi
       if (passHash !== undefined) db.prepare("UPDATE admins SET pass_hash = ?, pass_set_at = ? WHERE id = ?").run(passHash, now(), row.id);
       return adminRow(db.prepare("SELECT * FROM admins WHERE id = ?").get(row.id));
     },

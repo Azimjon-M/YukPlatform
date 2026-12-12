@@ -301,6 +301,14 @@ export function createApp({
     if (!admin) throw httpError(404, "Admin topilmadi");
     res.json({ admin });
   });
+  // Login va parolni ko'rsatish (accordion ochilganda): /admins/owner/secret — egasining o'zi. Har ko'rish jurnalga yoziladi
+  api.get("/admins/:id/secret", ownerOnly, (req, res) => {
+    if (!guard?.enabled) throw httpError(503, "Kirish tizimi yoqilmagan");
+    const answer = guard.reveal(req.params.id === "owner" ? null : adminId(req));
+    if (!answer) throw httpError(404, "Admin topilmadi");
+    store.addAdminLog?.({ login: req.admin?.login ?? guard.currentLogin(), role: "owner", action: `Parolni ko'rdi: ${answer.login}`, method: "GET", path: req.path, status: 200, ip: clientIp(req) });
+    res.json(answer);
+  });
   api.delete("/admins/:id", ownerOnly, (req, res) => {
     if (!store.removeAdmin(adminId(req))) throw httpError(404, "Admin topilmadi");
     res.json({ ok: true });

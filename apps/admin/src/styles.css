@@ -5076,3 +5076,23 @@ form.list-toolbar {
 .admin-log tr.is-failed td {
   opacity: 0.7;
 }
+
+.admin-secret {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 6px 14px;
+  margin: 0 0 10px;
+  align-items: baseline;
+}
+.admin-secret dt {
+  color: var(--muted, inherit);
+  opacity: 0.75;
+}
+.admin-secret dd {
+  margin: 0;
+  word-break: break-all;
+}
+.admin-secret code {
+  font-size: 15px;
+  user-select: all;
+}
