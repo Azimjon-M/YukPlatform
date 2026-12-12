@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { getInvite } from "./api.js";
 import { openLink } from "./telegram.js";
 import { Section } from "./ui.jsx";
+import { inviteHint } from "./stars.js";
 
 const SHARE_TEXT = "Yuk Ekspert — yuk e'lonlari bir joyda, sizga mosini o'zi yuboradi. Shu havola orqali kiring 👇";
 
@@ -21,6 +22,7 @@ export function InviteCard() {
     };
   }, []);
   if (!invite?.enabled || !invite.link) return null;
+  const stars = invite.mode === "stars";
   const shareUrl = `https://t.me/share/url?url=${encodeURIComponent(invite.link)}&text=${encodeURIComponent(SHARE_TEXT)}`;
   async function copy() {
     try {
@@ -35,7 +37,7 @@ export function InviteCard() {
     <Section
       id="taklif"
       title="🎁 Do'stlarni taklif qiling"
-      hint={`Har ${invite.per} ta do'stingiz botga birinchi marta kirib, kanal va guruhimizga a'zo bo'lsa — sizga ${invite.days} kun Pro bepul.${invite.buyDays > 0 ? ` Do'stingiz obuna sotib olsa — yana ${invite.buyDays} kun (har do'st uchun bir marta).` : ""}`}
+      hint={inviteHint(invite)}
     >
       <div className="plan-box">
         <p className="hint" style={{ wordBreak: "break-all", userSelect: "all" }}>
@@ -43,14 +45,14 @@ export function InviteCard() {
         </p>
         <p className="hint">
           👥 Kirganlar: <b>{invite.invited}</b> · a'zo bo'lganlar: <b>{invite.joined}</b>
-          {invite.earnedDays > 0 && (
+          {!stars && invite.earnedDays > 0 && (
             <>
               {" "}
               · olganingiz: <b>{invite.earnedDays} kun</b>
             </>
           )}
         </p>
-        <p className="hint">{invite.waiting ? "⏳ Mukofotingiz navbatda — tez orada beriladi." : `🎯 Keyingi mukofotgacha: yana ${invite.left} ta do'st`}</p>
+        {!stars && <p className="hint">{invite.waiting ? "⏳ Mukofotingiz navbatda — tez orada beriladi." : `🎯 Keyingi mukofotgacha: yana ${invite.left} ta do'st`}</p>}
       </div>
       <div className="account-actions">
         <a className="secondary plan-action" href={shareUrl} target="_blank" rel="noopener noreferrer" onClick={(e) => openLink(shareUrl, e)}>

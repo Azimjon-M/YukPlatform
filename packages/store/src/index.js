@@ -22,6 +22,7 @@ import { createPushQueries } from "./push.js";
 import { createLoadChatQueries } from "./loadChatLog.js";
 import { createDirectChatQueries } from "./directChats.js";
 import { createReferralQueries } from "./referrals.js";
+import { createStarQueries } from "./stars.js";
 import { createShareQueries } from "./shares.js";
 import { createPromoQueries } from "./promos.js";
 
@@ -35,6 +36,7 @@ export { APK_PATH, UPDATE_GRACE_MS, readRelease, releaseUpdateState, sizeText } 
 export { hashPhone, MAIN_TG_ACCOUNT, SCAN_RECHECK, TG_ACCOUNT_NAME } from "./tgAccounts.js";
 export { DEFAULT_INVITE_SETTINGS, INVITE_PREFIX, cleanInviteSettings, inviteCode, inviterOf } from "./referrals.js";
 export { PROMO_AUDIENCES, PROMO_KINDS, PROMO_TEXT_MAX, PROMO_TITLE_MAX, cleanPromo, normalizePromoCode, promoState } from "./promos.js";
+export { DEFAULT_STAR_SETTINGS, STAR_GIFT_PREFIX, STAR_PERIODS, cleanStarSettings, formatStarCode, normalizeStarCode, starErrorText } from "./stars.js";
 export { BANK_MATCH, payApp, pickIncome, receiptTime, tashkentMs } from "./bank.js";
 export { DEFAULT_PLAN_SETTINGS, PAID_PLANS, PAYMENT_OPEN, PERIOD_GROUP, WEEK_DAYS, YEAR_DAYS, cleanPlanSettings, pickOffer, planOffers } from "./plans.js";
 
@@ -652,6 +654,7 @@ export function openStore({ file = DEFAULT_DB_FILE, now = () => Date.now() } = {
     loadCounts: db.prepare("SELECT kind, COUNT(*) AS total, SUM(sent_to) AS sent FROM loads WHERE created_at > ? GROUP BY kind"),
   };
 
+  const stars = createStarQueries(db, now); // yulduzchalar (stars.js) — taklif mukofoti ham shu orqali
   return {
     db,
     // Boshqaruv markazi uchun: listLoads, listPosts, listDrivers, sources, metrics (admin.js)
@@ -676,7 +679,8 @@ export function openStore({ file = DEFAULT_DB_FILE, now = () => Date.now() } = {
     // Ilova ichidagi @username orqali shaxsiy chatlar (directChats.js)
     ...createDirectChatQueries(db, now, NOT_BANNED),
     // Do'stlarni taklif qilish: havola, a'zolik hisobi, Pro mukofoti (referrals.js)
-    ...createReferralQueries(db, now),
+    ...createReferralQueries(db, now, stars),
+    ...stars,
     ...createShareQueries(db, now),
     // Aksiyalar va chegirmalar: rejalashtirilgan bot xabari, sovg'a obuna, vaqtinchalik narx (promos.js)
     ...createPromoQueries(db, now, NOT_BANNED),

@@ -486,6 +486,18 @@ export function createApp({
   // Do'stlarni taklif qilish (referrals.js): shartlar (nechta do'stga necha kun Pro) va eng ko'p taklif qilganlar
   api.get("/invite-settings", (req, res) => res.json(store.inviteSettings()));
   api.put("/invite-settings", (req, res) => res.json(store.setInviteSettings(req.body ?? {})));
+  // ⭐ Yulduzchalar: narxlar (necha yulduzchaga qaysi obuna) va jami; qo'lda berish / ayirish
+  api.get("/star-settings", (req, res) => res.json({ ...store.starSettings(), totals: store.starTotals() }));
+  api.put("/star-settings", (req, res) => res.json({ ...store.setStarSettings(req.body ?? {}), totals: store.starTotals() }));
+  api.post("/drivers/:chatId/stars", (req, res) => {
+    const chatId = Number(req.params.chatId);
+    const amount = Math.round(Number(req.body?.amount));
+    if (!Number.isFinite(amount) || amount === 0 || Math.abs(amount) > 100000) throw httpError(400, "Yulduzcha soni noto'g'ri");
+    if (amount < 0 && store.starBalance(chatId) + amount < 0) throw httpError(400, "Hisobida buncha yulduzcha yo'q");
+    const balance = store.addStars(chatId, amount, "admin", null, { type: "earn", why: "admin" });
+    if (balance == null) throw httpError(404, "Foydalanuvchi topilmadi");
+    res.json({ ok: true, balance });
+  });
   api.get("/inviters", (req, res) => res.json({ totals: store.inviteTotals(), items: store.listInviters({ limit: 100 }) }));
   // «📣 E'lonlarni tashqi guruhlarga tarqatish» (store shares.js). Ikki bosqichli boshqaruv (Azimjon, 2026-12-05): ulangan
   // akkauntlar — har biri «shu akkauntdan foydalanish» tugmasi bilan; foydalanilayotgan akkaunt ostida — u a'zo bo'lgan

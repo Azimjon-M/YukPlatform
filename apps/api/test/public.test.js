@@ -1342,3 +1342,31 @@ test("qidiruv tizimlari uchun sahifalar (2026-12-10): robots, sitemap, yuk e'lon
   assert.equal((await fetch(`${base}/yuk-elonlari/yoq-joy`, { redirect: "manual" })).status, 302);
   for (const url of ["/yuk-elonlari", "/yuk-berish", "/logistika"]) assert.equal((await fetch(base + url)).status, 200, url);
 });
+
+test("yulduzchalar: balans, obuna olish, sovg'a kodi → boshqa odam ishlatadi; yetmasa — 409", async () => {
+  store.saveDriver(USER.id, { name: "Ali" });
+  const headers = { "cf-connecting-ip": "10.9.9.55" }; // boshqa testlarning daqiqalik chegarasini yemasin
+  const token = sessions.issue(USER.id); // login() emas: fayl oxirida /pub/auth daqiqalik chegarasi to'lgan bo'ladi
+  let res = await call("GET", "/pub/me/stars", { token, headers });
+  assert.equal(res.status, 200);
+  assert.equal(res.body.balance, 0);
+  assert.ok(res.body.offers.some((o) => o.plan === "pro" && o.period === "week" && o.stars === 5));
+  res = await call("POST", "/pub/me/stars/buy", { token, headers, body: { plan: "pro", period: "week" } });
+  assert.deepEqual([res.status, res.body.code], [409, "stars"]);
+  store.addStars(USER.id, 12, "admin");
+  res = await call("POST", "/pub/me/stars/buy", { token, headers, body: { plan: "pro", period: "week" } });
+  assert.deepEqual([res.status, res.body.stars.balance, res.body.me.plan], [200, 7, "pro"]);
+  res = await call("POST", "/pub/me/stars/gift", { token, headers, body: { plan: "pro", period: "week" } });
+  assert.equal(res.status, 200);
+  const gift = res.body.stars.gifts[0];
+  assert.match(gift.text, /^[A-Z2-9]{4}(-[A-Z2-9]{4}){3}$/);
+  assert.equal(res.body.stars.balance, 2);
+  res = await call("POST", "/pub/me/stars/redeem", { token, headers, body: { code: gift.text } });
+  assert.equal(res.status, 400, "o'z kodini o'zi ishlata olmaydi");
+  store.saveDriver(888, { name: "Do'st" });
+  assert.equal(store.redeemStarGift(888, gift.text).ok, true);
+  res = await call("DELETE", `/pub/me/stars/gift/${gift.code}`, { token, headers });
+  assert.equal(res.status, 400, "ishlatilgan kod bekor qilinmaydi");
+  res = await call("POST", "/pub/me/stars/gift", { token, headers, body: { plan: "pro", period: "week", to: "@yoq_odam" } });
+  assert.equal(res.status, 400);
+});

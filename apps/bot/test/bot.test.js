@@ -892,7 +892,7 @@ test("/start matni: bot haqida Azimjon matni, keyin menyu; menyuda «Ilovalar» 
       "<b>Pastdagi tugmalar</b> (siz: 🚚 Haydovchi):\n" +
       "🚚 Ro'yxatdan o'tish — sizga qanday e'lonlar yo'naltirishimiz haqida\n" +
       "🔄 Rolni almashtirish — haydovchi yoki yuk egasi\n\n" +
-      "🎁 Do'stlarni taklif qiling — Pro bepul: /taklif\n" +
+      "🎁 Do'stlarni taklif qiling, yulduzcha yig'ib obuna oling: /taklif · /yulduz\n" +
       "Tugmalar yo'qolsa — /start ni bosing.\n" +
       "❓ Tushunmasangiz — @YukExperti ga yozing, yordam beradi. Javob bo'lmasa — @GT_RUSHSHER.",
   );

@@ -169,6 +169,12 @@ export const logout = () => tokenStore.set(null);
 export const getMe = () => request("GET", "/pub/me");
 // Do'stlarni taklif qilish: havola, hisob, mukofot shartlari (InviteCard.jsx)
 export const getInvite = () => request("GET", "/pub/me/invite");
+// ⭐ Yulduzchalar (StarsCard.jsx): balans, obuna olish, sovg'a (to — @username / telefon; bo'sh — kod), kodni ishlatish
+export const getStars = () => request("GET", "/pub/me/stars");
+export const buyWithStars = (plan, period) => request("POST", "/pub/me/stars/buy", { plan, period });
+export const giftWithStars = (plan, period, to = "") => request("POST", "/pub/me/stars/gift", { plan, period, to });
+export const redeemStarCode = (code) => request("POST", "/pub/me/stars/redeem", { code });
+export const cancelStarGift = (code) => request("DELETE", `/pub/me/stars/gift/${encodeURIComponent(code)}`);
 // role — "haydovchi" | "yuk_beruvchi": profil shu rol qoidalari bilan tekshiriladi
 // «📌 Mening guruhlarim» uchun tanlasa bo'ladigan guruhlar → { sources: [{ name, title, members, perDay, mine }], chosen, max }
 export const getFeedSources = () => request("GET", "/pub/me/feed-sources");

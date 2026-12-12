@@ -7,6 +7,7 @@ function setup() {
   let time = 1_800_000_000_000;
   const store = openStore({ file: ":memory:", now: () => time });
   store.saveDriver(100, { name: "Taklif qiluvchi" });
+  store.setInviteSettings({ mode: "days" }); // bu fayl — Pro kunlari rejimi; yulduzcha rejimi stars.test.js da
   return { store, tick: (ms) => (time += ms), now: () => time };
 }
 // Yangi odam havola bilan kiradi (bot avval addReferral, keyin saveDriver qiladi), so'ng a'zo bo'ladi

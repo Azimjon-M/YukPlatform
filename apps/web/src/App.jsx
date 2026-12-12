@@ -20,6 +20,7 @@ import { LoginPage } from "./LoginPage.jsx";
 import { PhoneCard } from "./PhoneCard.jsx";
 import { PlanCard } from "./PlanCard.jsx";
 import { InviteCard } from "./InviteCard.jsx";
+import { StarsCard } from "./StarsCard.jsx";
 import { AppCard } from "./AppCard.jsx";
 import { RolePage } from "./RolePage.jsx";
 import { RouteMapPage } from "./RouteMapPage.jsx";
@@ -445,6 +446,8 @@ export function App() {
         {online && !registering && role !== "yuk_beruvchi" && <PlanCard me={me} />}
         {/* Do'stlarni taklif qilish: havola va Pro mukofoti (InviteCard.jsx) */}
         {online && !registering && role !== "yuk_beruvchi" && <InviteCard />}
+        {/* ⭐ Yulduzchalar: obuna olish, sovg'a qilish, «Promokod» (StarsCard.jsx) — yuk beruvchi ham sovg'a kodini kirita oladi */}
+        {online && !registering && <StarsCard onMe={(updated) => setSession((s) => ({ ...s, me: updated }))} />}
         {/* «🔄 Rol» — to'liq bo'lim (Azimjon, 2026-11-27). Yuk beruvchida yo'q (2026-11-12) */}
         {role === "haydovchi" && (
           <Section title="🔄 Rol" hint="Bugun yuk kerak, ertaga yuk berasizmi — rolni almashtiring. Har rolning sozlamalari alohida saqlanadi.">

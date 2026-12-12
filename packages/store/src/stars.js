@@ -1,0 +1,358 @@
+// Yulduzchalar (2026-12-12, Azimjon: «Account egasi ishlar bajarib yulduzcha yig'ib, unda obuna sotib olish yoki
+// shunchaki yig'ish … ma'lum yulduzchaga obuna sotib olish yoki sovg'a qilish … sovg'aga 16 talik takrorlanmas kalit …
+// yoki @username / telefon raqamini kiritsin»).
+//
+//   Yig'ish:  do'st taklif qilish (referrals.js, mode "stars"): do'st kanal va guruhga a'zo bo'ldi → +joinStars;
+//             do'stning to'lovi tasdiqlandi → +buyStars. (Boshqa «ishlar» keyin shu yerga qo'shiladi: addStars.)
+//   Sarflash: buyWithStars — o'ziga obuna; createStarGift — 16 belgili sovg'a kodi (yulduzcha kod yaratilganda yechiladi;
+//             ishlatilmasa giftDays kundan keyin yoki bekor qilinganda QAYTADI); giftStarsTo — @username yoki telefon
+//             bo'yicha darhol (odam botda bo'lishi kerak).
+//   Narxlar:  boshqaruv markazi (star_settings.prices; 0 — sotilmaydi). Muddatlar obuna sozlamasidagidek (7 / oy / 365 kun).
+//
+// Hisob — star_tx jadvali (har o'zgarish bir qator; balans = yig'indi): hech narsa «ustidan yozilmaydi», shuning uchun
+// har bir yulduzcha qayerdan kelib, qayerga ketgani ko'rinadi. Hamma o'zgarish bitta tranzaksiyada (bot va API — alohida
+// jarayonlar: ikki marta sarflab bo'lmaydi).
+//
+// Obuna berish qoidasi (grant): Free yoki o'sha obuna (muddatli) — o'z obunasiga qo'shiladi; o'z obunasidan KATTASI
+// (Pro'si bor odamga Max) — alohida sovg'a ustuniga (o'z Pro kunlari yo'qolmaydi, plans.js activeGift); o'z obunasi
+// KATTAROQ yoki shu obuna muddatsiz — berilmaydi (yulduzcha yechilmaydi, kod saqlanib qoladi).
+import { randomBytes } from "node:crypto";
+import { typedPhone } from "@yuk/shared";
+import { PAID_PLANS, PLAN_RANK, WEEK_DAYS, YEAR_DAYS, activeGift, paidPlan } from "./plans.js";
+
+const DAY = 24 * 60 * 60 * 1000;
+const SETTINGS_KEY = "star_settings";
+const NOTICE = "stars"; // bot_notices: bot yangilikni yozadi (takeStarNews)
+export const STAR_PERIODS = ["week", "month", "year"];
+export const STAR_GIFT_PREFIX = "gift_"; // t.me/<bot>?start=gift_<KOD>
+// Standart: 5 do'st = 1 hafta Pro (avvalgi taklif mukofoti bilan bir xil qiymat)
+export const DEFAULT_STAR_SETTINGS = {
+  prices: { pro: { week: 5, month: 15, year: 0 }, max: { week: 15, month: 45, year: 0 } },
+  giftDays: 30, // ishlatilmagan sovg'a kodi shuncha kundan keyin bekor bo'ladi (yulduzchalar qaytadi)
+};
+
+export function cleanStarSettings(input = {}) {
+  const num = (value, fallback, min, max) => {
+    const n = Math.round(Number(value));
+    return value != null && value !== "" && Number.isFinite(n) && n >= min && n <= max ? n : fallback;
+  };
+  const prices = {};
+  for (const plan of PAID_PLANS) {
+    prices[plan] = {};
+    for (const period of STAR_PERIODS) prices[plan][period] = num(input.prices?.[plan]?.[period], DEFAULT_STAR_SETTINGS.prices[plan][period], 0, 1e6);
+  }
+  return { prices, giftDays: num(input.giftDays, DEFAULT_STAR_SETTINGS.giftDays, 1, 366) };
+}
+
+// 16 belgi: adashtiradigan harflarsiz (0/O, 1/I yo'q) — 32^16 ≈ 10^24 ta variant, taxmin qilib bo'lmaydi
+const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+export const STAR_CODE_LENGTH = 16;
+export function newStarCode(bytes = randomBytes(STAR_CODE_LENGTH)) {
+  return Array.from(bytes, (b) => CODE_ALPHABET[b % CODE_ALPHABET.length]).join("");
+}
+// Foydalanuvchi yozgani → kod (bo'sh joy, chiziqcha, kichik harf — farqi yo'q) | null
+export function normalizeStarCode(text) {
+  const code = String(text ?? "").replace(new RegExp(`^${STAR_GIFT_PREFIX}`, "i"), "").replace(/[^a-z0-9]/gi, "").toUpperCase();
+  return code.length === STAR_CODE_LENGTH && [...code].every((c) => CODE_ALPHABET.includes(c)) ? code : null;
+}
+// Ko'rsatish uchun: ABCD-EFGH-JKLM-NPQR
+export const formatStarCode = (code) => String(code ?? "").replace(/(.{4})(?=.)/g, "$1-");
+
+// Xato matnlari (bot va Mini App bir xil yozadi). who: "me" — o'ziga / kod ishlatyapti, "them" — birovga sovg'a
+const ERRORS = {
+  offer: "Bu obuna yulduzchaga hozir sotilmayapti. Sahifani yangilab, qayta urinib ko'ring.",
+  code: "Bunday kod topilmadi. 16 belgini tekshirib, qayta yozing.",
+  used: "Bu kod allaqachon ishlatilgan.",
+  expired: "Bu kodning muddati tugagan yoki egasi bekor qilgan.",
+  own: "O'zingizga sovg'a qila olmaysiz — bu obunani o'zingizga «Obuna olish» orqali oling.",
+  target: "Tushunmadim. @username yoki telefon raqamini yozing (masalan: @ali_uz yoki 90 123 45 67).",
+  not_found: "Bu odam botimizda topilmadi. U avval botga kirishi kerak — yoki «🔑 Kod olish» orqali kod yuboring.",
+  no_user: "Avval botda /start ni bosing.",
+};
+// who: "me" (o'ziga olyapti / kod ishlatyapti) | "them" (birovga sovg'a qilyapti)
+export function starErrorText(result, who = "me") {
+  if (result.error === "balance") return `Yulduzcha yetmaydi — yana ${result.need} ⭐ kerak. Do'stlaringizni taklif qilib yig'ing.`;
+  if (result.error === "higher") return who === "me" ? "Sizda bundan kattaroq obuna bor — bu obuna kerak emas. Yulduzcha yechilmadi, kod ham saqlanib qoldi." : "Bu odamda bundan kattaroq obuna bor — sovg'a berilmadi, yulduzcha yechilmadi.";
+  if (result.error === "forever") return who === "me" ? "Sizda shu obuna muddatsiz bor — qo'shimcha kun kerak emas. Yulduzcha yechilmadi, kod ham saqlanib qoldi." : "Bu odamda shu obuna muddatsiz bor — sovg'a berilmadi, yulduzcha yechilmadi.";
+  return ERRORS[result.error] ?? "Bajarilmadi. Birozdan keyin qayta urinib ko'ring.";
+}
+
+export const STARS_SQL = `
+CREATE TABLE IF NOT EXISTS star_tx (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  chat_id INTEGER NOT NULL,
+  amount INTEGER NOT NULL,           -- + yig'ildi, − sarflandi
+  kind TEXT NOT NULL,                -- invite_join | invite_buy | buy | gift_code | gift_direct | refund | admin
+  ref TEXT,                          -- nima uchun (do'st id, obuna, kod)
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS star_tx_chat ON star_tx (chat_id, id);
+CREATE TABLE IF NOT EXISTS star_gifts (
+  code TEXT PRIMARY KEY,             -- 16 belgi
+  from_id INTEGER NOT NULL,
+  plan TEXT NOT NULL,
+  days INTEGER NOT NULL,
+  stars INTEGER NOT NULL,            -- kod uchun yechilgan yulduzcha (qaytarilganda shuncha qaytadi)
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL,
+  to_id INTEGER,                     -- kim oldi
+  used_at INTEGER,
+  refunded_at INTEGER                -- bekor qilindi / muddati o'tdi — yulduzchalar qaytarildi
+);
+CREATE INDEX IF NOT EXISTS star_gifts_from ON star_gifts (from_id, created_at);
+CREATE TABLE IF NOT EXISTS star_news (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  chat_id INTEGER NOT NULL,
+  data TEXT NOT NULL,                -- { type: "earn" | "gift" | "refund" | "used", … }
+  created_at INTEGER NOT NULL,
+  told_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS star_news_chat ON star_news (chat_id, told_at);
+`;
+
+export function createStarQueries(db, now) {
+  db.exec(STARS_SQL);
+
+  const settings = () => {
+    try {
+      return cleanStarSettings(JSON.parse(db.prepare("SELECT value FROM settings WHERE key = ?").get(SETTINGS_KEY)?.value ?? "{}"));
+    } catch {
+      return cleanStarSettings();
+    }
+  };
+  const monthDays = () => {
+    try {
+      const n = Number(JSON.parse(db.prepare("SELECT value FROM settings WHERE key = 'plan_settings'").get()?.value ?? "{}").days);
+      return Number.isInteger(n) && n > 0 ? n : 30;
+    } catch {
+      return 30;
+    }
+  };
+  const daysOf = (period) => (period === "week" ? WEEK_DAYS : period === "year" ? YEAR_DAYS : monthDays());
+  // Sotiladigan takliflar: [{ plan, period, days, stars }] (narxi belgilanganlari)
+  const offers = () => {
+    const { prices } = settings();
+    return PAID_PLANS.flatMap((plan) => STAR_PERIODS.map((period) => ({ plan, period, days: daysOf(period), stars: prices[plan][period] }))).filter((o) => o.stars > 0);
+  };
+  const offerOf = (plan, period) => offers().find((o) => o.plan === plan && o.period === period) ?? null;
+
+  const balance = (chatId) => db.prepare("SELECT COALESCE(SUM(amount), 0) AS n FROM star_tx WHERE chat_id = ?").get(chatId).n;
+  const tx = (chatId, amount, kind, ref = null) => db.prepare("INSERT INTO star_tx (chat_id, amount, kind, ref, created_at) VALUES (?, ?, ?, ?, ?)").run(chatId, amount, kind, ref, now());
+  const news = (chatId, data) => {
+    db.prepare("INSERT INTO star_news (chat_id, data, created_at) VALUES (?, ?, ?)").run(chatId, JSON.stringify(data), now());
+    if (!db.prepare("SELECT 1 FROM bot_notices WHERE chat_id = ? AND kind = ?").get(chatId, NOTICE)) {
+      db.prepare("INSERT INTO bot_notices (chat_id, kind, created_at) VALUES (?, ?, ?)").run(chatId, NOTICE, now());
+    }
+  };
+  // Bitta tranzaksiya (ichma-ich chaqirilsa — tashqisi ichida)
+  const atomic = (work) => {
+    if (db.isTransaction) return work();
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      const result = work();
+      db.exec("COMMIT");
+      return result;
+    } catch (error) {
+      db.exec("ROLLBACK");
+      throw error;
+    }
+  };
+
+  const userRow = (chatId) => db.prepare("SELECT chat_id, name, username, plan, plan_until, gift_plan, gift_until, deleted_at FROM drivers WHERE chat_id = ?").get(chatId);
+  const nameOf = (user) => user?.name || (user?.username ? `@${user.username}` : null);
+
+  // Obunani shu odamga berish mumkinmi va qanday. → { how: "own" | "gift", until } | { error: "higher" | "forever" }
+  function plan(user, want, days, time) {
+    const own = paidPlan(user, time);
+    const gift = activeGift(user, time);
+    if (PLAN_RANK[own] > PLAN_RANK[want]) return { error: "higher" };
+    if (own === want && user.plan_until == null) return { error: "forever" };
+    if (PLAN_RANK[want] > PLAN_RANK[own] && own !== "free") {
+      if (gift && PLAN_RANK[gift.plan] > PLAN_RANK[want]) return { error: "higher" };
+      return { how: "gift", until: (gift?.plan === want ? gift.until : time) + days * DAY };
+    }
+    // Free yoki o'sha obuna: o'z muddatiga qo'shiladi; xuddi shu obuna sovg'a bo'lib turgan bo'lsa — sovg'adan keyin boshlanadi
+    const ownEnd = own === want && user.plan_until > time ? user.plan_until : time;
+    const giftEnd = gift?.plan === want ? gift.until : time;
+    return { how: "own", until: Math.max(ownEnd, giftEnd) + days * DAY };
+  }
+  function grant(chatId, want, days, time) {
+    const user = userRow(chatId);
+    if (!user || user.deleted_at != null) return { error: "no_user" };
+    const made = plan(user, want, days, time);
+    if (made.error) return made;
+    if (made.how === "gift") db.prepare("UPDATE drivers SET gift_plan = ?, gift_until = ?, updated_at = ? WHERE chat_id = ?").run(want, made.until, time, chatId);
+    else db.prepare("UPDATE drivers SET plan = ?, plan_until = ?, plan_days = ?, updated_at = ? WHERE chat_id = ?").run(want, made.until, days, time, chatId);
+    db.prepare("INSERT INTO user_events (chat_id, type, detail, at) VALUES (?, 'stars_plan', ?, ?)").run(chatId, JSON.stringify({ plan: want, days, until: made.until }), time);
+    return { plan: want, days, until: made.until };
+  }
+
+  // Muddati o'tgan, ishlatilmagan kodlar: yulduzchalar egasiga qaytadi
+  function expire(chatId = null) {
+    const time = now();
+    const rows = chatId == null
+      ? db.prepare("SELECT * FROM star_gifts WHERE used_at IS NULL AND refunded_at IS NULL AND expires_at <= ?").all(time)
+      : db.prepare("SELECT * FROM star_gifts WHERE from_id = ? AND used_at IS NULL AND refunded_at IS NULL AND expires_at <= ?").all(chatId, time);
+    for (const g of rows) {
+      if (!db.prepare("UPDATE star_gifts SET refunded_at = ? WHERE code = ? AND used_at IS NULL AND refunded_at IS NULL").run(time, g.code).changes) continue;
+      tx(g.from_id, g.stars, "refund", g.code);
+      news(g.from_id, { type: "refund", stars: g.stars, plan: g.plan, days: g.days, why: "expired" });
+    }
+    return rows.length;
+  }
+
+  const giftRow = (g) => ({
+    code: g.code, plan: g.plan, days: g.days, stars: g.stars, createdAt: g.created_at, expiresAt: g.expires_at,
+    usedAt: g.used_at ?? null, refundedAt: g.refunded_at ?? null,
+    state: g.used_at != null ? "used" : g.refunded_at != null ? "refunded" : "open",
+  });
+
+  return {
+    starSettings: settings,
+    setStarSettings(input) {
+      const current = settings();
+      const merged = { ...current, ...(input ?? {}), prices: { pro: { ...current.prices.pro, ...(input?.prices?.pro ?? {}) }, max: { ...current.prices.max, ...(input?.prices?.max ?? {}) } } };
+      const value = cleanStarSettings(merged);
+      db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)").run(SETTINGS_KEY, JSON.stringify(value));
+      return value;
+    },
+    starOffers: offers,
+    starBalance: balance,
+
+    // Yulduzcha qo'shish / ayirish (taklif mukofoti, boshqaruv markazi). told — odamga yoziladigan yangilik (bo'lsa)
+    addStars(chatId, amount, kind, ref = null, told = null) {
+      const n = Math.round(Number(amount));
+      if (!Number.isFinite(n) || n === 0 || !userRow(chatId)) return null;
+      return atomic(() => {
+        tx(chatId, n, kind, ref == null ? null : String(ref));
+        if (told) news(chatId, { ...told, stars: n });
+        return balance(chatId);
+      });
+    },
+    // Shu turdagi yulduzchalar shu vaqtdan beri (oylik chegara uchun)
+    starsEarnedSince(chatId, kind, since) {
+      return db.prepare("SELECT COALESCE(SUM(amount), 0) AS n FROM star_tx WHERE chat_id = ? AND kind = ? AND amount > 0 AND created_at > ?").get(chatId, kind, since).n;
+    },
+
+    // Account sahifasi: balans, takliflar, oxirgi harakatlar, o'zi yaratgan sovg'a kodlari
+    starInfo(chatId) {
+      atomic(() => expire(chatId));
+      return {
+        balance: balance(chatId),
+        offers: offers(),
+        giftDays: settings().giftDays,
+        history: db.prepare("SELECT id, amount, kind, ref, created_at FROM star_tx WHERE chat_id = ? ORDER BY id DESC LIMIT 20").all(chatId)
+          .map((r) => ({ id: r.id, amount: r.amount, kind: r.kind, at: r.created_at, ref: r.kind === "gift_code" || r.kind === "refund" ? null : r.ref })),
+        gifts: db.prepare("SELECT * FROM star_gifts WHERE from_id = ? ORDER BY created_at DESC LIMIT 20").all(chatId).map(giftRow),
+      };
+    },
+
+    // O'ziga obuna. → { ok, plan, days, until, balance } | { ok: false, error: "offer" | "balance" | "higher" | "forever" | "no_user", need? }
+    buyWithStars(chatId, wantPlan, period) {
+      return atomic(() => {
+        const offer = offerOf(wantPlan, period);
+        if (!offer) return { ok: false, error: "offer" };
+        const have = balance(chatId);
+        if (have < offer.stars) return { ok: false, error: "balance", need: offer.stars - have };
+        const made = grant(chatId, offer.plan, offer.days, now());
+        if (made.error) return { ok: false, error: made.error };
+        tx(chatId, -offer.stars, "buy", `${offer.plan}:${offer.period}`);
+        return { ok: true, ...made, stars: offer.stars, balance: have - offer.stars };
+      });
+    },
+
+    // Sovg'a kodi. → { ok, code, expiresAt, balance, … } | { ok: false, error: "offer" | "balance", need? }
+    createStarGift(chatId, wantPlan, period) {
+      return atomic(() => {
+        const offer = offerOf(wantPlan, period);
+        if (!offer) return { ok: false, error: "offer" };
+        const have = balance(chatId);
+        if (have < offer.stars) return { ok: false, error: "balance", need: offer.stars - have };
+        const time = now();
+        let code = newStarCode();
+        while (db.prepare("SELECT 1 FROM star_gifts WHERE code = ?").get(code)) code = newStarCode();
+        const expiresAt = time + settings().giftDays * DAY;
+        db.prepare("INSERT INTO star_gifts (code, from_id, plan, days, stars, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)").run(code, chatId, offer.plan, offer.days, offer.stars, time, expiresAt);
+        tx(chatId, -offer.stars, "gift_code", code);
+        return { ok: true, code, plan: offer.plan, days: offer.days, stars: offer.stars, expiresAt, balance: have - offer.stars };
+      });
+    },
+
+    // O'zi yaratgan, hali ishlatilmagan kodni bekor qilish — yulduzchalar qaytadi. → { ok, balance } | { ok: false }
+    cancelStarGift(chatId, text) {
+      const code = normalizeStarCode(text);
+      if (!code) return { ok: false, error: "code" };
+      return atomic(() => {
+        const g = db.prepare("SELECT * FROM star_gifts WHERE code = ? AND from_id = ?").get(code, chatId);
+        if (!g || g.used_at != null || g.refunded_at != null) return { ok: false, error: g?.used_at != null ? "used" : "code" };
+        db.prepare("UPDATE star_gifts SET refunded_at = ? WHERE code = ?").run(now(), code);
+        tx(chatId, g.stars, "refund", code);
+        return { ok: true, stars: g.stars, balance: balance(chatId) };
+      });
+    },
+
+    // Kodni ishlatish. → { ok, plan, days, until, from } | { ok: false, error: "code" | "used" | "expired" | "own" | "higher" | "forever" | "no_user" }
+    // «higher» / «forever» — kod YONMAYDI: obunasi tugagach ishlatsa bo'ladi (yoki boshqaga bersa)
+    redeemStarGift(chatId, text) {
+      const code = normalizeStarCode(text);
+      if (!code) return { ok: false, error: "code" };
+      return atomic(() => {
+        const time = now();
+        const g = db.prepare("SELECT * FROM star_gifts WHERE code = ?").get(code);
+        if (!g) return { ok: false, error: "code" };
+        if (g.used_at != null) return { ok: false, error: "used" };
+        if (g.refunded_at != null || g.expires_at <= time) return { ok: false, error: "expired" };
+        if (g.from_id === Number(chatId)) return { ok: false, error: "own" };
+        const made = grant(chatId, g.plan, g.days, time);
+        if (made.error) return { ok: false, error: made.error };
+        db.prepare("UPDATE star_gifts SET to_id = ?, used_at = ? WHERE code = ?").run(chatId, time, code);
+        news(g.from_id, { type: "used", plan: g.plan, days: g.days, by: nameOf(userRow(chatId)) });
+        return { ok: true, ...made, from: nameOf(userRow(g.from_id)) };
+      });
+    },
+
+    // @username yoki telefon bo'yicha darhol sovg'a (odam botda bo'lishi kerak).
+    // → { ok, to, plan, days, until, balance } | { ok: false, error: "offer" | "balance" | "target" | "not_found" | "own" | "higher" | "forever" }
+    giftStarsTo(chatId, wantPlan, period, target) {
+      const text = String(target ?? "").trim();
+      const username = /^@?[A-Za-z][A-Za-z0-9_]{3,31}$/.test(text) ? text.replace(/^@/, "").toLowerCase() : null;
+      const phone = username ? null : typedPhone(text);
+      if (!username && !phone) return { ok: false, error: "target" };
+      return atomic(() => {
+        const offer = offerOf(wantPlan, period);
+        if (!offer) return { ok: false, error: "offer" };
+        const to = username
+          ? db.prepare("SELECT chat_id FROM drivers WHERE lower(username) = ? AND deleted_at IS NULL ORDER BY updated_at DESC LIMIT 1").get(username)
+          : db.prepare("SELECT chat_id FROM drivers WHERE phone = ? AND deleted_at IS NULL ORDER BY updated_at DESC LIMIT 1").get(phone);
+        if (!to) return { ok: false, error: "not_found" };
+        if (to.chat_id === Number(chatId)) return { ok: false, error: "own" };
+        const have = balance(chatId);
+        if (have < offer.stars) return { ok: false, error: "balance", need: offer.stars - have };
+        const made = grant(to.chat_id, offer.plan, offer.days, now());
+        if (made.error) return { ok: false, error: made.error };
+        tx(chatId, -offer.stars, "gift_direct", String(to.chat_id));
+        news(to.chat_id, { type: "gift", plan: offer.plan, days: offer.days, until: made.until, from: nameOf(userRow(chatId)) });
+        return { ok: true, ...made, stars: offer.stars, to: nameOf(userRow(to.chat_id)), balance: have - offer.stars };
+      });
+    },
+
+    // Muddati o'tgan kodlar (bot har 10 daqiqada) → nechta qaytarildi
+    expireStarGifts() {
+      return atomic(() => expire());
+    },
+
+    // Odamga hali aytilmagan yangiliklar (bot bir marta yozadi) → [{ type, … }]
+    takeStarNews(chatId) {
+      const rows = db.prepare("SELECT id, data FROM star_news WHERE chat_id = ? AND told_at IS NULL ORDER BY id").all(chatId);
+      db.prepare("UPDATE star_news SET told_at = ? WHERE chat_id = ? AND told_at IS NULL").run(now(), chatId);
+      return rows.map((r) => ({ ...JSON.parse(r.data), balance: balance(chatId) }));
+    },
+
+    // Boshqaruv markazi: jami
+    starTotals() {
+      const t = db.prepare("SELECT COALESCE(SUM(CASE WHEN amount > 0 AND kind <> 'refund' THEN amount ELSE 0 END), 0) AS earned, COALESCE(SUM(amount), 0) AS held, COUNT(DISTINCT chat_id) AS users FROM star_tx").get();
+      const g = db.prepare("SELECT COUNT(*) AS codes, COALESCE(SUM(used_at IS NOT NULL), 0) AS used FROM star_gifts").get();
+      return { earned: t.earned, held: t.held, users: t.users, codes: g.codes, used: g.used };
+    },
+  };
+}

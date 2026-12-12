@@ -29,7 +29,11 @@ function InviteForm({ initial, onSaved }) {
     event.preventDefault();
     setBusy(true);
     try {
-      const saved = await put("/api/invite-settings", { enabled: form.enabled, per: Number(form.per), days: Number(form.days), buyDays: Number(form.buyDays), monthLimit: Number(form.monthLimit) });
+      const saved = await put("/api/invite-settings", {
+        enabled: form.enabled, mode: form.mode,
+        joinStars: Number(form.joinStars), buyStars: Number(form.buyStars), monthStars: Number(form.monthStars),
+        per: Number(form.per), days: Number(form.days), buyDays: Number(form.buyDays), monthLimit: Number(form.monthLimit),
+      });
       notify("Saqlandi — yangi shartlar shu paytdan boshlab ishlaydi", "good");
       onSaved(saved);
     } catch (e) {
@@ -40,10 +44,26 @@ function InviteForm({ initial, onSaved }) {
   }
   return (
     <form className="plan-settings" onSubmit={save}>
-      <Num label="Nechta do'st a'zo bo'lsa" value={form.per} onChange={set("per")} unit="ta" min={1} />
-      <Num label="…necha kun Pro beriladi" value={form.days} onChange={set("days")} unit="kun" min={1} />
-      <Num label="Do'sti obuna sotib olsa" value={form.buyDays} onChange={set("buyDays")} unit="kun" note="har do'st uchun bir marta · 0 — berilmaydi" />
-      <Num label="A'zolik mukofoti chegarasi (30 kunda)" value={form.monthLimit} onChange={set("monthLimit")} unit="kun" note="soxta akkauntlardan himoya · 0 — cheklovsiz" />
+      <Field label="Mukofot turi">
+        <select value={form.mode} onChange={set("mode")}>
+          <option value="stars">⭐ Yulduzcha (foydalanuvchi o'zi obunaga almashtiradi)</option>
+          <option value="days">Pro kunlari (eski usul — o'zi beriladi)</option>
+        </select>
+      </Field>
+      {form.mode === "stars" ? (
+        <>
+          <Num label="Har a'zo bo'lgan do'st uchun" value={form.joinStars} onChange={set("joinStars")} unit="⭐" note="kanal va guruhga a'zo bo'lgach · 0 — berilmaydi" />
+          <Num label="Do'sti obuna sotib olsa" value={form.buyStars} onChange={set("buyStars")} unit="⭐" note="har do'st uchun bir marta · 0 — berilmaydi" />
+          <Num label="A'zolik yulduzchalari chegarasi (30 kunda)" value={form.monthStars} onChange={set("monthStars")} unit="⭐" note="soxta akkauntlardan himoya · 0 — cheklovsiz" />
+        </>
+      ) : (
+        <>
+          <Num label="Nechta do'st a'zo bo'lsa" value={form.per} onChange={set("per")} unit="ta" min={1} />
+          <Num label="…necha kun Pro beriladi" value={form.days} onChange={set("days")} unit="kun" min={1} />
+          <Num label="Do'sti obuna sotib olsa" value={form.buyDays} onChange={set("buyDays")} unit="kun" note="har do'st uchun bir marta · 0 — berilmaydi" />
+          <Num label="A'zolik mukofoti chegarasi (30 kunda)" value={form.monthLimit} onChange={set("monthLimit")} unit="kun" note="soxta akkauntlardan himoya · 0 — cheklovsiz" />
+        </>
+      )}
       <label className="check field-wide">
         <input type="checkbox" checked={form.enabled} onChange={(e) => setForm((f) => ({ ...f, enabled: e.target.checked }))} /> Taklif dasturi yoqilgan
       </label>
@@ -53,6 +73,62 @@ function InviteForm({ initial, onSaved }) {
         </Button>
       </div>
     </form>
+  );
+}
+
+// ⭐ Yulduzcha narxlari: necha yulduzchaga qaysi obuna (0 — sotilmaydi) va sovg'a kodining muddati
+const STAR_FIELDS = [
+  ["pro", "week", "⭐ Pro — 1 hafta"], ["pro", "month", "⭐ Pro — 1 oy"], ["pro", "year", "⭐ Pro — 1 yil"],
+  ["max", "week", "💎 Max — 1 hafta"], ["max", "month", "💎 Max — 1 oy"], ["max", "year", "💎 Max — 1 yil"],
+];
+function StarForm({ initial, onSaved }) {
+  const notify = useToast();
+  const [prices, setPrices] = useState(initial.prices);
+  const [giftDays, setGiftDays] = useState(initial.giftDays);
+  const [busy, setBusy] = useState(false);
+  async function save(event) {
+    event.preventDefault();
+    setBusy(true);
+    try {
+      const clean = { pro: {}, max: {} };
+      for (const [plan, period] of STAR_FIELDS) clean[plan][period] = Number(prices[plan][period]) || 0;
+      onSaved(await put("/api/star-settings", { prices: clean, giftDays: Number(giftDays) }));
+      notify("Saqlandi — yangi narxlar shu paytdan boshlab ishlaydi", "good");
+    } catch (e) {
+      notify(e.message, "critical");
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <form className="plan-settings" onSubmit={save}>
+      {STAR_FIELDS.map(([plan, period, label]) => (
+        <Num key={plan + period} label={label} value={prices[plan][period]} unit="⭐" note="0 — sotilmaydi"
+          onChange={(e) => setPrices((p) => ({ ...p, [plan]: { ...p[plan], [period]: e.target.value } }))} />
+      ))}
+      <Num label="Sovg'a kodi muddati" value={giftDays} onChange={(e) => setGiftDays(e.target.value)} unit="kun" min={1} note="ishlatilmasa — yulduzchalar egasiga qaytadi" />
+      <div className="field-wide">
+        <Button type="submit" variant="primary" disabled={busy}>
+          Saqlash
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+export function StarsCard() {
+  const settings = useApi(() => get("/api/star-settings"), []);
+  const t = settings.data?.totals;
+  const hint = t ? `${formatNumber(t.held)} ⭐ foydalanuvchilarda · ${formatNumber(t.codes)} ta sovg'a kodi (${formatNumber(t.used)} tasi ishlatilgan)` : null;
+  return (
+    <Card title="⭐ Yulduzchalar" actions={<span className="muted small">{hint}</span>}>
+      <p className="muted small">
+        Foydalanuvchi yulduzchani do'st taklif qilib yig'adi (pastdagi «Do'stlarni taklif qilish») va shu narxlar bo'yicha obunaga almashtiradi: o'ziga
+        oladi yoki sovg'a qiladi — 16 belgili bir martalik kod bilan yoki @username / telefon bo'yicha. Botda — /yulduz, Mini App'da — Account → «⭐
+        Yulduzchalar».
+      </p>
+      {settings.data && <StarForm key={JSON.stringify(settings.data.prices) + settings.data.giftDays} initial={settings.data} onSaved={() => settings.reload()} />}
+    </Card>
   );
 }
 
@@ -66,8 +142,8 @@ export function InviteCard({ collapsible = true }) {
     <Card title="🎁 Do'stlarni taklif qilish" collapsible={collapsible} {...(collapsible ? { hint } : { actions: <span className="muted small">{hint}</span> })}>
       <p className="muted small">
         Har foydalanuvchining o'z havolasi bor (botda /taklif). Havola bilan botga <b>birinchi marta</b> kirgan odam kanal va guruhga a'zo bo'lsa — taklif
-        qiluvchining hisobiga yoziladi; yetarlicha yig'ilsa, Pro o'zi beriladi va bot xabar yozadi. Mukofot berilguncha chiqib ketgan odam hisobdan
-        chiqadi. Taklif qilingan odamning to'lovi tasdiqlansa — taklif qiluvchiga qo'shimcha kun (bir marta).
+        qiluvchining hisobiga yoziladi va u mukofot oladi (yulduzcha yoki Pro kunlari — pastda tanlanadi), bot xabar yozadi. Mukofot berilguncha chiqib
+        ketgan odam hisobdan chiqadi. Taklif qilingan odamning to'lovi tasdiqlansa — taklif qiluvchiga qo'shimcha mukofot (bir marta).
       </p>
       {settings.data && <InviteForm key={JSON.stringify(settings.data)} initial={settings.data} onSaved={() => settings.reload()} />}
       {items.length > 0 ? (

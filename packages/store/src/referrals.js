@@ -19,7 +19,9 @@ import { effectivePlan } from "./plans.js";
 const DAY = 24 * 60 * 60 * 1000;
 const SETTINGS_KEY = "invite_settings";
 export const INVITE_PREFIX = "ref_";
-export const DEFAULT_INVITE_SETTINGS = { enabled: true, per: 5, days: 7, buyDays: 7, monthLimit: 28 };
+// mode (2026-12-12): "stars" — mukofot yulduzcha bilan (stars.js: har a'zo bo'lgan do'st uchun joinStars, do'st obuna
+// olsa buyStars; 30 kunda a'zolik uchun ko'pi bilan monthStars, 0 — cheklovsiz); "days" — avvalgidek Pro kunlari
+export const DEFAULT_INVITE_SETTINGS = { enabled: true, mode: "stars", joinStars: 1, buyStars: 5, monthStars: 50, per: 5, days: 7, buyDays: 7, monthLimit: 28 };
 
 export const inviteCode = (chatId) => `${INVITE_PREFIX}${Number(chatId).toString(36)}`;
 // "ref_1z141z" → chat id | null. Faqat musbat (shaxsiy chat) id
@@ -39,6 +41,10 @@ export function cleanInviteSettings(input = {}) {
   const d = DEFAULT_INVITE_SETTINGS;
   return {
     enabled: input.enabled !== false,
+    mode: input.mode === "days" ? "days" : "stars",
+    joinStars: num(input.joinStars, d.joinStars, 0, 1000),
+    buyStars: num(input.buyStars, d.buyStars, 0, 10000),
+    monthStars: num(input.monthStars, d.monthStars, 0, 100000),
     per: num(input.per, d.per, 1, 1000),
     days: num(input.days, d.days, 1, 366),
     buyDays: num(input.buyDays, d.buyDays, 0, 366), // 0 — xarid uchun mukofot yo'q
@@ -75,7 +81,7 @@ CREATE INDEX IF NOT EXISTS referral_rewards_inviter ON referral_rewards (inviter
 
 const NOTICE = "invite"; // bot_notices: bot taklif qiluvchiga yangilikni yozadi (apps/bot bot.js inviteNews)
 
-export function createReferralQueries(db, now) {
+export function createReferralQueries(db, now, starApi = null) {
   db.exec(REFERRALS_SQL);
   const hasPlanDays = db.prepare("PRAGMA table_info(drivers)").all().some((c) => c.name === "plan_days");
 
@@ -134,10 +140,26 @@ export function createReferralQueries(db, now) {
       throw error;
     }
   }
+  // Yulduzcha rejimi: hisobdagi har do'st uchun darhol joinStars (oylik chegara to'lsa — navbatda qoladi)
+  function settleStars(inviterId, { joinStars, monthStars }, stars) {
+    const given = [];
+    if (!joinStars || !stars?.addStars) return given;
+    const mark = db.prepare("UPDATE referrals SET counted_at = ?, told_at = COALESCE(told_at, ?) WHERE invitee_id = ?");
+    for (const row of ready(inviterId)) {
+      if (monthStars > 0 && stars.starsEarnedSince(inviterId, "invite_join", now() - 30 * DAY) + joinStars > monthStars) break;
+      const balance = stars.addStars(inviterId, joinStars, "invite_join", row.invitee_id, { type: "earn", why: "join" });
+      if (balance == null) break;
+      mark.run(now(), now(), row.invitee_id);
+      given.push({ kind: "joins", stars: joinStars, balance });
+    }
+    return given;
+  }
   function settleNow(inviterId) {
-    const { enabled, per, days, monthLimit } = settings();
+    const all = settings();
+    const { enabled, per, days, monthLimit } = all;
     const given = [];
     if (!enabled) return given;
+    if (all.mode === "stars") return settleStars(inviterId, all, starApi);
     for (;;) {
       const rows = ready(inviterId);
       if (rows.length < per) break;
@@ -177,7 +199,8 @@ export function createReferralQueries(db, now) {
       if (!row || row.counted_at != null || (row.joined_at != null && row.left_at == null)) return [];
       if (row.joined_at == null) {
         db.prepare("UPDATE referrals SET joined_at = ?, left_at = NULL WHERE invitee_id = ?").run(now(), inviteeId);
-        notify(row.inviter_id);
+        // Yulduzcha rejimida xabarni stars.js yozadi («⭐ +1 …») — ikki marta yozilmasin
+        if (settings().mode !== "stars" || !settings().joinStars) notify(row.inviter_id);
       } else db.prepare("UPDATE referrals SET left_at = NULL WHERE invitee_id = ?").run(inviteeId);
       return settle(row.inviter_id);
     },
@@ -189,9 +212,16 @@ export function createReferralQueries(db, now) {
 
     // Taklif qilingan odamning to'lovi tasdiqlandi (plans.js decidePayment) — har do'st uchun bir marta. → mukofot | null
     referralBought(inviteeId) {
-      const { enabled, buyDays } = settings();
+      const { enabled, buyDays, mode, buyStars } = settings();
       const row = db.prepare("SELECT inviter_id, bought_at FROM referrals WHERE invitee_id = ?").get(inviteeId);
-      if (!enabled || !buyDays || !row || row.bought_at != null) return null;
+      if (!enabled || !row || row.bought_at != null) return null;
+      if (mode === "stars") {
+        if (!buyStars || !starApi?.addStars) return null;
+        db.prepare("UPDATE referrals SET bought_at = ? WHERE invitee_id = ?").run(now(), inviteeId);
+        const balance = starApi.addStars(row.inviter_id, buyStars, "invite_buy", inviteeId, { type: "earn", why: "buy" });
+        return balance == null ? null : { kind: "buy", stars: buyStars, balance };
+      }
+      if (!buyDays) return null;
       db.prepare("UPDATE referrals SET bought_at = ? WHERE invitee_id = ?").run(now(), inviteeId);
       return reward(row.inviter_id, "buy", buyDays, inviteeId);
     },
@@ -215,6 +245,7 @@ export function createReferralQueries(db, now) {
       return {
         code: inviteCode(chatId),
         ...s,
+        stars: starApi?.starBalance ? starApi.starBalance(chatId) : 0,
         invited: c.invited, // havola bilan kirganlar
         joined: c.joined, // kanal va guruhga a'zo bo'lganlar
         ready: c.ready, // keyingi mukofot uchun yig'ilgani (odatda < per; chegarada turgan bo'lsa — ko'proq)

@@ -39,7 +39,7 @@ test("havola matni: /start ref_<kod> dan taklif qiluvchi", () => {
 
 test("yangi odam havola bilan kirdi: a'zo bo'lguncha hisoblanmaydi, a'zo bo'lgach — hisobda va taklif qiluvchiga xabar", async () => {
   const { store, member, say, press, notices, textsTo } = setup();
-  store.setInviteSettings({ per: 2, days: 7 });
+  store.setInviteSettings({ mode: "days", per: 2, days: 7 }); // Pro kunlari rejimi; yulduzcha rejimi — stars.test.js
   member.add(INVITER);
   await say(6001, `/start ${inviteCode(INVITER)}`);
   assert.deepEqual([store.inviteStats(INVITER).invited, store.inviteStats(INVITER).joined], [1, 0]);

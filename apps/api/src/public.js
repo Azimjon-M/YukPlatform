@@ -115,7 +115,7 @@ import {
   withPrevFeed,
   withRoute,
 } from "@yuk/shared";
-import { APK_PATH, APP_LOGIN_TTL_MS, CHAT_AUDIO_DIR, DEFAULT_PLAN_SETTINGS, MAIN_TG_ACCOUNT, PUSH_TOKEN, WEEK_DAYS, YEAR_DAYS, readRelease, releaseUpdateState } from "@yuk/store";
+import { APK_PATH, APP_LOGIN_TTL_MS, CHAT_AUDIO_DIR, DEFAULT_PLAN_SETTINGS, MAIN_TG_ACCOUNT, PUSH_TOKEN, STAR_GIFT_PREFIX, STAR_PERIODS, WEEK_DAYS, YEAR_DAYS, formatStarCode, readRelease, releaseUpdateState, starErrorText } from "@yuk/store";
 import { clientIp } from "./clientIp.js";
 import { createFeedList } from "./feedList.js";
 import { landingPage } from "./landing.js";
@@ -844,6 +844,31 @@ export function createPublicApp({ store, env = process.env, sessions, calls = nu
     const bot = (store.getSetting("bot_username") ?? env.BOT_USERNAME ?? "").replace(/^@/, "");
     res.json({ ...stats, link: bot && stats.enabled ? `https://t.me/${bot}?start=${stats.code}` : null });
   });
+
+  // ⭐ Yulduzchalar (@yuk/store stars.js): balans, yulduzchaga obuna, sovg'a kodi, kodni ishlatish («Promokod»)
+  const starView = (chatId) => {
+    const info = store.starInfo(chatId);
+    const invite = store.inviteStats(chatId);
+    const bot = (store.getSetting("bot_username") ?? env.BOT_USERNAME ?? "").replace(/^@/, "");
+    const gifts = info.gifts.map((g) => ({ ...g, text: formatStarCode(g.code), link: bot ? `https://t.me/${bot}?start=${STAR_GIFT_PREFIX}${g.code}` : null }));
+    const earn = invite.enabled && invite.mode === "stars" ? { joinStars: invite.joinStars, buyStars: invite.buyStars } : null;
+    return { ...info, gifts, earn };
+  };
+  const starAnswer = (req, res, result, who = "me") => {
+    if (!result.ok) return res.status(result.error === "balance" ? 409 : 400).json({ error: starErrorText(result, who), code: "stars" });
+    res.json({ ok: true, result, stars: starView(req.botDriver.chatId), me: meFor(req, store.getDriver(req.botDriver.chatId)) });
+  };
+  const starOffer = (body) => [body?.plan === "max" ? "max" : "pro", STAR_PERIODS.includes(body?.period) ? body.period : "month"];
+  pub.get("/me/stars", (req, res) => res.json(starView(req.botDriver.chatId)));
+  pub.post("/me/stars/buy", (req, res) => starAnswer(req, res, store.buyWithStars(req.botDriver.chatId, ...starOffer(req.body))));
+  // to bor — @username / telefon bo'yicha darhol; yo'q — 16 belgili kod
+  pub.post("/me/stars/gift", (req, res) => {
+    const chatId = req.botDriver.chatId;
+    const to = String(req.body?.to ?? "").trim();
+    starAnswer(req, res, to ? store.giftStarsTo(chatId, ...starOffer(req.body), to) : store.createStarGift(chatId, ...starOffer(req.body)), "them");
+  });
+  pub.post("/me/stars/redeem", (req, res) => starAnswer(req, res, store.redeemStarGift(req.botDriver.chatId, req.body?.code)));
+  pub.delete("/me/stars/gift/:code", (req, res) => starAnswer(req, res, store.cancelStarGift(req.botDriver.chatId, req.params.code)));
 
   // Ilova qurilmalari (Sozlamalar → Hisob): ro'yxat va chiqarish. current — shu qurilma
   pub.get("/me/devices", (req, res) => {

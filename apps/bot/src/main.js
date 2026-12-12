@@ -313,6 +313,14 @@ async function main() {
   sources.start();
   // chat_member — kanal/guruhga kimdir qo'shilsa yoki chiqsa (bot u yerda admin bo'lsa keladi; a'zolik uchun)
   // A'zolik ro'yxati boshqaruv markazidan o'zgaradi («🔒 A'zolik») — har 20 s da bazadan
+  // Ishlatilmagan sovg'a kodlari (stars.js): muddati o'tsa, yulduzchalar egasiga qaytadi
+  setInterval(() => {
+    try {
+      store.expireStarGifts?.();
+    } catch (error) {
+      log(`Sovg'a kodlari tekshirilmadi: ${error.message}`);
+    }
+  }, 10 * 60_000).unref?.();
   setInterval(() => syncMembers().catch((error) => log(`A'zolik ro'yxati yangilanmadi: ${error.message}`)), 20_000).unref?.();
   const updates = ["message", "channel_post", "callback_query", "chat_member"];
   await bot.start({ allowed_updates: updates });

@@ -58,6 +58,8 @@ import { MENU, OLD_MENU, PHONE, mainMenu, matchesLabel, miniAppUrl, phoneKeyboar
 import { createGroupPoster } from "./groupTopics.js";
 import { createNoticeLoop } from "./notices.js";
 import { inviteNewsText, inviteScreen, inviterFromStart } from "./invite.js";
+import { normalizeStarCode } from "@yuk/store";
+import { ASK_CODE, ASK_TARGET, boughtText, confirmBuyScreen, giftCodeScreen, giftFromStart, giftHowScreen, giftedText, offersScreen, redeemedText, starError, starNewsText, starScreen } from "./stars.js";
 import { ANY, applyRoute, chosenText, fromStep, toStep, validArea } from "./route.js";
 import { LOAD_CALLBACKS, LOAD_TEXT, createLoadDesk, loadIntro, resultText } from "./shipperLoads.js";
 import { ADD_GROUP_ABOUT, ADD_GROUP_TEXT, INTAKE, LINK_RE, createSourceIntake, createSourceWatcher, parseSourceLink } from "./userSources.js";
@@ -224,7 +226,7 @@ function helpText(driver) {
     ...loadLine,
     ...menuLines,
     "",
-    "🎁 Do'stlarni taklif qiling — Pro bepul: /taklif",
+    "🎁 Do'stlarni taklif qiling, yulduzcha yig'ib obuna oling: /taklif · /yulduz",
     "Tugmalar yo'qolsa — /start ni bosing.",
     ...(SUPPORT_LINE ? [SUPPORT_LINE] : []),
   ].join("\n");
@@ -1040,7 +1042,13 @@ export function createBot({
     const text = news ? inviteNewsText(news, store.inviteStats(chatId)) : null;
     if (text) await bot.api.sendMessage(chatId, text, { parse_mode: "HTML" }).catch(() => {});
   }
-  const notices = createNoticeLoop({ store, log, handlers: { route: routeFromWeb, phone_deleted: phoneDeletedFromWeb, banned: bannedFromAdmin, unbanned: unbannedFromAdmin, invite: inviteNews } });
+  // Yulduzcha yangiligi (store stars.js → bot_notices "stars"): yulduzcha qo'shildi / sovg'a keldi / kod ishlatildi
+  async function starNews(chatId) {
+    const news = store.takeStarNews?.(chatId) ?? [];
+    const text = news.length ? starNewsText(news) : null;
+    if (text) await bot.api.sendMessage(chatId, text, { parse_mode: "HTML" }).catch(() => {});
+  }
+  const notices = createNoticeLoop({ store, log, handlers: { route: routeFromWeb, phone_deleted: phoneDeletedFromWeb, banned: bannedFromAdmin, unbanned: unbannedFromAdmin, invite: inviteNews, stars: starNews } });
 
   let apkFileCache = null; // bir marta yuklangach, shu reliz uchun Telegram fayl id'si bilan qayta yuboriladi
   function resolveBotApk(apk) {
@@ -1179,10 +1187,111 @@ export function createBot({
       { parse_mode: "HTML", reply_markup: keyboard },
     );
   }
-  privateChat.command("start", (ctx) => {
+  privateChat.command("start", async (ctx) => {
     const app = APP_LOGIN_START.exec(ctx.match ?? "");
-    return app ? askAppLogin(ctx, app[1]) : showStart(ctx);
+    if (app) return askAppLogin(ctx, app[1]);
+    // Sovg'a havolasi (t.me/<bot>?start=gift_<KOD>): avval sovg'a, keyin odatdagi /start ekrani
+    const gift = giftFromStart(ctx.message?.text);
+    if (gift) {
+      rememberUser(ctx);
+      await redeemCode(ctx, gift);
+    }
+    return showStart(ctx);
   });
+
+  // --- ⭐ Yulduzchalar (stars.js): /yulduz, obuna olish, sovg'a kodi, kodni ishlatish ---
+  const HTML_PLAIN = { parse_mode: "HTML", link_preview_options: { is_disabled: true } };
+  const starAsk = new Map(); // chatId → { kind: "code" | "target", plan, period, at } — keyingi matn shu savolga javob
+  const STAR_ASK_MS = 10 * 60_000;
+  const starInfoOf = (chatId) => ({ info: store.starInfo(chatId), invite: store.inviteStats(chatId) });
+  async function redeemCode(ctx, text) {
+    const result = store.redeemStarGift(ctx.chat.id, text);
+    await ctx.reply(result.ok ? redeemedText(result) : starError(result), HTML_PLAIN);
+    return result.ok;
+  }
+  async function showStars(ctx, edit = false) {
+    starAsk.delete(ctx.chat.id);
+    store.settleInvites?.(ctx.chat.id);
+    const { info, invite } = starInfoOf(ctx.chat.id);
+    const screen = starScreen(info, invite);
+    const options = { ...HTML_PLAIN, reply_markup: screen.keyboard };
+    if (edit) await ctx.editMessageText(screen.text, options).catch(() => ctx.reply(screen.text, options));
+    else await ctx.reply(screen.text, options);
+  }
+  privateChat.command(["yulduz", "yulduzcha"], (ctx) => {
+    rememberUser(ctx);
+    return showStars(ctx);
+  });
+  privateChat.command(["kod", "promokod"], async (ctx) => {
+    rememberUser(ctx);
+    const text = String(ctx.match ?? "").trim();
+    if (text) return redeemCode(ctx, text);
+    starAsk.set(ctx.chat.id, { kind: "code", at: Date.now() });
+    await ctx.reply(ASK_CODE, HTML_PLAIN);
+  });
+  bot.callbackQuery(/^st:(home|buy|gift|code)$/, async (ctx) => {
+    await ctx.answerCallbackQuery();
+    if (ctx.chat?.type !== "private") return;
+    const what = ctx.match[1];
+    if (what === "home") return showStars(ctx, true);
+    if (what === "code") {
+      starAsk.set(ctx.chat.id, { kind: "code", at: Date.now() });
+      return ctx.reply(ASK_CODE, HTML_PLAIN);
+    }
+    const screen = offersScreen(store.starInfo(ctx.chat.id), what === "gift" ? "g" : "b");
+    await ctx.editMessageText(screen.text, { ...HTML_PLAIN, reply_markup: screen.keyboard }).catch(() => {});
+  });
+  bot.callbackQuery(/^st:(b|by|g|gc|gu):(pro|max):(week|month|year)$/, async (ctx) => {
+    if (ctx.chat?.type !== "private") return ctx.answerCallbackQuery();
+    const [, step, plan, period] = ctx.match;
+    const info = store.starInfo(ctx.chat.id);
+    const offer = info.offers.find((o) => o.plan === plan && o.period === period);
+    if (!offer) return ctx.answerCallbackQuery({ text: starError({ error: "offer" }), show_alert: true });
+    if (info.balance < offer.stars) return ctx.answerCallbackQuery({ text: starError({ error: "balance", need: offer.stars - info.balance }), show_alert: true });
+    await ctx.answerCallbackQuery();
+    const show = (screen) => ctx.editMessageText(screen.text, { ...HTML_PLAIN, reply_markup: screen.keyboard }).catch(() => {});
+    if (step === "b") return show(confirmBuyScreen(offer, info.balance));
+    if (step === "g") return show(giftHowScreen(offer));
+    if (step === "by") {
+      const result = store.buyWithStars(ctx.chat.id, plan, period);
+      return ctx.editMessageText(result.ok ? boughtText(result) : starError(result), HTML_PLAIN).catch(() => {});
+    }
+    if (step === "gc") {
+      const made = store.createStarGift(ctx.chat.id, plan, period);
+      if (!made.ok) return ctx.editMessageText(starError(made), HTML_PLAIN).catch(() => {});
+      return show(giftCodeScreen(made, bot.botInfo.username));
+    }
+    starAsk.set(ctx.chat.id, { kind: "target", plan, period, at: Date.now() });
+    await ctx.editMessageText(ASK_TARGET, HTML_PLAIN).catch(() => {});
+  });
+  bot.callbackQuery(/^st:x:([A-Z0-9]{16})$/, async (ctx) => {
+    if (ctx.chat?.type !== "private") return ctx.answerCallbackQuery();
+    const result = store.cancelStarGift(ctx.chat.id, ctx.match[1]);
+    await ctx.answerCallbackQuery({ text: result.ok ? `Kod bekor qilindi — ${result.stars} ⭐ qaytarildi` : result.error === "used" ? "Bu kod allaqachon ishlatilgan" : "Kod topilmadi yoki allaqachon bekor qilingan", show_alert: true });
+    if (result.ok) await showStars(ctx, true);
+  });
+  // «Kodni yozing» / «Kimga?» savoliga javob (matn). → true (javob shu edi)
+  async function answerStarAsk(ctx) {
+    const ask = starAsk.get(ctx.chat.id);
+    if (!ask) return false;
+    starAsk.delete(ctx.chat.id);
+    if (Date.now() - ask.at > STAR_ASK_MS) return false;
+    const text = ctx.message.text;
+    if (text.startsWith("/")) return false; // buyruq — savol bekor
+    rememberUser(ctx);
+    if (ask.kind === "code") {
+      if (!normalizeStarCode(text)) return false; // kod emas (menyu tugmasi, boshqa gap) — odatdagi yo'ldan
+      await redeemCode(ctx, text);
+      return true;
+    }
+    const result = store.giftStarsTo(ctx.chat.id, ask.plan, ask.period, text);
+    if (!result.ok && result.error === "target") return false; // @username ham, raqam ham emas — odatdagi yo'ldan
+    if (!result.ok && result.error === "not_found") starAsk.set(ctx.chat.id, { ...ask, at: Date.now() }); // qayta yozsin
+    await ctx.reply(result.ok ? giftedText(result) : starError(result, "them"), HTML_PLAIN);
+    return true;
+  }
+  // Boshqa matn ishlovchilaridan OLDIN: «@username» — «➕ Guruh qo'shish» havolasiga ham o'xshaydi
+  privateChat.on("message:text", async (ctx, next) => ((await answerStarAsk(ctx)) ? undefined : next()));
   bot.callbackQuery(/^al:(?:ok:([A-Za-z0-9_-]{20,48})|no)$/, async (ctx) => {
     await ctx.answerCallbackQuery();
     if (ctx.chat?.type !== "private") return;

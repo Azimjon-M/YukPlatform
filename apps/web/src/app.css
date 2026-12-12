@@ -1493,3 +1493,35 @@ path.route-dot.start {
 .tg-scan .tg-add {
   margin-top: 8px;
 }
+
+/* Account → «⭐ Yulduzchalar» (StarsCard.jsx) */
+.star-offer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.star-offer-actions {
+  display: flex;
+  gap: 6px;
+}
+.star-offer-actions .secondary {
+  flex: 0 0 auto;
+  min-height: 38px;
+}
+.star-offer-actions .secondary:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.star-code {
+  font-family: ui-monospace, monospace;
+  font-size: 17px;
+  letter-spacing: 0.04em;
+  user-select: all;
+  color: var(--text);
+}
+.star-error {
+  color: var(--danger, #c0392b);
+}
