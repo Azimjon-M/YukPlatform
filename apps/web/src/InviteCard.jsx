@@ -23,7 +23,9 @@ export function InviteCard() {
   if (!invite) return null;
   if (!invite.enabled || !invite.link) return <p className="hint">Do'stlarni taklif qilish hozircha yoqilmagan.</p>;
   const stars = invite.mode === "stars";
-  const shareUrl = `https://t.me/share/url?url=${encodeURIComponent(invite.link)}&text=${encodeURIComponent(SHARE_TEXT)}`;
+  // Do'stga boradigan matnda ham shart aytiladi — u nima qilishi kerakligini bilsin
+  const shareText = invite.needPhone ? `${SHARE_TEXT}\n\nKirgach: kanal va guruhimizga a'zo bo'ling va «📱 Raqam ulashish» ni bosing.` : SHARE_TEXT;
+  const shareUrl = `https://t.me/share/url?url=${encodeURIComponent(invite.link)}&text=${encodeURIComponent(shareText)}`;
   async function copy() {
     try {
       await navigator.clipboard.writeText(invite.link);
@@ -37,6 +39,13 @@ export function InviteCard() {
     <div id="taklif">
       <p className="star-sub">🎁 Do'stingizni taklif qiling</p>
       <p className="hint">{inviteHint(invite)}</p>
+      {/* Xavfsizlik sharti alohida va ko'zga tashlanadigan qatorda (Azimjon, 2026-12-12: «do'st kontakt jo'natishini ham
+          ogohlantir — kontakt jo'natishi shart») */}
+      {invite.needPhone && (
+        <p className="hint invite-warn">
+          ⚠️ <b>Muhim:</b> do'stingiz botda <b>telefon raqamini (kontaktini) ham ulashishi shart</b>. Ulashmaguncha u hisobga olinmaydi va yulduzcha berilmaydi.
+        </p>
+      )}
       {/* Havola — alohida, bir qatorda (sig'masa «…»); tugmalar qisqa: bir qatorga sig'adi (Azimjon, 2026-12-12) */}
       <p className="invite-link" title={invite.link}>
         {invite.link}

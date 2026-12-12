@@ -1661,3 +1661,10 @@ a.star-mission-side {
 .invite-stats b {
   color: var(--text);
 }
+
+/* Taklif: «do'st raqamini ulashishi shart» ogohlantirishi */
+.invite-warn {
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(255, 170, 0, 0.14);
+}

@@ -25,6 +25,7 @@ export function inviteScreen(stats, botUsername) {
     : ["🎁 <b>Do'stlarni taklif qiling — Pro bepul</b>", "", `• Har <b>${stats.per} ta</b> do'stingiz botga kirib, kanal va guruhimizga a'zo bo'lsa — sizga <b>${stats.days} kun Pro</b>.`];
   if (stars) {
     if (stats.joinStars > 0) lines.push(`• Do'stingiz botga kirib, kanal va guruhimizga a'zo bo'lsa${stats.needPhone ? " va telefon raqamini ulashsa" : ""} — sizga <b>+${stats.joinStars} ⭐</b>.`);
+    if (stats.joinStars > 0 && stats.needPhone) lines.push("⚠️ <b>Muhim:</b> do'stingiz botda telefon raqamini (kontaktini) ham ulashishi shart — ulashmaguncha yulduzcha berilmaydi.");
     if (stats.buyStars > 0) lines.push(`• Do'stingiz obuna sotib olsa — yana <b>+${stats.buyStars} ⭐</b> (har do'st uchun bir marta).`);
     lines.push("• Yulduzchaga Pro yoki Max obuna olasiz — o'zingizga yoki do'stingizga sovg'a: /yulduz");
   } else if (stats.buyDays > 0) lines.push(`• Do'stingiz obuna sotib olsa — yana <b>${stats.buyDays} kun Pro</b> (har do'st uchun bir marta).`);
