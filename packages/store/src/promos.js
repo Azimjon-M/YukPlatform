@@ -91,7 +91,7 @@ export function userCodeDiscount(db, chatId, time) {
     row = db
       .prepare(
         `SELECT c.code, c.end_at, c.prices FROM promo_code_uses u JOIN promo_codes c ON c.id = u.code_id
-         WHERE u.chat_id = ? AND c.status = 'on' AND c.start_at <= ? AND (c.end_at IS NULL OR c.end_at > ?) AND NOT ${CODE_SPENT_SQL}
+         WHERE u.chat_id = ? AND c.gift_days IS NULL AND c.status = 'on' AND c.start_at <= ? AND (c.end_at IS NULL OR c.end_at > ?) AND NOT ${CODE_SPENT_SQL}
          ORDER BY u.at DESC LIMIT 1`,
       )
       .get(chatId, time, time);
@@ -212,16 +212,23 @@ export function cleanPromoCode(input = {}, base = null, time = Date.now()) {
   if (endAt != null && (!Number.isFinite(endAt) || endAt <= startAt)) return { error: "Tugash vaqti boshlanishdan keyin bo'lishi kerak" };
   const max = input.maxUses == null || input.maxUses === "" ? null : Math.round(Number(input.maxUses));
   if (max != null && (!Number.isFinite(max) || max < 1 || max > 1e6)) return { error: "Nechta odamga — 1 dan katta son yozing yoki bo'sh qoldiring" };
+  const note = String(input.note ?? "").trim().slice(0, 200) || null;
+  // Sovg'a promokodi: narx emas, obunaning o'zi beriladi (giftDays kun giftPlan)
+  if (input.giftDays != null && input.giftDays !== "") {
+    const days = Math.round(Number(input.giftDays));
+    if (!Number.isFinite(days) || days < 1 || days > 366) return { error: "Sovg'a necha kunligini yozing (1–366)" };
+    return { value: { code, note, prices: cleanPrices({}), startAt, endAt, maxUses: max, giftPlan: input.giftPlan === "max" ? "max" : "pro", giftDays: days } };
+  }
   const prices = cleanPrices(input.prices);
   const set = PRICE_KEYS.filter(([g, p]) => prices[g][p] > 0);
-  if (!set.length) return { error: "Kamida bitta promokod narxini yozing" };
+  if (!set.length) return { error: "Kamida bitta promokod narxini yozing yoki «Sovg'a obuna» turini tanlang" };
   for (const [g, p] of set) {
     const normal = base?.[g]?.[p] || 0;
     const name = priceName(g, p);
     if (!normal) return { error: `${name} obunaning odatdagi narxi belgilanmagan — avval «Obuna sozlamalari»da narx qo'ying` };
     if (prices[g][p] >= normal) return { error: `${name}: promokod narxi odatdagidan (${normal}) arzon bo'lishi kerak` };
   }
-  return { value: { code, note: String(input.note ?? "").trim().slice(0, 200) || null, prices, startAt, endAt, maxUses: max } };
+  return { value: { code, note, prices, startAt, endAt, maxUses: max, giftPlan: null, giftDays: null } };
 }
 
 const promoRow = (row) =>
@@ -258,10 +265,48 @@ export function createPromoQueries(db, now, notBanned = "1") {
   if (!db.prepare("PRAGMA table_info(promos)").all().some((c) => c.name === "only_new")) db.exec("ALTER TABLE promos ADD COLUMN only_new INTEGER NOT NULL DEFAULT 0");
   // Eski bazalar: tries ustuni keyin qo'shilgan
   if (!db.prepare("PRAGMA table_info(promo_sends)").all().some((c) => c.name === "tries")) db.exec("ALTER TABLE promo_sends ADD COLUMN tries INTEGER NOT NULL DEFAULT 0");
+  // Sovg'a promokodi (2026-12-12, Azimjon: «faqat bir kishi uchun ishlaydigan 1 oylik Max» yasamoqchi bo'ldi — promokod
+  // faqat narx arzonlashtira olardi): gift_days NULL emas — kod narx emas, gift_days kunlik gift_plan obunani o'zi beradi
+  for (const [col, type] of [["gift_plan", "TEXT"], ["gift_days", "INTEGER"]])
+    if (!db.prepare("PRAGMA table_info(promo_codes)").all().some((c) => c.name === col)) db.exec(`ALTER TABLE promo_codes ADD COLUMN ${col} ${type}`);
+
+  // Sovg'a obuna berish (aksiya ham, sovg'a promokodi ham shu orqali). TRANZAKSIYA ICHIDA chaqiriladi.
+  // user — { plan, plan_until, gift_plan, gift_until }; meta — tarixga yoziladigan qo'shimcha ({ promo, title } / { code }).
+  // → { plan, until, keeps?, applied }: applied false — muddatsiz obunasi bor, hech narsa o'zgarmadi
+  const giveGift = (chatId, user, want, days, time, meta) => {
+    const active = paidPlan(user, time); // o'z obunasi
+    const gift = activeGift(user, time);
+    const event = (detail) => db.prepare("INSERT INTO user_events (chat_id, type, detail, at) VALUES (?, 'promo_gift', ?, ?)").run(chatId, JSON.stringify({ ...meta, days, ...detail }), time);
+    if (PLAN_RANK[want] > PLAN_RANK[active] && !(gift && PLAN_RANK[gift.plan] > PLAN_RANK[want])) {
+      // Sovg'a o'z obunasidan kattaroq (Free → Pro / Max, Pro → Max): ALOHIDA turadi — o'z obunasi va muddatiga
+      // tegilmaydi (plans.js activeGift). Xuddi shu sovg'asi hali tugamagan bo'lsa — ustiga qo'shiladi
+      const until = (gift?.plan === want ? gift.until : time) + days * DAY;
+      db.prepare("UPDATE drivers SET gift_plan = ?, gift_until = ?, updated_at = ? WHERE chat_id = ?").run(want, until, time, chatId);
+      const keeps = active === "free" ? null : active;
+      event({ plan: want, until, keeps });
+      return { plan: want, until, keeps, applied: true };
+    }
+    if (active !== "free" && user.plan_until == null) return { plan: active, until: null, applied: false };
+    const free = active === "free";
+    const plan = free ? want : active;
+    const until = (free ? time : user.plan_until) + days * DAY;
+    // Tasdiq kutayotgan (held) to'lovi bo'lsa: rad etilganda obuna «to'lovdan oldingi holat»ga qaytadi — sovg'a
+    // o'sha holatga ham qo'shib qo'yiladi, aks holda rad etilgan chek sovg'ani ham o'chirib yuborardi
+    const heldPay = db.prepare("SELECT id, prev_plan, prev_until FROM payments WHERE chat_id = ? AND status = 'held' ORDER BY id DESC LIMIT 1").get(chatId);
+    if (heldPay) {
+      const prevFree = effectivePlan({ plan: heldPay.prev_plan, plan_until: heldPay.prev_until }, time) === "free";
+      if (prevFree) db.prepare("UPDATE payments SET prev_plan = ?, prev_until = ? WHERE id = ?").run(want, time + days * DAY, heldPay.id);
+      else if (heldPay.prev_until != null) db.prepare("UPDATE payments SET prev_until = ? WHERE id = ?").run(heldPay.prev_until + days * DAY, heldPay.id);
+    }
+    if (free) db.prepare("UPDATE drivers SET plan = ?, plan_until = ?, plan_days = ?, updated_at = ? WHERE chat_id = ?").run(plan, until, days, time, chatId);
+    else db.prepare("UPDATE drivers SET plan_until = ?, updated_at = ? WHERE chat_id = ?").run(until, time, chatId);
+    event({ plan, until });
+    return { plan, until, applied: true };
+  };
   const codeRow = (row, time) => {
     if (!row) return null;
     const state = row.status !== "on" ? "off" : time < row.start_at ? "wait" : row.end_at != null && time >= row.end_at ? "done" : row.max_uses != null && row.activated >= row.max_uses ? "full" : "run";
-    return { id: row.id, code: row.code, note: row.note ?? null, prices: cleanPrices(parse(row.prices)), startAt: row.start_at, endAt: row.end_at ?? null, maxUses: row.max_uses ?? null, status: row.status, state, activated: row.activated ?? 0, paid: row.paid ?? 0, createdAt: row.created_at };
+    return { id: row.id, code: row.code, note: row.note ?? null, giftDays: row.gift_days ?? null, giftPlan: row.gift_days ? (row.gift_plan === "max" ? "max" : "pro") : null, prices: cleanPrices(parse(row.prices)), startAt: row.start_at, endAt: row.end_at ?? null, maxUses: row.max_uses ?? null, status: row.status, state, activated: row.activated ?? 0, paid: row.paid ?? 0, createdAt: row.created_at };
   };
   const CODE_SELECT = `SELECT c.*,
       (SELECT COUNT(*) FROM promo_code_uses u WHERE u.code_id = c.id) AS activated,
@@ -379,36 +424,9 @@ export function createPromoQueries(db, now, notBanned = "1") {
         }
         let granted = {};
         if (promo.kind === "gift") {
-          const active = paidPlan(user, time); // o'z obunasi
-          const gift = activeGift(user, time);
-          const want = promo.giftPlan;
-          if (PLAN_RANK[want] > PLAN_RANK[active] && !(gift && PLAN_RANK[gift.plan] > PLAN_RANK[want])) {
-            // Sovg'a o'z obunasidan kattaroq (Free → Pro / Max, Pro → Max): ALOHIDA turadi — o'z obunasi va muddatiga
-            // tegilmaydi (plans.js activeGift). Xuddi shu sovg'asi hali tugamagan bo'lsa — ustiga qo'shiladi
-            const until = (gift?.plan === want ? gift.until : time) + promo.giftDays * DAY;
-            db.prepare("UPDATE drivers SET gift_plan = ?, gift_until = ?, updated_at = ? WHERE chat_id = ?").run(want, until, time, chatId);
-            db.prepare("UPDATE promo_sends SET plan = ?, plan_until = ? WHERE promo_id = ? AND chat_id = ?").run(want, until, id, chatId);
-            db.prepare("INSERT INTO user_events (chat_id, type, detail, at) VALUES (?, 'promo_gift', ?, ?)").run(chatId, JSON.stringify({ promo: id, title: promo.title, days: promo.giftDays, plan: want, until, keeps: active === "free" ? null : active }), time);
-            granted = { plan: want, until, keeps: active === "free" ? null : active };
-          } else if (active !== "free" && user.plan_until == null) granted = { plan: active, until: null };
-          else {
-            const free = active === "free";
-            const plan = free ? promo.giftPlan : active;
-            const until = (free ? time : user.plan_until) + promo.giftDays * DAY;
-            // Tasdiq kutayotgan (held) to'lovi bo'lsa: rad etilganda obuna «to'lovdan oldingi holat»ga qaytadi — sovg'a
-            // o'sha holatga ham qo'shib qo'yiladi, aks holda rad etilgan chek sovg'ani ham o'chirib yuborardi
-            const heldPay = db.prepare("SELECT id, prev_plan, prev_until FROM payments WHERE chat_id = ? AND status = 'held' ORDER BY id DESC LIMIT 1").get(chatId);
-            if (heldPay) {
-              const prevFree = effectivePlan({ plan: heldPay.prev_plan, plan_until: heldPay.prev_until }, time) === "free";
-              if (prevFree) db.prepare("UPDATE payments SET prev_plan = ?, prev_until = ? WHERE id = ?").run(promo.giftPlan, time + promo.giftDays * DAY, heldPay.id);
-              else if (heldPay.prev_until != null) db.prepare("UPDATE payments SET prev_until = ? WHERE id = ?").run(heldPay.prev_until + promo.giftDays * DAY, heldPay.id);
-            }
-            if (free) db.prepare("UPDATE drivers SET plan = ?, plan_until = ?, plan_days = ?, updated_at = ? WHERE chat_id = ?").run(plan, until, promo.giftDays, time, chatId);
-            else db.prepare("UPDATE drivers SET plan_until = ?, updated_at = ? WHERE chat_id = ?").run(until, time, chatId);
-            db.prepare("UPDATE promo_sends SET plan = ?, plan_until = ? WHERE promo_id = ? AND chat_id = ?").run(plan, until, id, chatId);
-            db.prepare("INSERT INTO user_events (chat_id, type, detail, at) VALUES (?, 'promo_gift', ?, ?)").run(chatId, JSON.stringify({ promo: id, title: promo.title, days: promo.giftDays, plan, until }), time);
-            granted = { plan, until };
-          }
+          const { applied, ...gift } = giveGift(chatId, user, promo.giftPlan, promo.giftDays, time, { promo: id, title: promo.title });
+          if (applied) db.prepare("UPDATE promo_sends SET plan = ?, plan_until = ? WHERE promo_id = ? AND chat_id = ?").run(gift.plan, gift.until, id, chatId);
+          granted = gift;
         }
         db.exec("COMMIT");
         return granted;
@@ -452,8 +470,8 @@ export function createPromoQueries(db, now, notBanned = "1") {
       const v = cleaned.value;
       if (db.prepare("SELECT 1 FROM promo_codes WHERE code = ?").get(v.code)) return { ok: false, error: `«${v.code}» kodi allaqachon bor` };
       const id = db
-        .prepare("INSERT INTO promo_codes (code, note, prices, start_at, end_at, max_uses, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
-        .run(v.code, v.note, JSON.stringify(v.prices), v.startAt, v.endAt, v.maxUses, time, time).lastInsertRowid;
+        .prepare("INSERT INTO promo_codes (code, note, prices, start_at, end_at, max_uses, gift_plan, gift_days, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+        .run(v.code, v.note, JSON.stringify(v.prices), v.startAt, v.endAt, v.maxUses, v.giftPlan, v.giftDays, time, time).lastInsertRowid;
       return { ok: true, code: codeRow(db.prepare(`${CODE_SELECT} WHERE c.id = ?`).get(Number(id)), time) };
     },
     setPromoCodeStatus(id, on) {
@@ -477,7 +495,29 @@ export function createPromoQueries(db, now, notBanned = "1") {
       if (mine?.spent) return { ok: false, error: "used" };
       if (row.state === "off" || row.state === "wait" || row.state === "done") return { ok: false, error: row.state };
       if (!mine && row.state === "full") return { ok: false, error: "full" };
-      db.prepare(`DELETE FROM promo_code_uses AS u WHERE u.chat_id = ? AND u.code_id <> ? AND NOT ${CODE_SPENT_SQL}`).run(chatId, row.id);
+      // Sovg'a promokodi: har kishi bir marta; obuna shu zahoti beriladi (yozuv va obuna — bitta tranzaksiyada).
+      // "useless" — sovg'adan kam bo'lmagan muddatsiz obunasi bor: kod sarflanmaydi
+      if (row.giftDays) {
+        if (mine) return { ok: false, error: "used" };
+        db.exec("BEGIN IMMEDIATE");
+        try {
+          const user = db.prepare("SELECT plan, plan_until, gift_plan, gift_until FROM drivers WHERE chat_id = ?").get(chatId);
+          const { applied, ...gift } = giveGift(chatId, user, row.giftPlan, row.giftDays, time, { code: row.code });
+          if (!applied) {
+            db.exec("ROLLBACK");
+            return { ok: false, error: "useless" };
+          }
+          db.prepare("INSERT INTO promo_code_uses (code_id, chat_id, at) VALUES (?, ?, ?)").run(row.id, chatId, time);
+          db.prepare("UPDATE promo_codes SET updated_at = ? WHERE id = ?").run(time, row.id);
+          db.exec("COMMIT");
+          return { ok: true, code: row, again: false, gift };
+        } catch (error) {
+          db.exec("ROLLBACK");
+          throw error;
+        }
+      }
+      // (sovg'a kodlarining yozuvi o'chirilmaydi — aks holda boshqa kod yozib, sovg'ani qayta olish mumkin bo'lardi)
+      db.prepare(`DELETE FROM promo_code_uses AS u WHERE u.chat_id = ? AND u.code_id <> ? AND u.code_id NOT IN (SELECT id FROM promo_codes WHERE gift_days IS NOT NULL) AND NOT ${CODE_SPENT_SQL}`).run(chatId, row.id);
       if (!mine) db.prepare("INSERT INTO promo_code_uses (code_id, chat_id, at) VALUES (?, ?, ?)").run(row.id, chatId, time);
       else db.prepare("UPDATE promo_code_uses SET at = ?, payment_id = NULL WHERE code_id = ? AND chat_id = ?").run(time, row.id, chatId);
       db.prepare("UPDATE promo_codes SET updated_at = ? WHERE id = ?").run(time, row.id);

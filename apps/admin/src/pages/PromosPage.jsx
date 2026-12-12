@@ -283,7 +283,8 @@ const CODE_STATES = { ...STATES, full: { tone: "neutral", icon: "✓", label: "S
 // Promokod: foydalanuvchi kodni yordamchi akkauntga (@YukExperti) yozadi — faqat unga, bitta to'lovga narx arzonlashadi
 function CodeForm({ base, onDone }) {
   const notify = useToast();
-  const empty = { code: "", note: "", startAt: "", endAt: "", maxUses: "", pro: "", weekPro: "", yearPro: "", max: "", weekMax: "" };
+  // kind: price — narxni arzonlashtiradi; gift — obunaning o'zini bepul beradi (masalan «1 kishiga 30 kun Max»)
+  const empty = { kind: "price", giftPlan: "pro", giftDays: 30, code: "", note: "", startAt: "", endAt: "", maxUses: "", pro: "", weekPro: "", yearPro: "", max: "", weekMax: "" };
   const [form, setForm] = useState(empty);
   const [pickerKey, setPickerKey] = useState(0); // saqlangach tanlovlar ham tozalanadi
   const [busy, setBusy] = useState(false);
@@ -298,7 +299,7 @@ function CodeForm({ base, onDone }) {
         startAt: fromInput(form.startAt),
         endAt: fromInput(form.endAt),
         maxUses: form.maxUses === "" ? null : Number(form.maxUses),
-        prices: pricesBody(form),
+        ...(form.kind === "gift" ? { giftPlan: form.giftPlan, giftDays: Number(form.giftDays) } : { prices: pricesBody(form) }),
       });
       notify("Promokod yaratildi — yordamchi akkaunt uni darhol qabul qiladi", "good");
       setForm(empty);
@@ -312,8 +313,17 @@ function CodeForm({ base, onDone }) {
   }
   return (
     <form className="promo-form" onSubmit={save}>
+      <div className="chips" role="radiogroup" aria-label="Promokod turi">
+        {[["price", "💸 Chegirma narxi"], ["gift", "🎁 Sovg'a obuna (bepul)"]].map(([kind, label]) => (
+          <button key={kind} type="button" role="radio" aria-checked={form.kind === kind} className={`chip ${form.kind === kind ? "is-active" : ""}`} onClick={() => setForm((f) => ({ ...f, kind }))}>
+            {label}
+          </button>
+        ))}
+      </div>
       <p className="muted small">
-        Foydalanuvchi kodni yordamchi akkauntga yozadi — narx faqat unga va bitta to'lovga arzonlashadi. Har kishi bir kodni bir marta ishlata oladi; to'lovi rad etilsa, kod yana ishlaydi.
+        {form.kind === "gift"
+          ? "Foydalanuvchi kodni yordamchi akkauntga yozadi — obuna unga shu zahoti bepul beriladi, to'lov kerak emas. Har kishi bir marta ishlata oladi. Bitta odamga bermoqchi bo'lsangiz «Nechta odamga» ga 1 yozing."
+          : "Foydalanuvchi kodni yordamchi akkauntga yozadi — narx faqat unga va bitta to'lovga arzonlashadi. Har kishi bir kodni bir marta ishlata oladi; to'lovi rad etilsa, kod yana ishlaydi."}
       </p>
       <div className="promo-fields">
         <Field label="Kod * (lotin harflari, raqam)">
@@ -331,7 +341,24 @@ function CodeForm({ base, onDone }) {
         <Field label="Tugash (bo'sh — muddatsiz)">
           <input type="datetime-local" value={form.endAt} min={form.startAt} onChange={set("endAt")} />
         </Field>
-        <PricePicker key={pickerKey} base={base} value={form} onChange={(v) => setForm((f) => ({ ...f, ...v }))} />
+        {form.kind === "gift" ? (
+          <>
+            <Field label="Qaysi obuna">
+              <div className="chips" role="radiogroup" aria-label="Sovg'a obunasi">
+                {["pro", "max"].map((plan) => (
+                  <button key={plan} type="button" role="radio" aria-checked={form.giftPlan === plan} className={`chip ${form.giftPlan === plan ? "is-active" : ""}`} onClick={() => setForm((f) => ({ ...f, giftPlan: plan }))}>
+                    {PLAN_LABEL[plan]}
+                  </button>
+                ))}
+              </div>
+            </Field>
+            <Field label="Necha kunga (1–366)">
+              <input type="number" min="1" max="366" required inputMode="numeric" value={form.giftDays} onChange={set("giftDays")} />
+            </Field>
+          </>
+        ) : (
+          <PricePicker key={pickerKey} base={base} value={form} onChange={(v) => setForm((f) => ({ ...f, ...v }))} />
+        )}
       </div>
       <div className="promo-actions">
         <Button type="submit" variant="primary" busy={busy}>
@@ -347,7 +374,9 @@ function CodeRow({ code, onChanged }) {
   const [busy, setBusy] = useState(null);
   const [asking, setAsking] = useState(false);
   const state = CODE_STATES[code.state] ?? STATES.done;
-  const cut = PRICE_FIELDS.filter((p) => code.prices[p.group][p.plan] > 0).map((p) => `${p.label}: ${formatNumber(code.prices[p.group][p.plan])} so'm`);
+  const cut = code.giftDays
+    ? [`🎁 Sovg'a: ${code.giftDays} kun ${PLAN_LABEL[code.giftPlan] ?? PLAN_LABEL.pro}`]
+    : PRICE_FIELDS.filter((p) => code.prices[p.group][p.plan] > 0).map((p) => `${p.label}: ${formatNumber(code.prices[p.group][p.plan])} so'm`);
   const when = [code.startAt > Date.now() ? `${formatDateTime(code.startAt)} dan` : null, code.endAt ? `${formatDateTime(code.endAt)} gacha` : "muddatsiz"].filter(Boolean).join(" ");
   async function run(name, action, done) {
     setBusy(name);
@@ -379,11 +408,16 @@ function CodeRow({ code, onChanged }) {
           </p>
         )}
         <p>
-          <b>Narx:</b> {cut.join(" · ")}
+          <b>{code.giftDays ? "Beradi" : "Narx"}:</b> {cut.join(" · ")}
         </p>
         <p>
           <b>Faollashtirdi:</b> {formatNumber(code.activated)}
-          {code.maxUses ? ` / ${formatNumber(code.maxUses)}` : ""} kishi · <b>shu kod bilan to'ladi:</b> {formatNumber(code.paid)} kishi
+          {code.maxUses ? ` / ${formatNumber(code.maxUses)}` : ""} kishi
+          {code.giftDays ? null : (
+            <>
+              {" "}· <b>shu kod bilan to'ladi:</b> {formatNumber(code.paid)} kishi
+            </>
+          )}
         </p>
         <div className="promo-actions">
           {code.status === "on" ? (

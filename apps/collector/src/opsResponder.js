@@ -738,8 +738,15 @@ export function createResponder({ client, name, ownerId, opsDir, root, audit, gr
         wait: "🎟 Bu promokod hali boshlanmagan.",
         done: "🎟 Bu promokodning muddati tugagan.",
         full: "🎟 Bu promokoddan foydalanuvchilar soni to'lgan.",
-        used: "🎟 Siz bu promokoddan allaqachon foydalangansiz — u bitta to'lovga beriladi.",
+        used: "🎟 Siz bu promokoddan allaqachon foydalangansiz — u bir kishiga bir marta beriladi.",
+        useless: "🎟 Sizda allaqachon muddatsiz obuna bor — bu promokod sizga kerak emas, u sarflanmadi.",
       }[result.error] ?? "🎟 Promokodni qabul qilib bo'lmadi.";
+    }
+    // Sovg'a promokodi: obuna shu zahoti berilgan (store activatePromoCode) — to'lov kerak emas
+    if (result.gift) {
+      Promise.resolve().then(() => audit(`[${name}] gift promo code ${result.code.code} used by ${entry.fromId}: ${result.gift.plan} until ${result.gift.until}`)).catch(() => {});
+      toOwner(`🎟 «${result.code.code}» sovg'a promokodini ${entry.from} (id ${entry.fromId}) ishlatdi: ${result.code.giftDays} kun ${planLabel(result.gift.plan)}, ${dayText(result.gift.until)} gacha.`).catch(() => {});
+      return `🎁 «${result.code.code}» promokodi qabul qilindi! Sizga ${result.code.giftDays} kunlik ${planLabel(result.gift.plan)} obuna sovg'a qilindi — ${dayText(result.gift.until)} gacha amal qiladi.${result.gift.keeps ? ` O'z ${planLabel(result.gift.keeps)} obunangiz muddati o'zgarmaydi.` : ""} Hech narsa to'lash shart emas.`;
     }
     const settings = store.planSettingsFor(chatId);
     const normal = settings.discount?.base ?? settings;

@@ -225,3 +225,36 @@ test("xabar vaqtinchalik yetmasa: sovg'a qayta berilmaydi, xabar qayta uriniladi
   assert.equal(store.promoUnsentCount(promo.id), 0);
   assert.equal(store.listPromos()[0].failed, 1);
 });
+
+test("sovg'a promokodi (2026-12-12): bir kishiga 30 kun Max — shu zahoti beriladi, qayta ishlamaydi, tugash sanasisiz yaratiladi", () => {
+  let time = Date.UTC(2026, 11, 12, 8);
+  const store = openStore({ file: ":memory:", now: () => time });
+  store.setPlanSettings({ prices: { pro: 49_000, max: 149_000 } });
+  for (const id of [1, 2, 3]) store.saveDriver(id, { name: `U${id}` });
+  assert.match(store.savePromoCode({ code: "BOSH" }).error, /Sovg'a obuna/);
+  const made = store.savePromoCode({ code: "max-dost", giftPlan: "max", giftDays: 30, maxUses: 1, endAt: "", startAt: "" });
+  assert.equal(made.ok, true);
+  assert.deepEqual([made.code.giftPlan, made.code.giftDays, made.code.endAt, made.code.state], ["max", 30, null, "run"]);
+  // Pro'si bor odam: Max alohida sovg'a bo'lib turadi, o'z Pro muddati o'zgarmaydi
+  store.db.prepare("UPDATE drivers SET plan = 'pro', plan_until = ? WHERE chat_id = 1").run(time + 10 * 86_400_000);
+  const got = store.activatePromoCode(1, "MAX-DOST");
+  assert.equal(got.ok, true);
+  assert.deepEqual([got.gift.plan, got.gift.until, got.gift.keeps], ["max", time + 30 * 86_400_000, "pro"]);
+  assert.equal(store.getDriver(1).plan, "max");
+  assert.equal(store.planSettingsFor(1).discount ?? null, null, "sovg'a kodi narxlarni o'zgartirmaydi");
+  // Qayta va boshqa odam
+  assert.equal(store.activatePromoCode(1, "MAX-DOST").error, "used");
+  assert.equal(store.activatePromoCode(2, "MAX-DOST").error, "full");
+  // Boshqa (chegirma) kodini yozgandan keyin ham sovg'a kodi qayta ishlamaydi
+  store.savePromoCode({ code: "ARZON", prices: { prices: { pro: 29_000 } } });
+  assert.equal(store.activatePromoCode(1, "ARZON").ok, true);
+  assert.equal(store.activatePromoCode(1, "MAX-DOST").error, "used");
+  // Muddatsiz Max'i bor odamga foydasi yo'q — kod sarflanmaydi
+  store.savePromoCode({ code: "HAMMA", giftPlan: "max", giftDays: 7 });
+  store.db.prepare("UPDATE drivers SET plan = 'max', plan_until = NULL WHERE chat_id = 3").run();
+  assert.equal(store.activatePromoCode(3, "HAMMA").error, "useless");
+  assert.equal(store.listPromoCodes().find((c) => c.code === "HAMMA").activated, 0);
+  // Free odam: obuna o'ziga yoziladi
+  assert.equal(store.activatePromoCode(2, "HAMMA").gift.plan, "max");
+  assert.equal(store.getDriver(2).plan, "max");
+});
