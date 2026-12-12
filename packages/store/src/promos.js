@@ -23,7 +23,8 @@ export const PROMO_KINDS = ["notice", "gift", "discount"];
 export const PROMO_AUDIENCES = ["all", "haydovchi", "yuk_beruvchi"];
 export const PROMO_TITLE_MAX = 120;
 export const PROMO_TEXT_MAX = 850; // rasm bilan ketadi: Telegram rasm izohi 1024 belgigacha (sarlavha + sovg'a qatori bilan)
-const PRICE_KEYS = [["prices", "pro"], ["prices", "max"], ["week", "pro"], ["week", "max"]];
+const PRICE_KEYS = [["prices", "pro"], ["prices", "max"], ["week", "pro"], ["week", "max"], ["year", "pro"], ["year", "max"]];
+const priceName = (g, p) => `${p === "max" ? "Max" : "Pro"} ${g === "week" ? "haftalik" : g === "year" ? "yillik" : "oylik"}`;
 
 export const PROMOS_SQL = `
 CREATE TABLE IF NOT EXISTS promos (
@@ -109,7 +110,7 @@ const parse = (text) => {
 };
 
 const cleanPrices = (input) => {
-  const out = { prices: { pro: 0, max: 0 }, week: { pro: 0, max: 0 } };
+  const out = { prices: { pro: 0, max: 0 }, week: { pro: 0, max: 0 }, year: { pro: 0, max: 0 } };
   for (const [group, plan] of PRICE_KEYS) {
     const n = Math.round(Number(input?.[group]?.[plan]));
     out[group][plan] = Number.isFinite(n) && n > 0 && n <= 1e9 ? n : 0;
@@ -145,7 +146,7 @@ export function cleanPromo(input = {}, base = null) {
     if (!set.length) return { error: "Kamida bitta chegirmali narxni yozing" };
     for (const [g, p] of set) {
       const normal = base?.[g]?.[p] || 0;
-      const name = `${p === "max" ? "Max" : "Pro"} ${g === "week" ? "haftalik" : "oylik"}`;
+      const name = priceName(g, p);
       if (!normal) return { error: `${name} obunaning odatdagi narxi belgilanmagan — avval «Obuna sozlamalari»da narx qo'ying` };
       if (prices[g][p] >= normal) return { error: `${name}: chegirmali narx odatdagidan (${normal}) arzon bo'lishi kerak` };
     }
@@ -176,18 +177,19 @@ export function activeDiscount(db, time) {
 // Chegirma bo'lmasa — o'sha obyektning o'zi (discount maydoni qo'shilmaydi)
 export function applyDiscount(settings, discount) {
   if (!discount) return settings;
-  const out = { ...settings, prices: { ...settings.prices }, week: { ...settings.week } };
+  const out = { ...settings, prices: { ...settings.prices }, week: { ...settings.week }, year: { ...(settings.year ?? { pro: 0, max: 0 }) } };
   let changed = false;
   for (const [g, k] of PRICE_KEYS) {
     const cut = discount.prices[g][k];
-    if (cut > 0 && settings[g][k] > 0 && cut < settings[g][k]) {
+    const normal = settings[g]?.[k] ?? 0;
+    if (cut > 0 && normal > 0 && cut < normal) {
       out[g][k] = cut;
       changed = true;
     }
   }
   if (!changed) return settings;
   // Ustma-ust qo'llansa (umumiy chegirma, keyin promokod): base — eng boshidagi odatdagi narx bo'lib qoladi
-  const base = settings.discount?.base ?? { prices: { ...settings.prices }, week: { ...settings.week } };
+  const base = settings.discount?.base ?? { prices: { ...settings.prices }, week: { ...settings.week }, year: { ...(settings.year ?? { pro: 0, max: 0 }) } };
   out.discount = { title: discount.title, until: discount.until, base, ...(discount.code ? { code: discount.code } : {}) };
   return out;
 }
@@ -215,7 +217,7 @@ export function cleanPromoCode(input = {}, base = null, time = Date.now()) {
   if (!set.length) return { error: "Kamida bitta promokod narxini yozing" };
   for (const [g, p] of set) {
     const normal = base?.[g]?.[p] || 0;
-    const name = `${p === "max" ? "Max" : "Pro"} ${g === "week" ? "haftalik" : "oylik"}`;
+    const name = priceName(g, p);
     if (!normal) return { error: `${name} obunaning odatdagi narxi belgilanmagan — avval «Obuna sozlamalari»da narx qo'ying` };
     if (prices[g][p] >= normal) return { error: `${name}: promokod narxi odatdagidan (${normal}) arzon bo'lishi kerak` };
   }

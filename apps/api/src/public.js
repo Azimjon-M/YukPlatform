@@ -115,7 +115,7 @@ import {
   withPrevFeed,
   withRoute,
 } from "@yuk/shared";
-import { APK_PATH, APP_LOGIN_TTL_MS, CHAT_AUDIO_DIR, DEFAULT_PLAN_SETTINGS, MAIN_TG_ACCOUNT, PUSH_TOKEN, WEEK_DAYS, readRelease, releaseUpdateState } from "@yuk/store";
+import { APK_PATH, APP_LOGIN_TTL_MS, CHAT_AUDIO_DIR, DEFAULT_PLAN_SETTINGS, MAIN_TG_ACCOUNT, PUSH_TOKEN, WEEK_DAYS, YEAR_DAYS, readRelease, releaseUpdateState } from "@yuk/store";
 import { clientIp } from "./clientIp.js";
 import { createFeedList } from "./feedList.js";
 import { landingPage } from "./landing.js";
@@ -472,6 +472,8 @@ export function createPublicApp({ store, env = process.env, sessions, calls = nu
       weekDays: WEEK_DAYS,
       prices: { pro: settings.prices?.pro ?? 0, max: settings.prices?.max ?? 0 },
       week: { pro: settings.week?.pro ?? 0, max: settings.week?.max ?? 0 },
+      yearDays: YEAR_DAYS,
+      year: { pro: settings.year?.pro ?? 0, max: settings.year?.max ?? 0 },
       // Chegirma amal qilayotgan bo'lsa: prices / week — allaqachon chegirmali; base — odatdagi (ustidan chizib ko'rsatish uchun)
       discount: settings.discount ? { title: settings.discount.title, until: settings.discount.until, base: settings.discount.base } : null,
       payInfo: settings.payInfo ?? "",

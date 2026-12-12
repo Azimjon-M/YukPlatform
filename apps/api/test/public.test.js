@@ -1207,7 +1207,7 @@ test("bosh sahifa (2026-11-27): oddiy brauzerga — loyiha va obunalar (narx soz
 });
 
 test("GET /pub/plans va /pub/me obuna muddati: oylik/haftalik narxlar hamda planUntil/planDays", async () => {
-  store.setPlanSettings({ prices: { pro: 50000, max: 120000 }, week: { pro: 15000, max: 35000 }, days: 30, payInfo: "Click: 8600" });
+  store.setPlanSettings({ prices: { pro: 50000, max: 120000 }, week: { pro: 15000, max: 35000 }, year: { pro: 0, max: 0 }, days: 30, payInfo: "Click: 8600" });
   const res = await call("GET", "/pub/plans", { headers: { "x-app-version": "7" } });
   assert.equal(res.status, 200);
   assert.deepEqual(res.body.prices, { pro: 50000, max: 120000 });

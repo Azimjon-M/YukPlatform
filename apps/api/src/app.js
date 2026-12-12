@@ -396,7 +396,7 @@ export function createApp({
   // Tahrir uchun — odatdagi narxlar (chegirmasiz); discount — hozir amal qilayotgan chegirma bo'lsa, amaldagi narxlar
   api.get("/plan-settings", (req, res) => {
     const now = store.planSettings();
-    res.json({ ...(store.planSettingsBase?.() ?? now), discount: now.discount ? { title: now.discount.title, until: now.discount.until, prices: now.prices, week: now.week } : null });
+    res.json({ ...(store.planSettingsBase?.() ?? now), discount: now.discount ? { title: now.discount.title, until: now.discount.until, prices: now.prices, week: now.week, year: now.year } : null });
   });
   api.put("/plan-settings", (req, res) => res.json(store.setPlanSettings(req.body ?? {})));
 

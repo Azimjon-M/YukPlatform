@@ -34,7 +34,7 @@ export { APK_PATH, UPDATE_GRACE_MS, readRelease, releaseUpdateState, sizeText } 
 export { hashPhone, MAIN_TG_ACCOUNT, SCAN_RECHECK, TG_ACCOUNT_NAME } from "./tgAccounts.js";
 export { DEFAULT_INVITE_SETTINGS, INVITE_PREFIX, cleanInviteSettings, inviteCode, inviterOf } from "./referrals.js";
 export { PROMO_AUDIENCES, PROMO_KINDS, PROMO_TEXT_MAX, PROMO_TITLE_MAX, cleanPromo, normalizePromoCode, promoState } from "./promos.js";
-export { DEFAULT_PLAN_SETTINGS, PAID_PLANS, PAYMENT_OPEN, WEEK_DAYS, cleanPlanSettings, pickOffer, planOffers } from "./plans.js";
+export { DEFAULT_PLAN_SETTINGS, PAID_PLANS, PAYMENT_OPEN, PERIOD_GROUP, WEEK_DAYS, YEAR_DAYS, cleanPlanSettings, pickOffer, planOffers } from "./plans.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 // YUK_DB — boshqa fayl bilan sinash uchun (masalan, YUK_DB=data/sinov.db); yo'l YukPlatform papkasiga nisbatan

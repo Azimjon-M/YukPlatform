@@ -126,6 +126,7 @@ export function landingPage({ settings, stats = null, bot = null, support = null
   const per = (plan) => (plan !== "free" && settings?.prices?.[plan] ? `${days} kunga` : plan === "free" ? "doim" : "");
   // Haftalik narx (bo'lsa): «yoki haftasiga 15 000 so'm»; oylik yo'q bo'lsa — asosiy narx shu
   const weekly = (plan) => (plan !== "free" && settings?.week?.[plan] ? `${sum(settings.week[plan])} so'm` : null);
+  const yearly = (plan) => (plan !== "free" && settings?.year?.[plan] ? `${sum(settings.year[plan])} so'm` : null);
   // Chegirma (boshqaruv markazi «Chegirmalar»): settings — chegirmali narx, discount.base — odatdagisi (ustidan chiziladi)
   const cut = settings?.discount ?? null;
   const was = (plan, group) => (plan !== "free" && cut?.base?.[group]?.[plan] > (settings?.[group]?.[plan] ?? 0) ? `<s>${esc(sum(cut.base[group][plan]))}</s> ` : "");
@@ -136,9 +137,10 @@ export function landingPage({ settings, stats = null, bot = null, support = null
       <article class="plan ${plan === "pro" ? "is-main" : ""}">
         ${plan === "pro" ? '<span class="tag">Ko\'pchilik tanlaydi</span>' : ""}
         <h3>${esc([PLANS[plan].icon, PLANS[plan].name].filter(Boolean).join(" "))}</h3>
-        ${was(plan, "prices") || was(plan, "week") ? `<span class="cut">🔥 Chegirma — ${esc(cutUntil)} gacha</span>` : ""}
+        ${was(plan, "prices") || was(plan, "week") || was(plan, "year") ? `<span class="cut">🔥 Chegirma — ${esc(cutUntil)} gacha</span>` : ""}
         <p class="price">${was(plan, "prices")}${esc(price(plan))} <small>${esc(per(plan))}</small></p>
         ${weekly(plan) ? `<p class="alt">yoki 7 kunga — ${was(plan, "week")}<b>${esc(weekly(plan))}</b></p>` : ""}
+        ${yearly(plan) ? `<p class="alt">yoki 1 yilga — ${was(plan, "year")}<b>${esc(yearly(plan))}</b></p>` : ""}
         <ul>${FEATURES[plan].map((f) => `<li>${esc(f)}</li>`).join("")}</ul>
         ${plan === "free" ? (botUrl ? `<a class="btn ghost" href="${botUrl}">Botni ochish</a>` : "") : askUrl(plan) ? `<a class="btn ${plan === "pro" ? "" : "ghost"}" href="${askUrl(plan)}">${esc(PLANS[plan].name)} olish</a>` : ""}
       </article>`;

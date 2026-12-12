@@ -34,14 +34,14 @@ function Money({ label, value, onChange, placeholder }) {
 
 function SettingsForm({ initial, onSaved }) {
   const notify = useToast();
-  const [form, setForm] = useState({ pro: initial.prices.pro || "", max: initial.prices.max || "", weekPro: initial.week?.pro || "", weekMax: initial.week?.max || "", days: initial.days, holdHours: initial.holdHours, payInfo: initial.payInfo, autoGrant: initial.autoGrant !== false });
+  const [form, setForm] = useState({ pro: initial.prices.pro || "", max: initial.prices.max || "", weekPro: initial.week?.pro || "", weekMax: initial.week?.max || "", yearPro: initial.year?.pro || "", yearMax: initial.year?.max || "", days: initial.days, holdHours: initial.holdHours, payInfo: initial.payInfo, autoGrant: initial.autoGrant !== false });
   const [busy, setBusy] = useState(false);
   const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
   async function save(event) {
     event.preventDefault();
     setBusy(true);
     try {
-      const saved = await put("/api/plan-settings", { prices: { pro: Number(form.pro) || 0, max: Number(form.max) || 0 }, week: { pro: Number(form.weekPro) || 0, max: Number(form.weekMax) || 0 }, days: Number(form.days), holdHours: Number(form.holdHours), payInfo: form.payInfo, autoGrant: form.autoGrant });
+      const saved = await put("/api/plan-settings", { prices: { pro: Number(form.pro) || 0, max: Number(form.max) || 0 }, week: { pro: Number(form.weekPro) || 0, max: Number(form.weekMax) || 0 }, year: { pro: Number(form.yearPro) || 0, max: Number(form.yearMax) || 0 }, days: Number(form.days), holdHours: Number(form.holdHours), payInfo: form.payInfo, autoGrant: form.autoGrant });
       notify("Saqlandi — sayt, Mini App va yordamchi shu narxlarni ko'rsatadi", "good");
       onSaved(saved);
     } catch (e) {
@@ -56,6 +56,8 @@ function SettingsForm({ initial, onSaved }) {
       <Money label="💎 Max — oylik" value={form.max} onChange={set("max")} placeholder="149000" />
       <Money label="⭐ Pro — haftalik (7 kun)" value={form.weekPro} onChange={set("weekPro")} placeholder="15000" />
       <Money label="💎 Max — haftalik (7 kun)" value={form.weekMax} onChange={set("weekMax")} placeholder="49000" />
+      <Money label="⭐ Pro — yillik (365 kun)" value={form.yearPro} onChange={set("yearPro")} placeholder="490000" />
+      <Money label="💎 Max — yillik (365 kun)" value={form.yearMax} onChange={set("yearMax")} placeholder="1490000" />
       <Field label="Oylik muddat">
         <span className="with-unit">
           <input type="number" min="1" max="366" value={form.days} onChange={set("days")} />
@@ -166,7 +168,7 @@ export function PlansCard({ onChanged, collapsible = true }) {
   const waiting = items.filter((p) => p.status === "held" || p.status === "asked").length;
   const unset = settings.data && (!settings.data.prices.pro || !settings.data.prices.max || !settings.data.payInfo);
   const priceLine = settings.data
-    ? ["pro", "max"].map((plan) => `${planName(plan)}: ${[settings.data.week?.[plan] ? `${formatNumber(settings.data.week[plan])} so'm / 7 kun` : null, settings.data.prices[plan] ? `${formatNumber(settings.data.prices[plan])} so'm / ${settings.data.days} kun` : null].filter(Boolean).join(", ") || "narx yo'q"}`).join(" · ")
+    ? ["pro", "max"].map((plan) => `${planName(plan)}: ${[settings.data.week?.[plan] ? `${formatNumber(settings.data.week[plan])} so'm / 7 kun` : null, settings.data.prices[plan] ? `${formatNumber(settings.data.prices[plan])} so'm / ${settings.data.days} kun` : null, settings.data.year?.[plan] ? `${formatNumber(settings.data.year[plan])} so'm / 365 kun` : null].filter(Boolean).join(", ") || "narx yo'q"}`).join(" · ")
     : null;
   const reload = () => {
     payments.reload();
@@ -191,7 +193,7 @@ export function PlansCard({ onChanged, collapsible = true }) {
       {settings.data?.discount && (
         <p className="small">
           🔥 Hozir chegirma amalda («{settings.data.discount.title}», {formatDateTime(settings.data.discount.until)} gacha):{" "}
-          {["pro", "max"].map((plan) => `${planName(plan)}: ${[settings.data.discount.week?.[plan] ? `${formatNumber(settings.data.discount.week[plan])} so'm / 7 kun` : null, settings.data.discount.prices?.[plan] ? `${formatNumber(settings.data.discount.prices[plan])} so'm / ${settings.data.days} kun` : null].filter(Boolean).join(", ") || "narx yo'q"}`).join(" · ")} — sayt, Mini App va yordamchi shu
+          {["pro", "max"].map((plan) => `${planName(plan)}: ${[settings.data.discount.week?.[plan] ? `${formatNumber(settings.data.discount.week[plan])} so'm / 7 kun` : null, settings.data.discount.prices?.[plan] ? `${formatNumber(settings.data.discount.prices[plan])} so'm / ${settings.data.days} kun` : null, settings.data.discount.year?.[plan] ? `${formatNumber(settings.data.discount.year[plan])} so'm / 365 kun` : null].filter(Boolean).join(", ") || "narx yo'q"}`).join(" · ")} — sayt, Mini App va yordamchi shu
           narxni ko'rsatadi («Chegirmalar» bo'limi).
         </p>
       )}

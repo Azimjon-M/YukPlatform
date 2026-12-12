@@ -24,14 +24,19 @@ export const PAYMENT_OPEN = ["held", "asked"];
 // autoGrant — ishonchli chekda obuna darhol yoqilsinmi (true), yoki har doim avval egasi tasdiqlasinmi (false; Azimjon,
 // 2026-11-27: «pul tushmagan bo'lsa-yu chek haqiqiy deb obuna taqdim etishidan cho'chiyapman»)
 // prices — oylik (days kunga), week — haftalik (WEEK_DAYS kunga; 2026-11-27, Azimjon: «Haftalik obunalar ham kerak»); 0 — yo'q
+// year — yillik (YEAR_DAYS kunga; 2026-12-12, Azimjon: «obunani 3 xil: haftalik, oylik va yillik variantlari kerak»); 0 — yo'q
 export const WEEK_DAYS = 7;
-export const DEFAULT_PLAN_SETTINGS = { prices: { pro: 0, max: 0 }, week: { pro: 0, max: 0 }, days: 30, payInfo: "", holdHours: 48, autoGrant: true };
+export const YEAR_DAYS = 365;
+// Muddat → sozlamadagi narx guruhi (prices — oylik)
+export const PERIOD_GROUP = { week: "week", month: "prices", year: "year" };
+export const DEFAULT_PLAN_SETTINGS = { prices: { pro: 0, max: 0 }, week: { pro: 0, max: 0 }, year: { pro: 0, max: 0 }, days: 30, payInfo: "", holdHours: 48, autoGrant: true };
 
-// Shu obunaning sotiladigan muddatlari: [{ period: "week" | "month", price, days }] (narxi belgilanganlari, arzonidan)
+// Shu obunaning sotiladigan muddatlari: [{ period: "week" | "month" | "year", price, days }] (narxi belgilanganlari, arzonidan)
 export function planOffers(settings, plan) {
   return [
     { period: "week", price: settings?.week?.[plan] || 0, days: WEEK_DAYS },
     { period: "month", price: settings?.prices?.[plan] || 0, days: settings?.days ?? DEFAULT_PLAN_SETTINGS.days },
+    { period: "year", price: settings?.year?.[plan] || 0, days: YEAR_DAYS },
   ].filter((o) => o.price > 0);
 }
 
@@ -53,6 +58,7 @@ export function cleanPlanSettings(input = {}) {
   return {
     prices: { pro: num(input.prices?.pro, 0, 0, 1e9), max: num(input.prices?.max, 0, 0, 1e9) },
     week: { pro: num(input.week?.pro, 0, 0, 1e9), max: num(input.week?.max, 0, 0, 1e9) },
+    year: { pro: num(input.year?.pro, 0, 0, 1e9), max: num(input.year?.max, 0, 0, 1e9) },
     days: num(input.days, DEFAULT_PLAN_SETTINGS.days, 1, 366),
     payInfo: String(input.payInfo ?? "").trim().slice(0, 500),
     holdHours: num(input.holdHours, DEFAULT_PLAN_SETTINGS.holdHours, 1, 24 * 14),
@@ -169,7 +175,7 @@ export function createPlanQueries(db, now) {
     planSettingsBase: base, // boshqaruv markazidagi tahrir va chegirmani tekshirish uchun
     planSettingsFor: settingsFor, // yordamchi akkaunt shu odamga aytadigan va chekida qabul qilinadigan narxlar
     setPlanSettings(input) {
-      const value = cleanPlanSettings({ ...base(), ...input, prices: { ...base().prices, ...(input?.prices ?? {}) }, week: { ...base().week, ...(input?.week ?? {}) } });
+      const value = cleanPlanSettings({ ...base(), ...input, prices: { ...base().prices, ...(input?.prices ?? {}) }, week: { ...base().week, ...(input?.week ?? {}) }, year: { ...base().year, ...(input?.year ?? {}) } });
       db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)").run(SETTINGS_KEY, JSON.stringify(value));
       return value;
     },
@@ -194,7 +200,7 @@ export function createPlanQueries(db, now) {
     // o'tgan cheki yo'q. Aks holda — asked (egasi hal qiladi). Obuna muddati: hozirgisi shu obuna va hali tugamagan bo'lsa —
     // uning ustiga qo'shiladi (uzaytirish)
     // txn — chekdagi tranzaksiya raqami: avval (rad etilmagan) to'lovda ishlatilgan bo'lsa — darhol yoqilmaydi, dupOf qaytadi
-    // period — foydalanuvchi aytgan muddat ("week" | "month" | null): haqiqiy muddat summaga qarab tanlanadi (pickOffer)
+    // period — foydalanuvchi aytgan muddat ("week" | "month" | "year" | null): haqiqiy muddat summaga qarab tanlanadi (pickOffer)
     claimPayment({ chatId, plan, amount = null, receipt = null, note = null, sure = false, txn = null, paidAt = null, period = null }) {
       if (!PAID_PLANS.includes(plan)) return { ok: false, error: "plan" };
       const user = db.prepare("SELECT chat_id, plan, plan_until, gift_plan, gift_until FROM drivers WHERE chat_id = ?").get(chatId);
@@ -224,7 +230,7 @@ export function createPlanQueries(db, now) {
       // (to'lov rad etilsa yoki muddati o'tsa, kod yana ishlaydi — promos.js CODE_SPENT_SQL)
       const codeName = current.discount?.code ?? null;
       if (codeName && offer && paid != null && paid >= offer.price) {
-        const group = offer.period === "week" ? "week" : "prices";
+        const group = PERIOD_GROUP[offer.period] ?? "prices";
         const plain = settings()[group]?.[plan] || 0;
         if (plain > offer.price && paid < plain) {
           db.prepare("UPDATE payments SET promo_code = ? WHERE id = ?").run(codeName, Number(id));

@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { openStore } from "../src/index.js";
+import { openStore, planOffers } from "../src/index.js";
+import { applyDiscount } from "../src/promos.js";
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -77,9 +78,9 @@ test("to'lov: tekshirib bo'lmagan / summa kam / narx belgilanmagan — darhol yo
   assert.equal(store.claimPayment({ chatId: 7, plan: "vip", amount: 1, sure: true }).error, "plan");
   assert.deepEqual(store.listPayments({ status: "open" }).map((p) => p.chatId), [8]);
 
-  assert.deepEqual(store.setPlanSettings({ prices: { pro: "70000" }, days: 0, holdHours: 24 }), { prices: { pro: 70_000, max: 120_000 }, week: { pro: 0, max: 0 }, days: 30, payInfo: "Click: 8600 …", holdHours: 24, autoGrant: true });
+  assert.deepEqual(store.setPlanSettings({ prices: { pro: "70000" }, days: 0, holdHours: 24 }), { prices: { pro: 70_000, max: 120_000 }, week: { pro: 0, max: 0 }, year: { pro: 0, max: 0 }, days: 30, payInfo: "Click: 8600 …", holdHours: 24, autoGrant: true });
   const fresh = openStore({ file: ":memory:" });
-  assert.deepEqual(fresh.planSettings(), { prices: { pro: 0, max: 0 }, week: { pro: 0, max: 0 }, days: 30, payInfo: "", holdHours: 48, autoGrant: true });
+  assert.deepEqual(fresh.planSettings(), { prices: { pro: 0, max: 0 }, week: { pro: 0, max: 0 }, year: { pro: 0, max: 0 }, days: 30, payInfo: "", holdHours: 48, autoGrant: true });
   fresh.saveDriver(1, { name: "X" });
   assert.equal(fresh.claimPayment({ chatId: 1, plan: "pro", amount: 999_999, sure: true }).payment.status, "asked", "narx belgilanmagan — egasi hal qiladi");
 });
@@ -128,4 +129,32 @@ test("haftalik obuna (2026-11-27): summa bo'yicha muddat — haftalik narx → 7
   store.saveDriver(9, { name: "Kam" });
   const low = store.claimPayment({ chatId: 9, plan: "max", amount: 30_000, sure: true, period: "month" }).payment;
   assert.deepEqual([low.status, low.days, low.price], ["asked", 30, 149_000], "summa hech biriga yetmaydi — aytilgan muddat narxi bilan so'raladi");
+});
+
+test("yillik obuna (2026-12-12): yillik narx to'lansa — 365 kun; narxi belgilanmagan bo'lsa sotilmaydi; chegirma yillikka ham tushadi", () => {
+  const { store, now } = setup();
+  const DAY = 86_400_000;
+  store.setPlanSettings({ prices: { pro: 49_000, max: 149_000 }, week: { pro: 15_000, max: 49_000 } });
+  assert.deepEqual(store.planSettings().year, { pro: 0, max: 0 }, "eski sozlamada yillik yo'q — 0");
+  // Yillik narx yo'q: katta summa ham — oylik
+  const big = store.claimPayment({ chatId: 7, plan: "pro", amount: 490_000, sure: true, period: "year" }).payment;
+  assert.deepEqual([big.days, big.price], [30, 49_000]);
+  store.decidePayment(big.id, false);
+  assert.deepEqual(store.setPlanSettings({ year: { pro: 490_000 } }).year, { pro: 490_000, max: 0 });
+  assert.deepEqual(store.planSettings().week, { pro: 15_000, max: 49_000 }, "boshqa narxlar o'zgarmaydi");
+  store.saveDriver(8, { name: "Vali" });
+  const year = store.claimPayment({ chatId: 8, plan: "pro", amount: 490_000, sure: true }).payment;
+  assert.deepEqual([year.status, year.days, year.price], ["held", 365, 490_000]);
+  assert.deepEqual([store.getDriver(8).planUntil, store.getDriver(8).planDays], [now() + 365 * DAY, 365]);
+  // «Yillik» dedi, lekin oylik narxni to'ladi — oy
+  store.saveDriver(9, { name: "Kam" });
+  const month = store.claimPayment({ chatId: 9, plan: "pro", amount: 49_000, sure: true, period: "year" }).payment;
+  assert.deepEqual([month.days, month.price], [30, 49_000]);
+  // Max'da yillik narx yo'q — taklifda ham yo'q
+  assert.deepEqual(planOffers(store.planSettings(), "max").map((o) => o.period), ["week", "month"]);
+  assert.deepEqual(planOffers(store.planSettings(), "pro").map((o) => [o.period, o.days]), [["week", 7], ["month", 30], ["year", 365]]);
+  // Chegirma yillik narxga
+  const cut = applyDiscount(store.planSettingsBase(), { title: "Yil", until: now() + DAY, prices: { prices: { pro: 0, max: 0 }, week: { pro: 0, max: 0 }, year: { pro: 390_000, max: 0 } } });
+  assert.equal(cut.year.pro, 390_000);
+  assert.equal(cut.discount.base.year.pro, 490_000);
 });
