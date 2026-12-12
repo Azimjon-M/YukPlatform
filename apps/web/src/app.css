@@ -1628,7 +1628,7 @@ a.star-mission-side {
   margin-top: 0;
 }
 
-/* Taklif: havola alohida qutida (bir qator), tugmalar bir qatorda, hisob — alohida kataklar */
+/* Taklif: havola alohida qutida (bir qator), hisob — ostida bir qator yozuv, tugmalar bir qatorda */
 .invite-link {
   margin: 8px 0;
   padding: 10px 12px;
@@ -1651,22 +1651,10 @@ a.star-mission-side {
   margin: 0;
 }
 .invite-stats {
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: 1fr;
-  gap: 8px;
-  margin: 10px 0 4px;
-}
-.invite-stats span {
-  padding: 8px 10px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  text-align: center;
+  margin: 0 0 8px;
   font-size: 13px;
   color: var(--hint);
 }
 .invite-stats b {
-  display: block;
-  font-size: 20px;
   color: var(--text);
 }

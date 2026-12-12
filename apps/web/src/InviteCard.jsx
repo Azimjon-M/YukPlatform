@@ -41,6 +41,15 @@ export function InviteCard() {
       <p className="invite-link" title={invite.link}>
         {invite.link}
       </p>
+      {/* Hisob — havola ostida bir qator oddiy yozuv, kataklarsiz (Azimjon, 2026-12-12) */}
+      <p className="invite-stats">
+        Kirganlar: <b>{invite.invited}</b> · A'zo bo'lganlar: <b>{invite.joined}</b>
+        {!stars && invite.earnedDays > 0 && (
+          <>
+            {" "}· Olingan kun: <b>{invite.earnedDays}</b>
+          </>
+        )}
+      </p>
       <div className="invite-actions">
         <a className="secondary plan-action" href={shareUrl} target="_blank" rel="noopener noreferrer" onClick={(e) => openLink(shareUrl, e)}>
           📤 Yuborish
@@ -48,19 +57,6 @@ export function InviteCard() {
         <button type="button" className="secondary plan-action" onClick={copy}>
           {copied ? "✅ Olindi" : "📋 Nusxalash"}
         </button>
-      </div>
-      <div className="invite-stats">
-        <span>
-          <b>{invite.invited}</b> Kirganlar
-        </span>
-        <span>
-          <b>{invite.joined}</b> A'zo bo'lganlar
-        </span>
-        {!stars && invite.earnedDays > 0 && (
-          <span>
-            <b>{invite.earnedDays}</b> Kun oldingiz
-          </span>
-        )}
       </div>
       {!stars && <p className="hint">{invite.waiting ? "⏳ Mukofotingiz navbatda — tez orada beriladi." : `🎯 Keyingi mukofotgacha: yana ${invite.left} ta do'st`}</p>}
     </div>
