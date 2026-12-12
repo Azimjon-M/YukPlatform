@@ -196,7 +196,7 @@ export function StarsPage({ stars, setStars, focus, onMe }) {
             </p>
             <label className="field">
               <span>Kimga</span>
-              <input value={to} onChange={(e) => setTo(e.target.value)} placeholder="@username yoki 90 123 45 67" autoCapitalize="none" autoCorrect="off" />
+              <input value={to} onChange={(e) => setTo(e.target.value)} placeholder="@username yoki telefon" autoCapitalize="none" autoCorrect="off" />
             </label>
             <div className="account-actions">
               <button type="button" className="secondary plan-action" disabled={busy} onClick={sendGift}>

@@ -1685,3 +1685,8 @@ a.star-mission-side {
   background: color-mix(in srgb, #d33 14%, transparent);
   color: #d33;
 }
+
+/* Maydon ostidagi tugmalar maydonga yopishib qolmasin (Azimjon, 2026-12-12: promokod inputi bilan tugma yopishgan) */
+.field + .account-actions {
+  margin-top: 12px;
+}
