@@ -1627,3 +1627,46 @@ a.star-mission-side {
 .star-sub:first-child {
   margin-top: 0;
 }
+
+/* Taklif: havola alohida qutida (bir qator), tugmalar bir qatorda, hisob — alohida kataklar */
+.invite-link {
+  margin: 8px 0;
+  padding: 10px 12px;
+  border: 1px dashed var(--line);
+  border-radius: 10px;
+  font-size: 14px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  user-select: all;
+}
+.invite-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.invite-actions .plan-action {
+  white-space: nowrap;
+  text-align: center;
+  margin: 0;
+}
+.invite-stats {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 8px;
+  margin: 10px 0 4px;
+}
+.invite-stats span {
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--hint);
+}
+.invite-stats b {
+  display: block;
+  font-size: 20px;
+  color: var(--text);
+}

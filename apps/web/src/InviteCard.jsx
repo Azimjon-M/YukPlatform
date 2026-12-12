@@ -37,29 +37,32 @@ export function InviteCard() {
     <div id="taklif">
       <p className="star-sub">🎁 Do'stingizni taklif qiling</p>
       <p className="hint">{inviteHint(invite)}</p>
-      <div className="plan-box">
-        <p className="hint" style={{ wordBreak: "break-all", userSelect: "all" }}>
-          {invite.link}
-        </p>
-        <p className="hint">
-          👥 Kirganlar: <b>{invite.invited}</b> · a'zo bo'lganlar: <b>{invite.joined}</b>
-          {!stars && invite.earnedDays > 0 && (
-            <>
-              {" "}
-              · olganingiz: <b>{invite.earnedDays} kun</b>
-            </>
-          )}
-        </p>
-        {!stars && <p className="hint">{invite.waiting ? "⏳ Mukofotingiz navbatda — tez orada beriladi." : `🎯 Keyingi mukofotgacha: yana ${invite.left} ta do'st`}</p>}
-      </div>
-      <div className="account-actions">
+      {/* Havola — alohida, bir qatorda (sig'masa «…»); tugmalar qisqa: bir qatorga sig'adi (Azimjon, 2026-12-12) */}
+      <p className="invite-link" title={invite.link}>
+        {invite.link}
+      </p>
+      <div className="invite-actions">
         <a className="secondary plan-action" href={shareUrl} target="_blank" rel="noopener noreferrer" onClick={(e) => openLink(shareUrl, e)}>
-          📤 Do'stlarga yuborish
+          📤 Yuborish
         </a>
         <button type="button" className="secondary plan-action" onClick={copy}>
-          {copied ? "✅ Nusxa olindi" : "📋 Nusxa olish"}
+          {copied ? "✅ Olindi" : "📋 Nusxalash"}
         </button>
       </div>
+      <div className="invite-stats">
+        <span>
+          <b>{invite.invited}</b> Kirganlar
+        </span>
+        <span>
+          <b>{invite.joined}</b> A'zo bo'lganlar
+        </span>
+        {!stars && invite.earnedDays > 0 && (
+          <span>
+            <b>{invite.earnedDays}</b> Kun oldingiz
+          </span>
+        )}
+      </div>
+      {!stars && <p className="hint">{invite.waiting ? "⏳ Mukofotingiz navbatda — tez orada beriladi." : `🎯 Keyingi mukofotgacha: yana ${invite.left} ta do'st`}</p>}
     </div>
   );
 }

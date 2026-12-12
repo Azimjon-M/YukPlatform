@@ -23,8 +23,8 @@ export function historyLine(h) {
 export function inviteHint(invite) {
   if (invite.mode === "stars") {
     const parts = [];
-    if (invite.joinStars > 0) parts.push(`Havolangizni do'stingizga yuboring. U botda «Start»ni bosib, kanal va guruhimizga a'zo bo'lsa — sizga +${invite.joinStars} ⭐. 1 ta do'st = ${invite.joinStars} ⭐.`);
-    if (invite.buyStars > 0) parts.push(`Do'stingiz obuna sotib olsa — yana +${invite.buyStars} ⭐.`);
+    if (invite.joinStars > 0) parts.push(`1 do'st = ${invite.joinStars} ⭐ — u botda «Start» bosib, kanal va guruhimizga a'zo bo'lsa.`);
+    if (invite.buyStars > 0) parts.push(`Obuna olsa — yana +${invite.buyStars} ⭐.`);
     return parts.join(" ");
   }
   return `Har ${invite.per} ta do'stingiz botga birinchi marta kirib, kanal va guruhimizga a'zo bo'lsa — sizga ${invite.days} kun Pro bepul.${invite.buyDays > 0 ? ` Do'stingiz obuna sotib olsa — yana ${invite.buyDays} kun Pro.` : ""}`;
