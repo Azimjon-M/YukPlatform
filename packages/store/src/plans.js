@@ -261,7 +261,7 @@ export function createPlanQueries(db, now) {
 
     // Yulduzcha xaridi (stars.js; 2026-12-12). Obunadan farqi: yulduzcha HECH QACHON oldindan berilmaydi (held yo'q) —
     // u darhol sarflanishi yoki sovg'a qilinishi mumkin, qaytarib bo'lmaydi; faqat to'lov tasdiqlanganda (egasi yoki bank
-    // kirimi — bank.js) tushadi. Nechta yulduzcha — to'langan summaga qarab (starsForCash); eng kamiga yetmasa ham so'rov
+    // kirimi — bank.js) tushadi. Faqat paketlar sotiladi (10 / 30 / 100): summa yetadigan eng katta paket (starsForCash); eng kichigiga yetmasa ham so'rov
     // yoziladi (egasi hal qiladi), lekin bank uni o'zi tasdiqlamaydi (price > amount).
     // member / missing — a'zolikning yangi tekshiruvi (yordamchi Bot API orqali so'raydi), starBuyCheck ga uzatiladi.
     // → { ok: true, payment } | { ok: false, error: "off" | "no_user" | "phone" | "sub" | "open", missing?, payment? }
@@ -272,7 +272,7 @@ export function createPlanQueries(db, now) {
       if (open) return { ok: false, error: "open", payment: get(open.id) };
       const cash = this.starCash();
       const paid = Number.isFinite(Number(amount)) && Number(amount) > 0 ? Math.round(Number(amount)) : null;
-      const stars = Math.max(starsForCash(cash, paid), cash.min);
+      const stars = starsForCash(cash, paid) || cash.min;
       const code = txn ? String(txn).replace(/\s+/g, "").slice(0, 60) || null : null;
       const dup = code ? db.prepare("SELECT id FROM payments WHERE txn = ? AND status <> 'rejected' ORDER BY id LIMIT 1").get(code) : null;
       const id = db

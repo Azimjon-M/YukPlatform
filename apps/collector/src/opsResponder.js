@@ -112,11 +112,13 @@ export async function checkMembership({ token, refs, chatId, fetchImpl = fetch }
 // Yulduzcha sotib olish haqida qabulxona biladigan faktlar (narx — boshqaruv markazidan)
 export function starsText(cash) {
   if (!(cash?.price > 0)) return "Yulduzchalar (⭐): hozir pulga SOTILMAYDI — faqat do'st taklif qilib va missiyalarni bajarib yig'iladi (botda /yulduz).";
+  const packs = (cash.packs ?? []).map((n) => `${n} ⭐ = ${sum(n * cash.price)}`).join(", ");
   return [
-    `Yulduzchalar (⭐): botda /yulduz. Yig'ish — do'st taklif qilish va missiyalar; yoki pulga sotib olish: 1 ⭐ = ${sum(cash.price)}, bir to'lovda eng kami ${cash.min} ⭐ (${sum(cash.min * cash.price)}).`,
+    `Yulduzchalar (⭐): botda /yulduz. Yig'ish — do'st taklif qilish va missiyalar; yoki pulga sotib olish. FAQAT shu paketlar sotiladi: ${packs}.`,
+    "Boshqa miqdor (masalan 5 yoki 20 ta) SOTILMAYDI — so'rasa, shu paketlardan birini taklif qil. Chegirma yoki bonus yo'q.",
     "Yulduzchaga obuna olinadi yoki do'stga sovg'a qilinadi (narxlari botda /yulduz → «Obuna olish»).",
     "Sotib olish SHARTI: telefon raqamini botga ulashgan (/raqam) va kanal hamda guruhimizga a'zo bo'lishi kerak — buni tizim o'zi tekshiradi.",
-    "Summa yulduzcha narxiga karrali bo'lsin (masalan 10 ⭐ = " + sum(10 * cash.price) + "); ortiqcha qoldiq hisobga olinmaydi.",
+    "Foydalanuvchi aynan paket summasini to'lasin: kam to'lasa yulduzcha berilmaydi (egasi ko'rib chiqadi), ortiqchasi hisobga olinmaydi.",
   ].join("\n");
 }
 
@@ -231,8 +233,8 @@ Obuna sotib olish (foydalanuvchi so'rasa yoki chek yuborsa):
    DIQQAT: bir xil summa ikki xil obunaga to'g'ri kelishi mumkin (masalan, Pro oylik va Max haftalik narxi teng bo'lsa) —
    bunda foydalanuvchi aniq aytmagan bo'lsa, taxmin qilma: «Pro oylikmi yoki Max haftalikmi?» deb so'ra, blok qo'shma.
    Muddatni tizim summaga qarab o'zi belgilaydi (yillik narx to'langan bo'lsa — yil, oylik narx — oy, haftalik narx — hafta).
-   YULDUZCHA sotib olish: foydalanuvchi yulduzcha olmoqchi bo'lsa — narxini (1 ⭐ necha so'm), eng kam miqdorni va rekvizitni ayt,
-   nechta olmoqchiligini so'rab summani o'zing hisoblab ber; chek kelgach xuddi shu blokni "plan":"stars" bilan qo'sh ("period": null).
+   YULDUZCHA sotib olish: foydalanuvchi yulduzcha olmoqchi bo'lsa — yuqoridagi paketlarni (soni va narxi) va rekvizitni ayt,
+   qaysi paketni olishini so'ra; chek kelgach xuddi shu blokni "plan":"stars" bilan qo'sh ("period": null).
    Nechta yulduzcha berilishini tizim summaga qarab O'ZI hisoblaydi; yulduzcha faqat to'lov tasdiqlangach hisobiga tushadi —
    «tushdi» dema. Chek nima uchun ekani (obunami, yulduzchami) aniq bo'lmasa — taxmin qilma, so'ra, blok qo'shma.
    Tizim «avval raqam ulashing / a'zo bo'ling» deb javob qaytarishi mumkin (cheki saqlanib turadi): foydalanuvchi keyin

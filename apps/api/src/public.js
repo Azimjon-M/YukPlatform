@@ -866,7 +866,7 @@ export function createPublicApp({ store, env = process.env, sessions, calls = nu
     // Naqdga sotib olish: narx, shart bajarilganmi va yordamchi (Sarvar) chatiga havola — to'lov o'sha yerda qabul qilinadi
     const support = (env.SUPPORT_USERNAME ?? "YukExperti").replace(/^@/, "").trim();
     const check = info.cash?.price > 0 && support ? store.starBuyCheck(chatId) : null;
-    const buy = check ? { price: info.cash.price, min: info.cash.min, can: check.ok, why: check.ok ? null : check.error, missing: check.missing ?? [], support } : null;
+    const buy = check ? { price: info.cash.price, min: info.cash.min, packs: info.cash.packs ?? [], can: check.ok, why: check.ok ? null : check.error, missing: check.missing ?? [], support } : null;
     return { ...info, gifts, earn, buy };
   };
   const starAnswer = (req, res, result, who = "me") => {

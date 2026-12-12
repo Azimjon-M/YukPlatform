@@ -110,7 +110,7 @@ export function StarsPage({ stars, setStars, focus, onMe }) {
 
       {/* Naqdga sotib olish (Azimjon, 2026-12-12): to'lov yordamchi chatida — chek tasdiqlangach yulduzcha shu hisobga tushadi */}
       {stars.buy && (
-        <Section id="yulduz-sotib" title="💳 Yulduzcha sotib olish" hint={`1 ⭐ = ${sumText(stars.buy.price)} · eng kami ${stars.buy.min} ⭐`}>
+        <Section id="yulduz-sotib" title="💳 Yulduzcha sotib olish" hint={`1 ⭐ = ${sumText(stars.buy.price)}`}>
           {stars.buy.can ? (
             <>
               <div className="invite-actions star-buy">
@@ -120,7 +120,7 @@ export function StarsPage({ stars, setStars, focus, onMe }) {
                   </a>
                 ))}
               </div>
-              <p className="hint">Miqdorni tanlang — yordamchimiz @{stars.buy.support} chati ochiladi: to'lab, chek rasmini o'sha yerga yuborasiz. To'lov tasdiqlangach yulduzchalar shu yerga tushadi.</p>
+              <p className="hint">Paketni tanlang — yordamchimiz @{stars.buy.support} chati ochiladi: to'lab, chek rasmini o'sha yerga yuborasiz. To'lov tasdiqlangach yulduzchalar shu yerga tushadi.</p>
             </>
           ) : (
             <p className="hint">🔒 {buyBlockText(stars.buy)}</p>

@@ -321,17 +321,17 @@ test("promokod: tizim tekshiradi va narxni o'zi yozadi; keyingi suhbatda narxlar
 });
 
 test("yulduzcha sotib olish (2026-12-12): raqam va a'zolik sharti; yulduzcha faqat tasdiqdan keyin; ban — qaytarib olinadi", async () => {
-  const block = 'Chekni qabul qildim.\n<<TOLOV>>{"plan":"stars","period":null,"app":"Click","amount":30000,"time":"12:10 12.12.2026","txn":"X1","sure":true,"why":"Click, muvaffaqiyatli"}<</TOLOV>>';
+  const block = 'Chekni qabul qildim.\n<<TOLOV>>{"plan":"stars","period":null,"app":"Click","amount":45000,"time":"12:10 12.12.2026","txn":"X1","sure":true,"why":"Click, muvaffaqiyatli"}<</TOLOV>>';
   let member = false;
   const { store, say, settle, to, prompts } = setup({ replies: [block, block, block, "Ha."], memberCheck: async () => ({ member, missing: member ? [] : ["@Yuk_Ekspert"] }) });
-  store.setStarSettings({ cash: { price: 1500, min: 5 } });
+  store.setStarSettings({ cash: { price: 1500 } });
   store.saveDriver(7, { name: "Ali", role: "haydovchi" });
   // 1) raqam ulashmagan
   await say(7, "yulduzcha oldim", { receipt: "receipts/7/1.jpg" });
   await settle();
   assert.match(to(7).at(-1), /telefon raqamingizni botga ulashing/);
   assert.equal(store.listPayments().length, 0);
-  assert.match(prompts.at(-1).system, /1 ⭐ = 1 500 so'm/);
+  assert.match(prompts.at(-1).system, /FAQAT shu paketlar sotiladi: 10 ⭐ = 15 000 so'm, 30 ⭐ = 45 000 so'm, 100 ⭐ = 150 000 so'm/);
   // 2) raqam bor, lekin kanalga a'zo emas — chek saqlanib turadi
   store.saveDriver(7, { phone: "+998901112233" });
   await say(7, "tayyor");
@@ -342,14 +342,14 @@ test("yulduzcha sotib olish (2026-12-12): raqam va a'zolik sharti; yulduzcha faq
   member = true;
   await say(7, "a'zo bo'ldim");
   await settle();
-  assert.match(to(7).at(-1), /Chekingiz qabul qilindi: 20 ⭐/);
+  assert.match(to(7).at(-1), /Chekingiz qabul qilindi: 30 ⭐/);
   assert.equal(store.starBalance(7), 0);
-  assert.match(to(OWNER).join("\n"), /To'lov #1 — .*20 ⭐ yulduzcha, 30 000 so'm[\s\S]*Yulduzcha hali BERILMADI/);
+  assert.match(to(OWNER).join("\n"), /To'lov #1 — .*30 ⭐ yulduzcha, 45 000 so'm[\s\S]*Yulduzcha hali BERILMADI/);
   // Egasi tasdiqladi — tushdi
   await say(OWNER, "/tolov 1 ha");
   await settle();
-  assert.equal(store.starBalance(7), 20);
-  assert.match(to(7).at(-1), /^✅ To'lovingiz tasdiqlandi\. 20 ⭐ hisobingizga tushdi — balansingiz: 20 ⭐/);
+  assert.equal(store.starBalance(7), 30);
+  assert.match(to(7).at(-1), /^✅ To'lovingiz tasdiqlandi\. 30 ⭐ hisobingizga tushdi — balansingiz: 30 ⭐/);
   assert.equal(store.getDriver(7).plan, "free");
   // Keyin pul tushmagani bilindi
   await say(OWNER, "/tolov 1 ban");

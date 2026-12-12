@@ -36,7 +36,7 @@ export function starScreen(info, invite) {
   if (info.offers.length) {
     lines.push("<b>Nimaga almashtiriladi:</b>", ...info.offers.map((o) => `• ${offerName(o)} — <b>${o.stars} ⭐</b>`), "", "Obunani o'zingizga olasiz yoki do'stingizga sovg'a qilasiz.");
   } else lines.push("Yulduzchaga obuna almashtirish hozircha yoqilmagan — yig'ib turing.");
-  if (info.cash?.price > 0) lines.push("", `<b>Sotib olish:</b> 1 ⭐ = ${sumText(info.cash.price)} (eng kami ${info.cash.min} ⭐)${STAR_SUPPORT ? ` — @${STAR_SUPPORT} ga yozing: to'lab, chekni yuborasiz, tasdiqlangach yulduzchalar hisobingizga tushadi.` : "."}`);
+  if (info.cash?.price > 0) lines.push("", `<b>Sotib olish:</b> ${(info.cash.packs ?? []).map((n) => `${n} ⭐ — ${sumText(n * info.cash.price)}`).join(" · ")}${STAR_SUPPORT ? ` — @${STAR_SUPPORT} ga yozing: to'lab, chekni yuborasiz, tasdiqlangach yulduzchalar hisobingizga tushadi.` : "."}`);
   const todo = (info.missions ?? []).filter((m) => !m.done);
   if (info.earned?.length) lines.push("", ...info.earned.map((e) => `🎉 Missiya bajarildi: ${esc(e.title)} — <b>+${e.stars} ⭐</b>`));
   if (todo.length) lines.push("", "<b>🎯 Missiyalar:</b>", ...todo.map((m) => `• ${esc(m.title)} — <b>+${m.stars} ⭐</b>${m.need ? ` (${m.have}/${m.need})` : ""}`));

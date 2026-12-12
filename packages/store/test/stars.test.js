@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { formatStarCode, normalizeStarCode, openStore } from "../src/index.js";
+import { formatStarCode, normalizeStarCode, openStore, starsForCash } from "../src/index.js";
 
 const DAY = 86_400_000;
 function setup() {
@@ -154,7 +154,7 @@ test("yulduzcha naqdga (2026-12-12): shartlar, summa → yulduzcha, faqat tasdiq
   for (const id of [1, 2, 3]) store.saveDriver(id, { name: `U${id}` });
   // Narx belgilanmagan — sotilmaydi
   assert.equal(store.claimStarPayment({ chatId: 1, amount: 15_000 }).error, "off");
-  assert.deepEqual(store.setStarSettings({ cash: { price: 1500, min: 5 } }).cash, { price: 1500, min: 5 });
+  assert.deepEqual(store.setStarSettings({ cash: { price: 1500 } }).cash, { price: 1500, packs: [10, 30, 100], min: 10 });
   // Kontakt ulashmagan → yo'q; a'zo emas → yo'q
   assert.equal(store.claimStarPayment({ chatId: 1, amount: 15_000 }).error, "phone");
   store.saveDriver(1, { phone: "+998901112233" });
@@ -177,11 +177,14 @@ test("yulduzcha naqdga (2026-12-12): shartlar, summa → yulduzcha, faqat tasdiq
   store.saveDriver(2, { phone: "+998901112244" });
   const bad = store.claimStarPayment({ chatId: 2, amount: 150_000 }).payment;
   assert.equal(bad.stars, 100);
+  // Faqat paketlar: 10 / 30 / 100 — oraliq summa pastdagi paketga tushadi (mayda-chuyda sotilmaydi)
+  assert.deepEqual([14_999, 15_000, 44_000, 45_000, 149_999, 300_000].map((sum) => starsForCash(store.starCash(), sum)), [0, 10, 10, 30, 30, 100]);
+  assert.deepEqual(store.setStarSettings({ cash: { packs: "100, 30 10, 30" } }).cash.packs, [10, 30, 100]);
   assert.equal(store.decidePayment(bad.id, false, "pul tushmagan").status, "rejected");
   assert.equal(store.starBalance(2), 0);
   // Eng kamidan oz summa: so'rov yoziladi (egasi hal qiladi), narx summadan katta — bank o'zi tasdiqlamaydi
   const small = store.claimStarPayment({ chatId: 2, amount: 3_000 }).payment;
-  assert.deepEqual([small.stars, small.price], [5, 7_500]);
+  assert.deepEqual([small.stars, small.price], [10, 15_000]);
   store.addBankIncome({ msgId: 1, amount: 3_000, paidAt: time, via: "CLICK" });
   assert.deepEqual(store.matchBankIncomes(), []);
   // Aldov: tasdiqlangandan keyin qaytarib olish — faqat balansda qolgani
@@ -195,12 +198,12 @@ test("yulduzcha naqdga + bank: kirim mos kelsa o'zi tasdiqlanadi va yulduzcha tu
   let time = Date.UTC(2026, 11, 12, 7, 30); // 12:30 Toshkent
   const store = openStore({ file: ":memory:", now: () => time });
   store.saveDriver(7, { name: "A", phone: "+998901112233" });
-  store.setStarSettings({ cash: { price: 1500, min: 5 } });
-  const p = store.claimStarPayment({ chatId: 7, amount: 30_000, paidAt: "12:28 12.12.2026", app: "Click" }).payment;
-  store.addBankIncome({ msgId: 9, amount: 30_000, paidAt: Date.UTC(2026, 11, 12, 7, 28), via: "CLICK P2P" });
+  store.setStarSettings({ cash: { price: 1500 } });
+  const p = store.claimStarPayment({ chatId: 7, amount: 45_000, paidAt: "12:28 12.12.2026", app: "Click" }).payment;
+  store.addBankIncome({ msgId: 9, amount: 45_000, paidAt: Date.UTC(2026, 11, 12, 7, 28), via: "CLICK P2P" });
   const [done] = store.matchBankIncomes();
-  assert.deepEqual([done.id, done.status, done.stars], [p.id, "confirmed", 20]);
-  assert.equal(store.starBalance(7), 20);
+  assert.deepEqual([done.id, done.status, done.stars], [p.id, "confirmed", 30]);
+  assert.equal(store.starBalance(7), 30);
   assert.deepEqual(store.matchBankIncomes(), []);
-  assert.equal(store.starBalance(7), 20);
+  assert.equal(store.starBalance(7), 30);
 });

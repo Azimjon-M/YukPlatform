@@ -34,7 +34,7 @@ export function inviteHint(invite) {
 // Naqdga sotib olish (2026-12-12): tayyor miqdorlar va yordamchi chatiga havola (to'lov cheki o'sha yerda qabul qilinadi)
 const money = (n) => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, " ");
 export const sumText = (n) => `${money(n)} so'm`;
-export const buyAmounts = (buy) => [...new Set([buy.min, 10, 20, 50, 100].filter((n) => n >= buy.min))].sort((a, b) => a - b).slice(0, 5);
+export const buyAmounts = (buy) => buy.packs ?? [];
 export const buyUrl = (buy, stars) =>
   `https://t.me/${buy.support}?text=${encodeURIComponent(`Assalomu alaykum! ${stars} ta yulduzcha sotib olmoqchiman (${sumText(stars * buy.price)}).`)}`;
 export const buyBlockText = (buy) =>

@@ -30,11 +30,15 @@ export const DEFAULT_STAR_SETTINGS = {
   prices: { pro: { week: 5, month: 15, year: 0 }, max: { week: 15, month: 45, year: 0 } },
   giftDays: 30, // ishlatilmagan sovg'a kodi shuncha kundan keyin bekor bo'ladi (yulduzchalar qaytadi)
   // Naqd pulga sotish (2026-12-12, Azimjon: «Yulduzchalarni alohida sotib oladigan qilishni istayman … naqdga ham»;
-  // «1 ta yulduzcha = 1 500 so'm»): price — bitta yulduzcha narxi (so'm; 0 — sotilmaydi), min — bir to'lovda eng kami
-  cash: { price: 0, min: 5 },
+  // «1 ta yulduzcha = 1 500 so'm»; «10 ta, 30 ta va 100 ta sotib oladigan qilmoqchiman, mayda-chuyda bo'lmasin»):
+  // price — bitta yulduzcha narxi (so'm; 0 — sotilmaydi), packs — faqat shu miqdorlar sotiladi; min — eng kichik paket
+  cash: { price: 0, packs: [10, 30, 100], min: 10 },
 };
-// To'langan summaga nechta yulduzcha: butun yulduzchalar (qoldiq hisobga olinmaydi). → son (0 — sotilmaydi yoki yetmaydi)
-export const starsForCash = (cash, amount) => (cash?.price > 0 && Number(amount) > 0 ? Math.floor(Number(amount) / cash.price) : 0);
+export const STAR_PACKS_MAX = 6;
+// To'langan summaga qaysi paket: summa yetadigan eng kattasi (ortiqchasi hisobga olinmaydi). → yulduzcha soni (0 — eng
+// kichik paketga ham yetmaydi yoki sotilmaydi)
+export const starsForCash = (cash, amount) =>
+  cash?.price > 0 && Number(amount) > 0 ? ((cash.packs ?? []).filter((n) => n * cash.price <= Number(amount)).at(-1) ?? 0) : 0;
 
 export function cleanStarSettings(input = {}) {
   const num = (value, fallback, min, max) => {
@@ -47,7 +51,10 @@ export function cleanStarSettings(input = {}) {
     for (const period of STAR_PERIODS) prices[plan][period] = num(input.prices?.[plan]?.[period], DEFAULT_STAR_SETTINGS.prices[plan][period], 0, 1e6);
   }
   prices.max.year = 0; // Max yillik sotilmaydi — pulga ham, yulduzchaga ham (2026-12-12, Azimjon: «katta minusga kirayapmiz»)
-  const cash = { price: num(input.cash?.price, DEFAULT_STAR_SETTINGS.cash.price, 0, 1e7), min: num(input.cash?.min, DEFAULT_STAR_SETTINGS.cash.min, 1, 100000) };
+  const list = Array.isArray(input.cash?.packs) ? input.cash.packs : String(input.cash?.packs ?? "").split(/[^\d]+/);
+  const packs = [...new Set(list.map((n) => Math.round(Number(n))).filter((n) => Number.isFinite(n) && n >= 1 && n <= 100000))].sort((a, b) => a - b).slice(0, STAR_PACKS_MAX);
+  const sold = packs.length ? packs : [...DEFAULT_STAR_SETTINGS.cash.packs];
+  const cash = { price: num(input.cash?.price, DEFAULT_STAR_SETTINGS.cash.price, 0, 1e7), packs: sold, min: sold[0] };
   return { prices, giftDays: num(input.giftDays, DEFAULT_STAR_SETTINGS.giftDays, 1, 366), cash };
 }
 
@@ -361,7 +368,7 @@ export function createStarQueries(db, now) {
     },
     starOffers: offers,
     starBalance: balance,
-    // Naqdga sotish sozlamasi: { price, min } (price 0 — sotilmaydi)
+    // Naqdga sotish sozlamasi: { price, packs, min } (price 0 — sotilmaydi)
     starCash: () => settings().cash,
     // Shu odam yulduzcha sotib ola oladimi (2026-12-12, Azimjon: «sotib olishi uchun ham guruh/kanallarga a'zo va kontakt
     // ulashgan bo'lishi kerak»). member — hozirgina tekshirilgan a'zolik (true | false | null = tekshirib bo'lmadi: unda

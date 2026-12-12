@@ -85,7 +85,7 @@ function StarForm({ initial, onSaved }) {
   const notify = useToast();
   const [prices, setPrices] = useState(initial.prices);
   const [giftDays, setGiftDays] = useState(initial.giftDays);
-  const [cash, setCash] = useState(initial.cash ?? { price: 0, min: 5 });
+  const [cash, setCash] = useState({ price: initial.cash?.price ?? 0, packs: (initial.cash?.packs ?? [10, 30, 100]).join(", ") });
   const [busy, setBusy] = useState(false);
   async function save(event) {
     event.preventDefault();
@@ -93,7 +93,7 @@ function StarForm({ initial, onSaved }) {
     try {
       const clean = { pro: {}, max: {} };
       for (const [plan, period] of STAR_FIELDS) clean[plan][period] = Number(prices[plan][period]) || 0;
-      onSaved(await put("/api/star-settings", { prices: clean, giftDays: Number(giftDays), cash: { price: Number(cash.price) || 0, min: Number(cash.min) || 1 } }));
+      onSaved(await put("/api/star-settings", { prices: clean, giftDays: Number(giftDays), cash: { price: Number(cash.price) || 0, packs: cash.packs } }));
       notify("Saqlandi — yangi narxlar shu paytdan boshlab ishlaydi", "good");
     } catch (e) {
       notify(e.message, "critical");
@@ -110,9 +110,14 @@ function StarForm({ initial, onSaved }) {
       {/* Naqdga sotish (2026-12-12): foydalanuvchi yordamchiga (Sarvar) to'lab chek yuboradi; tasdiqlangach yulduzcha tushadi */}
       <Num label="1 ⭐ narxi (pulga sotish)" value={cash.price} unit="so'm" note="0 — pulga sotilmaydi"
         onChange={(e) => setCash((c) => ({ ...c, price: e.target.value }))} />
-      <Num label="Bir to'lovda eng kami" value={cash.min} unit="⭐" min={1}
-        note={Number(cash.price) > 0 ? `= ${formatNumber((Number(cash.min) || 1) * Number(cash.price))} so'm` : "sotish yoqilganda ishlaydi"}
-        onChange={(e) => setCash((c) => ({ ...c, min: e.target.value }))} />
+      <Field label="Sotiladigan paketlar (⭐)">
+        <input value={cash.packs} onChange={(e) => setCash((c) => ({ ...c, packs: e.target.value }))} placeholder="10, 30, 100" />
+        <span className="muted small">
+          {Number(cash.price) > 0
+            ? String(cash.packs).split(/[^\d]+/).filter(Boolean).map((n) => `${n} ⭐ = ${formatNumber(Number(n) * Number(cash.price))} so'm`).join(" · ")
+            : "faqat shu miqdorlar sotiladi (vergul bilan)"}
+        </span>
+      </Field>
       <Num label="Sovg'a kodi muddati" value={giftDays} onChange={(e) => setGiftDays(e.target.value)} unit="kun" min={1} note="ishlatilmasa — yulduzchalar egasiga qaytadi" />
       <div className="field-wide">
         <Button type="submit" variant="primary" disabled={busy}>
