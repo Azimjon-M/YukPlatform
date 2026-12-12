@@ -281,6 +281,8 @@ export function createPlanQueries(db, now) {
       db.prepare("UPDATE payments SET status = ?, decided_at = ?, reason = ? WHERE id = ?").run(ok ? "confirmed" : "rejected", time, reason ? String(reason).slice(0, 500) : null, id);
       // Bu odamni kimdir taklif qilgan bo'lsa — taklif qiluvchiga bir martalik mukofot (referrals.js)
       if (ok) this.referralBought?.(p.chat_id);
+      // Qo'lda tasdiqlangan to'lovning bank kirimi band qilinadi (bank.js) — u boshqa chekni tasdiqlab yubormasin
+      if (ok && p.bank_income == null) this.spendBankIncome?.(id);
       return get(id);
     },
 

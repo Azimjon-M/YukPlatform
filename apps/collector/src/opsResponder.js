@@ -741,7 +741,7 @@ To'lov: ${settings.payInfo}` : ""}`,
       const until = paidEnd(userOf(entry.fromId), p.plan);
       await sendTo(entry.fromId, `✅ ${planLabel(p.plan)} obunangiz yoqildi${until ? ` — ${dayText(until)} gacha` : ""}. To'lovni admin tekshiradi; savol chiqsa sizga yozaman.`);
     } else {
-      await sendTo(entry.fromId, "🧾 Chekingiz adminга yuborildi. Tasdiqlashi bilan obunangiz yoqiladi va sizga xabar beraman.");
+      await sendTo(entry.fromId, "🧾 Chekingiz adminga yuborildi. Tasdiqlashi bilan obunangiz yoqiladi va sizga xabar beraman.");
     }
     await notices(); // egasiga darhol
   }

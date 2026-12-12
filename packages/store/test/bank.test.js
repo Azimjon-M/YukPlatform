@@ -72,3 +72,48 @@ test("bank: kirim cheki bilan mos kelsa to'lov o'zi tasdiqlanadi; bir kirim — 
   assert.equal(store.getDriver(9).planUntil, until);
   assert.equal(store.bankSeenSince(now() - HOUR), true);
 });
+
+test("bank + ishonchli chek: qo'lda tasdiqlangan to'lovning kirimi band bo'ladi; takror chek o'zi tasdiqlanmaydi", () => {
+  const { store, tick } = setup();
+  // 1) Avto-yoqish o'chiq: ishonchli chek ham asked; egasi kirim kelishidan oldin qo'lda tasdiqladi
+  store.setPlanSettings({ autoGrant: false });
+  const first = store.claimPayment({ chatId: 7, plan: "pro", amount: 49_000, sure: true, paidAt: "12:17 12.12.2026", txn: "T-1" }).payment;
+  assert.equal(first.status, "asked");
+  store.addBankIncome({ msgId: 200, amount: 49_000, paidAt: tashkentMs(2026, 12, 12, 12, 17), via: "CLICK P2P" });
+  assert.equal(store.decidePayment(first.id, true).status, "confirmed");
+  assert.equal(store.getPayment(first.id).bankIncome ?? null, null, "qo'lda tasdiqlangan — «bank tasdiqladi» deb yozilmaydi");
+  // Shu summa va vaqt yozilgan boshqa chek: kirim band — o'zi tasdiqlanmaydi
+  tick(2 * MIN);
+  const copy = store.claimPayment({ chatId: 8, plan: "pro", amount: 49_000, sure: true, paidAt: "12:17 12.12.2026" }).payment;
+  assert.deepEqual(store.matchBankIncomes(), []);
+  assert.equal(store.getPayment(copy.id).status, "asked");
+  assert.equal(store.getDriver(8).plan, "free");
+
+  // 2) Takror chek (tranzaksiya raqami avval ishlatilgan): bo'sh kirim bo'lsa ham o'zi tasdiqlanmaydi
+  store.setPlanSettings({ autoGrant: true });
+  const again = store.claimPayment({ chatId: 9, plan: "pro", amount: 15_000, sure: true, paidAt: "12:31", txn: "T-1" }).payment;
+  assert.deepEqual([again.status, again.dupOf], ["asked", first.id]);
+  store.addBankIncome({ msgId: 201, amount: 15_000, paidAt: tashkentMs(2026, 12, 12, 12, 31), via: "CLICK P2P" });
+  assert.deepEqual(store.matchBankIncomes(), []);
+  assert.equal(store.getDriver(9).plan, "free");
+  // Egasi rad etsa — kirim bo'sh qoladi (haqiqiy to'lovchi chekini kutadi)
+  store.decidePayment(again.id, false, "takror chek");
+  assert.equal(store.bankIncome(2).paymentId, null);
+});
+
+test("bank + ishonchli chek: avto-yoqilgan (held) to'lov bank bilan tasdiqlansa muddati o'tib bekor bo'lmaydi", () => {
+  const { store, tick } = setup();
+  store.setPlanSettings({ autoGrant: true, holdHours: 24 });
+  const held = store.claimPayment({ chatId: 7, plan: "max", amount: 149_000, sure: true, paidAt: "12:29 12.12.2026" }).payment;
+  assert.equal(held.status, "held");
+  store.addBankIncome({ msgId: 300, amount: 149_000, paidAt: tashkentMs(2026, 12, 12, 12, 29), via: "PAYME" });
+  assert.equal(store.matchBankIncomes()[0].status, "confirmed");
+  tick(25 * HOUR);
+  assert.deepEqual(store.lapsePayments(), []);
+  assert.equal(store.getDriver(7).plan, "max");
+  // Kirim kelmagan held to'lov esa muddatida bekor bo'ladi, keyin kelgan kirim uni o'zi qaytarmaydi (egasi hal qiladi)
+  const lone = store.claimPayment({ chatId: 8, plan: "pro", amount: 49_000, sure: true, paidAt: "13:30 13.12.2026" }).payment;
+  tick(25 * HOUR);
+  assert.deepEqual(store.lapsePayments().map((p) => p.id), [lone.id]);
+  assert.equal(store.getDriver(8).plan, "free");
+});

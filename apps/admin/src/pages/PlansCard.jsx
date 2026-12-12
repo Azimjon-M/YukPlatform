@@ -107,7 +107,7 @@ function SettingsForm({ initial, onSaved }) {
       </div>
       <label className="field-wide plan-auto">
         <input type="checkbox" checked={form.autoGrant} onChange={(e) => setForm((f) => ({ ...f, autoGrant: e.target.checked }))} />{" "}
-        Ishonchli ko'ringan chekda obunani darhol yoqish (o'chirilsa — har bir to'lovda obuna faqat siz tasdiqlagandan keyin yoqiladi)
+        Ishonchli ko'ringan chekda obunani darhol yoqish (o'chirilsa — obuna faqat siz tasdiqlaganingizda yoki kartangizga shu pul tushgani bank xabari bilan tasdiqlanganda yoqiladi)
       </label>
       <Button type="submit" variant="primary" busy={busy}>
         Saqlash

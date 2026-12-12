@@ -97,7 +97,27 @@ export function pickIncome(payment, incomes, rules = BANK_MATCH) {
 const incomeRow = (r) => r && { id: r.id, msgId: r.msg_id, amount: r.amount, paidAt: r.paid_at, via: r.via ?? null, createdAt: r.created_at, paymentId: r.payment_id ?? null };
 
 export function createBankQueries(db, now) {
+  // To'lovga mos, hali ishlatilmagan kirim (pickIncome qoidalari bilan). p — payments qatori
+  const incomeFor = (p) => {
+    if (p.amount == null) return null;
+    const incomes = db
+      .prepare("SELECT * FROM bank_incomes WHERE payment_id IS NULL AND amount <= ? AND amount >= ? AND paid_at >= ? ORDER BY paid_at")
+      .all(p.amount, Math.floor(p.amount * (1 - BANK_MATCH.feeShare)), p.created_at - 48 * HOUR)
+      .map(incomeRow);
+    return pickIncome({ amount: p.amount, price: p.price, paidAt: p.paid_at, createdAt: p.created_at, app: p.pay_app }, incomes);
+  };
+  // Shu chekning tranzaksiya raqami avvalroq (rad etilmagan) boshqa to'lovda ishlatilganmi — bitta chek ikki marta yuborilgan
+  const reusedReceipt = (p) => Boolean(p.txn && db.prepare("SELECT 1 FROM payments WHERE txn = ? AND id < ? AND status <> 'rejected'").get(p.txn, p.id));
+
   return {
+    // Egasi to'lovni QO'LDA tasdiqladi (decidePayment): shu to'lovning kirimi «ishlatilgan» deb belgilanadi — aks holda u
+    // bo'sh qolib, keyin xuddi shu summa/vaqt yozilgan boshqa (soxta yoki takror) chekni o'zi tasdiqlab yuborishi mumkin edi.
+    // payments.bank_income YOZILMAYDI: u faqat «bank xabari bilan tasdiqlandi» degani
+    spendBankIncome(paymentId) {
+      const p = db.prepare("SELECT id, amount, price, paid_at, created_at, pay_app FROM payments WHERE id = ?").get(paymentId);
+      const income = p ? incomeFor(p) : null;
+      return income ? db.prepare("UPDATE bank_incomes SET payment_id = ? WHERE id = ? AND payment_id IS NULL").run(p.id, income.id).changes > 0 : false;
+    },
     // → true (yangi yozildi) | false (shu xabar avval yozilgan yoki ma'lumot yaroqsiz)
     addBankIncome({ msgId, amount, paidAt, via = null }) {
       if (!Number.isInteger(msgId) || !Number.isInteger(amount) || amount <= 0 || !Number.isFinite(paidAt)) return false;
@@ -114,14 +134,11 @@ export function createBankQueries(db, now) {
     // Ochiq to'lovlar (held / asked) ↔ ishlatilmagan kirimlar. Mos kelgani tasdiqlanadi (decidePayment) → [to'lov, …]
     matchBankIncomes() {
       const done = [];
-      const open = db.prepare("SELECT id, amount, price, paid_at, created_at, pay_app FROM payments WHERE status IN ('held', 'asked') AND bank_income IS NULL ORDER BY id").all();
+      const open = db.prepare("SELECT id, amount, price, paid_at, created_at, pay_app, txn FROM payments WHERE status IN ('held', 'asked') AND bank_income IS NULL ORDER BY id").all();
       for (const p of open) {
-        if (p.amount == null) continue;
-        const incomes = db
-          .prepare("SELECT * FROM bank_incomes WHERE payment_id IS NULL AND amount <= ? AND amount >= ? AND paid_at >= ? ORDER BY paid_at")
-          .all(p.amount, Math.floor(p.amount * (1 - BANK_MATCH.feeShare)), p.created_at - 48 * HOUR)
-          .map(incomeRow);
-        const income = pickIncome({ amount: p.amount, price: p.price, paidAt: p.paid_at, createdAt: p.created_at, app: p.pay_app }, incomes);
+        // Takror yuborilgan chek (tranzaksiya raqami avval ishlatilgan) hech qachon o'zi tasdiqlanmaydi — egasi hal qiladi
+        if (reusedReceipt(p)) continue;
+        const income = incomeFor(p);
         if (!income) continue;
         // Kirim band qilinadi (boshqa jarayon olib ulgurgan bo'lsa — o'tkazib yuboriladi), keyin to'lov tasdiqlanadi
         if (!db.prepare("UPDATE bank_incomes SET payment_id = ? WHERE id = ? AND payment_id IS NULL").run(p.id, income.id).changes) continue;
