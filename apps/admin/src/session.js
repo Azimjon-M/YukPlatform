@@ -11,7 +11,7 @@
 // modulga xabar beradi va App.jsx qaytadan kirish sahifasini ko'rsatadi.
 import { get, onUnauthorized, post } from "./api.js";
 
-let state = { status: "checking", signedIn: false, configured: true, source: null, login: null, loginSource: null, user: null, envLogin: null, expiresAt: null, error: null };
+let state = { status: "checking", signedIn: false, configured: true, source: null, login: null, loginSource: null, user: null, role: null, envLogin: null, expiresAt: null, error: null };
 const subscribers = new Set();
 
 function set(next) {
@@ -39,6 +39,7 @@ export async function checkSession() {
       login: info.login ?? null,
       loginSource: info.loginSource ?? null,
       user: info.user ?? null,
+      role: info.role ?? null, // owner | admin (tayinlangan admin «Adminlar» ni ko'rmaydi)
       expiresAt: info.expiresAt ?? null,
       error: null,
     });
@@ -53,7 +54,7 @@ export async function checkSession() {
 // Login + parol bilan kirish. Muvaffaqiyatli bo'lsa — cookie qo'yiladi, sahifa o'zi ochiladi.
 export async function signIn({ username, password, remember = false }) {
   const answer = await post("/api/login", { username, password, remember });
-  set({ status: "ready", signedIn: true, configured: true, login: answer.login ?? null, user: answer.login ?? username ?? null, expiresAt: answer.expiresAt ?? null, remember: Boolean(answer.remember), error: null });
+  set({ status: "ready", signedIn: true, configured: true, login: answer.login ?? null, user: answer.login ?? username ?? null, role: answer.role ?? null, expiresAt: answer.expiresAt ?? null, remember: Boolean(answer.remember), error: null });
   return answer;
 }
 

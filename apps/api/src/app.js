@@ -12,6 +12,7 @@ import { MAIN_TG_ACCOUNT, MISSION_KINDS, PROMO_DIR, tunnelUrl } from "@yuk/store
 import { createAiTools } from "./ai.js";
 import { createAvatars } from "./avatars.js";
 import { COOKIE_NAME, createAdminAuth, requestToken } from "./adminAuth.js";
+import { actionName, detailOf } from "./adminLog.js";
 import { createErrorLog } from "./errorLog.js";
 import { createLive, processMarks } from "./live.js";
 
@@ -170,7 +171,8 @@ export function createApp({
       const answer = guard.login({ username: req.body?.username ?? req.body?.login, password: req.body?.password, remember: Boolean(req.body?.remember), ip: clientIp(req) });
       if (answer.error) return res.status(answer.status).json({ error: answer.error });
       adminCookie(res, req, answer.token, Math.round((answer.expiresAt - Date.now()) / 1000));
-      res.json({ ok: true, login: guard.currentLogin(), expiresAt: answer.expiresAt, remember: answer.remember });
+      store.addAdminLog?.({ login: answer.login, role: answer.role, action: "Panelga kirdi", method: "POST", path: "/login", status: 200, ip: clientIp(req) });
+      res.json({ ok: true, login: answer.login, role: answer.role, expiresAt: answer.expiresAt, remember: answer.remember });
     });
 
     // Parol hali qo'yilmagan birinchi ishga tushirishda: sahifa birinchi parolni o'zi qo'yadi (shundan keyin yopiladi)
@@ -186,7 +188,9 @@ export function createApp({
       const token = requestToken(req, guard.cookieName);
       const active = token ? guard.verify(token) : null;
       // login — faqat kirgan holatda (tashqaridagi odam uni bilib qo'ymasligi uchun)
-      res.json({ signedIn: Boolean(active), user: active?.user ?? null, login: active ? guard.currentLogin() : null, ...guard.status(), expiresAt: active?.expiresAt ?? null });
+      // role: owner (egasi) | admin (egasi tayinlagan) — «Adminlar» sahifasi faqat egasiga ko'rinadi
+      const mine = active?.role === "admin" ? active.user : guard.currentLogin();
+      res.json({ signedIn: Boolean(active), user: active?.user ?? null, login: active ? mine : null, role: active?.role ?? null, name: active?.name ?? null, ...guard.status(), expiresAt: active?.expiresAt ?? null });
     });
 
     // «Chiqish» — cookie o'chiriladi (token bekor qilinmaydi, 12 soatda o'zi tugaydi; parol almashtirilsa ham eski token ishlayveradi)
@@ -201,8 +205,27 @@ export function createApp({
     api.use((req, res, next) => {
       if (!guard.status().configured) return next();
       const token = requestToken(req, guard.cookieName);
-      if (token && guard.verify(token)) return next();
-      return next(httpError(401, "Kirish muddati tugagan — qaytadan kiring"));
+      const active = token ? guard.verify(token) : null;
+      if (!active) return next(httpError(401, "Kirish muddati tugagan — qaytadan kiring"));
+      // Kim ishlayapti: egasi yoki tayinlangan admin (ish jurnali va «faqat egasi» tekshiruvi uchun)
+      req.admin = { login: active.user ?? guard.currentLogin(), role: active.role ?? "owner", id: active.adminId ?? null };
+      next();
+    });
+
+    // Ish jurnali: har bir o'zgartiruvchi so'rov (GET emas) tugagach — kim, nima, natija (store admins.js admin_log).
+    // Mazmun parol / kalitlarsiz yoziladi (adminLog.js detailOf). Jurnalga yozishdagi xato so'rovni buzmaydi.
+    api.use((req, res, next) => {
+      if (req.method === "GET" || !req.admin) return next();
+      const who = req.admin;
+      const path = req.path;
+      res.on("finish", () => {
+        try {
+          store.addAdminLog?.({ login: who.login, role: who.role, action: actionName(req.method, path), method: req.method, path, detail: detailOf(req.body), status: res.statusCode, ip: clientIp(req) });
+        } catch (error) {
+          console.error(`Ish jurnali: ${error.message}`);
+        }
+      });
+      next();
     });
 
     // Parol almashsa eski tokenlar yaroqsiz bo'ladi (boshqa joyda ochiq qolgan yoki o'g'irlangan sessiya uziladi) —
@@ -215,7 +238,9 @@ export function createApp({
     // sinab, topsa — login va parolni almashtirib, panelni egallab olishi mumkin edi. Endi faqat kirgan odam uchun
     // Parolni almashtirish — faqat kirgan odam (eski parolni bilgan holda)
     api.post("/password", (req, res) => {
-      const answer = guard.change({ oldPassword: req.body?.oldPassword, password: req.body?.password, repeat: req.body?.repeat, ip: clientIp(req) });
+      const answer = req.admin?.role === "admin"
+        ? guard.changeAdminPassword({ adminId: req.admin.id, oldPassword: req.body?.oldPassword, password: req.body?.password, repeat: req.body?.repeat, ip: clientIp(req) })
+        : guard.change({ oldPassword: req.body?.oldPassword, password: req.body?.password, repeat: req.body?.repeat, ip: clientIp(req) });
       if (answer.error) return res.status(answer.status).json({ error: answer.error });
       keepSignedIn(req, res);
       res.json({ ok: true });
@@ -225,6 +250,15 @@ export function createApp({
     // Eski parol tasdiqlanadi — sessiya bo'lsa ham shart: eshik oldida ketma-ket o'tirgan odam parolni
     // o'zgartirib yubormasin. Sessiyani uzmaymiz (kirgan holat saqlanadi).
     api.post("/account", (req, res) => {
+      // Tayinlangan admin faqat o'z parolini almashtiradi; loginini egasi beradi
+      if (req.admin?.role === "admin") {
+        const wanted = String(req.body?.username ?? req.body?.login ?? "").trim().toLowerCase();
+        if (wanted && wanted !== req.admin.login) return res.status(403).json({ error: "Loginni faqat egasi o'zgartira oladi" });
+        const mine = guard.changeAdminPassword({ adminId: req.admin.id, oldPassword: req.body?.oldPassword, password: req.body?.password, repeat: req.body?.repeat, ip: clientIp(req) });
+        if (mine.error) return res.status(mine.status).json({ error: mine.error });
+        keepSignedIn(req, res);
+        return res.json({ ok: true, login: mine.login });
+      }
       const answer = guard.account({
         login: req.body?.username ?? req.body?.login,
         oldPassword: req.body?.oldPassword,
@@ -238,6 +272,41 @@ export function createApp({
     });
 
   }
+
+  // --- Adminlar (Azimjon, 2026-12-12: «Men loyihaga adminlar tayinlashim mumkin … qilgan ishlari logda saqlansin»).
+  // Faqat EGASI: tayinlangan admin bu bo'limni ko'rmaydi va o'zgartira olmaydi (o'ziga huquq bera olmasin, izini o'chira olmasin)
+  const ownerOnly = (req, res, next) => (req.admin?.role === "admin" ? next(httpError(403, "Bu bo'lim faqat egasi uchun")) : next());
+  const adminId = (req) => {
+    const id = Number(req.params.id);
+    if (!Number.isSafeInteger(id) || id <= 0) throw httpError(400, "Admin raqami noto'g'ri");
+    return id;
+  };
+  api.get("/admins", ownerOnly, (req, res) => res.json({ items: store.listAdmins(), owner: guard?.enabled ? guard.currentLogin() : null }));
+  api.post("/admins", ownerOnly, (req, res) => {
+    if (!guard?.enabled) throw httpError(503, "Kirish tizimi yoqilmagan");
+    const answer = guard.createAdmin({ login: req.body?.login ?? req.body?.username, name: req.body?.name, password: req.body?.password });
+    if (answer.error) return res.status(answer.status).json({ error: answer.error });
+    res.status(201).json({ admin: answer.admin });
+  });
+  api.patch("/admins/:id", ownerOnly, (req, res) => {
+    const id = adminId(req);
+    const { name, active, password } = req.body ?? {};
+    if (name === undefined && active === undefined && password === undefined) throw httpError(400, "O'zgartiriladigan narsa yo'q");
+    if (password !== undefined) {
+      if (!guard?.enabled) throw httpError(503, "Kirish tizimi yoqilmagan");
+      const answer = guard.resetAdminPassword(id, password);
+      if (answer.error) return res.status(answer.status).json({ error: answer.error });
+    }
+    const admin = store.updateAdmin(id, { name, active: active === undefined ? undefined : bool(active, "active") });
+    if (!admin) throw httpError(404, "Admin topilmadi");
+    res.json({ admin });
+  });
+  api.delete("/admins/:id", ownerOnly, (req, res) => {
+    if (!store.removeAdmin(adminId(req))) throw httpError(404, "Admin topilmadi");
+    res.json({ ok: true });
+  });
+  // Ish jurnali: ?login=…&before=<id>&limit=…
+  api.get("/admin-log", ownerOnly, (req, res) => res.json(store.adminLog({ login: req.query.login || null, before: req.query.before || null, limit: req.query.limit || 100 })));
 
   // Jonli yangilanish: ochiq sahifaga «drivers o'zgardi» kabi xabarlar (SSE, live.js). Ma'lumotning o'zi — oddiy GET'larda
   api.get("/live", (req, res) => changes.handler(req, res));

@@ -5034,3 +5034,45 @@ form.list-toolbar {
 .promo-check input {
   margin-top: 3px;
 }
+
+/* Adminlar sahifasi (2026-12-12) */
+.admin-add {
+  flex-wrap: wrap;
+}
+.admin-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 0;
+}
+.admin-row .row-main {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+.admin-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.admin-log {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+.admin-log th,
+.admin-log td {
+  text-align: left;
+  vertical-align: top;
+  padding: 7px 10px 7px 0;
+  border-bottom: 1px solid var(--border, rgba(127, 127, 127, 0.25));
+}
+.admin-log .nowrap {
+  white-space: nowrap;
+}
+.admin-log-detail {
+  word-break: break-word;
+}
+.admin-log tr.is-failed td {
+  opacity: 0.7;
+}

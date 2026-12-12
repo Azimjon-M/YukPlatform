@@ -120,9 +120,10 @@ export function createAdminAuth({
 
   const sign = (body) => b64url(hmac(key, body));
   // → token; ichida login («kim»), tugash vaqti (sekundlarda) va «eslab qolinganmi» belgisi
-  const issue = (ttl, login) => {
+  // admin — egasi tayinlagan qo'shimcha admin (store admins.js); berilmasa — egasining o'zi. Tokenda «a» = admin id
+  const issue = (ttl, login, admin = null) => {
     // p — parol qachon qo'yilgani: parol almashtirilsa, eski tokenlar (o'g'irlangan bo'lsa ham) o'sha zahoti yaroqsiz (verify)
-    const body = b64url(JSON.stringify({ u: login, exp: Math.floor((now() + ttl) / 1000), r: ttl > ttlMs ? 1 : 0, p: passEpoch() }));
+    const body = b64url(JSON.stringify({ u: login, exp: Math.floor((now() + ttl) / 1000), r: ttl > ttlMs ? 1 : 0, p: admin ? String(admin.passSetAt) : passEpoch(), ...(admin ? { a: admin.id } : {}) }));
     return { token: `${body}.${sign(body)}`, expiresAt: now() + ttl };
   };
 
@@ -230,6 +231,7 @@ export function createAdminAuth({
         }
       }
       if (!nextLogin && !value) return { error: "Login yoki parol kiriting", status: 400 };
+      if (nextLogin && store.adminSecret?.(nextLogin)) return { error: "Bu login adminlardan birida bor — boshqasini tanlang", status: 400 };
       if (nextLogin) {
         store.setSetting("admin_user", nextLogin);
         store.setSetting("admin_user_source", "manual");
@@ -274,11 +276,18 @@ export function createAdminAuth({
       const given = Buffer.from(signature);
       if (expected.length !== given.length || !timingSafeEqual(expected, given)) return null;
       try {
-        const { exp, u, p } = JSON.parse(Buffer.from(body, "base64url").toString("utf8"));
+        const { exp, u, p, a } = JSON.parse(Buffer.from(body, "base64url").toString("utf8"));
         if (!Number.isSafeInteger(exp) || !(exp > now() / 1000)) return null;
+        // Qo'shimcha admin: hali bormi, o'chirib qo'yilmaganmi, paroli o'shami — har so'rovda bazadan tekshiriladi
+        // (egasi adminni o'chirsa yoki bloklasa, uning ochiq sessiyasi o'sha zahoti uziladi)
+        if (a !== undefined) {
+          const admin = store.adminSecret?.(Number(a));
+          if (!admin || !admin.active || p !== String(admin.passSetAt)) return null;
+          return { user: admin.login, role: "admin", adminId: admin.id, name: admin.name, expiresAt: exp * 1000 };
+        }
         // Parol shu token berilgandan keyin almashtirilgan — token yaroqsiz. (p siz eski tokenlar muddati tugaguncha ishlaydi)
         if (p !== undefined && p !== passEpoch()) return null;
-        return { user: typeof u === "string" ? u : null, expiresAt: exp * 1000 };
+        return { user: typeof u === "string" ? u : null, role: "owner", adminId: null, name: null, expiresAt: exp * 1000 };
       } catch {
         return null;
       }
@@ -294,8 +303,12 @@ export function createAdminAuth({
       const given = Buffer.from(signature);
       if (expected.length !== given.length || !timingSafeEqual(expected, given)) return null;
       try {
-        const { exp, r } = JSON.parse(Buffer.from(body, "base64url").toString("utf8"));
+        const { exp, r, a } = JSON.parse(Buffer.from(body, "base64url").toString("utf8"));
         if (!Number.isSafeInteger(exp) || !(exp > now() / 1000)) return null;
+        if (a !== undefined) {
+          const admin = store.adminSecret?.(Number(a));
+          return admin?.active ? issue(r ? rememberMs : ttlMs, admin.login, admin) : null;
+        }
         return issue(r ? rememberMs : ttlMs, user());
       } catch {
         return null;
@@ -315,7 +328,15 @@ export function createAdminAuth({
       // shunda kimdir «bu login bormi?»deb sinab ko'ra olmaydi
       // Parol HAR DOIM tekshiriladi (login xato bo'lsa ham): aks holda javob vaqtidan «bu login bor» ekanini bilib olish mumkin edi
       if (hashBusy()) return BUSY;
-      const passOk = verifyPassword(password, stored());
+      // Egasi emas — tayinlangan adminlardan qidiriladi. Bitta parol hisobi HAR DOIM bajariladi (topilmasa — egasiniki
+      // bilan, natijasi tashlanadi), shunda javob vaqtidan «bunday login bor» ekanini bilib bo'lmaydi
+      const admin = given === user() ? null : (store.adminSecret?.(given) ?? null);
+      const passOk = verifyPassword(password, admin?.active ? admin.passHash : stored());
+      if (admin?.active && passOk) {
+        attempts.delete(ip);
+        store.touchAdminLogin?.(admin.id);
+        return { ...issue(remember ? rememberMs : ttlMs, admin.login, admin), remember: Boolean(remember), login: admin.login, role: "admin" };
+      }
       if (given !== user() || !passOk) {
         badAttempt(ip);
         const after = gate(ip);
@@ -324,7 +345,55 @@ export function createAdminAuth({
           : { error: "Login yoki parol noto'g'ri", status: 401 };
       }
       attempts.delete(ip);
-      return { ...issue(remember ? rememberMs : ttlMs, given), remember: Boolean(remember) };
+      return { ...issue(remember ? rememberMs : ttlMs, given), remember: Boolean(remember), login: given, role: "owner" };
+    },
+
+    // --- Qo'shimcha adminlar (egasi tayinlaydi; store admins.js). Parol shu yerda hisoblanadi — bazaga faqat hisobi tushadi
+    // → { admin } | { error, status }
+    createAdmin({ login, name, password } = {}) {
+      let value, pass;
+      try {
+        value = normalizeLogin(login);
+        pass = checkNewPassword(password);
+      } catch (error) {
+        return { error: error.message, status: 400 };
+      }
+      if (value === user()) return { error: "Bu login egasiniki — boshqasini tanlang", status: 400 };
+      const made = store.addAdmin({ login: value, name, passHash: hashPassword(pass) });
+      if (made.error === "taken") return { error: "Bunday loginli admin bor", status: 409 };
+      if (made.error === "limit") return { error: "Adminlar soni chegaraga yetdi", status: 409 };
+      return { admin: made };
+    },
+    // Egasi adminga yangi parol qo'yadi (eskisi so'ralmaydi) — adminning ochiq sessiyalari uziladi
+    resetAdminPassword(id, password) {
+      let pass;
+      try {
+        pass = checkNewPassword(password);
+      } catch (error) {
+        return { error: error.message, status: 400 };
+      }
+      const admin = store.updateAdmin(id, { passHash: hashPassword(pass) });
+      return admin ? { admin } : { error: "Admin topilmadi", status: 404 };
+    },
+    // Admin o'z parolini almashtiradi (eski paroli bilan)
+    changeAdminPassword({ adminId, oldPassword, password, repeat, ip = "?" } = {}) {
+      const limit = gate(ip);
+      if (limit.blocked) return { error: `Juda ko'p urinish. ${limit.retryAfterSec} soniyadan keyin qayta urinib ko'ring`, retryAfterSec: limit.retryAfterSec, status: 429 };
+      if (hashBusy()) return BUSY;
+      const admin = store.adminSecret?.(Number(adminId));
+      if (!admin || !verifyPassword(String(oldPassword ?? ""), admin.passHash)) {
+        badAttempt(ip);
+        return { error: "Eski parol noto'g'ri", status: 401 };
+      }
+      let pass;
+      try {
+        pass = checkNewPassword(password, repeat);
+      } catch (error) {
+        return { error: error.message, status: 400 };
+      }
+      store.updateAdmin(admin.id, { passHash: hashPassword(pass) });
+      attempts.delete(ip);
+      return { ok: true, login: admin.login };
     },
 
     // Parol hali qo'yilmagan payt (birinchi ishga tushirish): birinchi login va parolini o'zi qo'yadi. So'ng bormaydi.

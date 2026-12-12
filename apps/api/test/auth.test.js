@@ -435,3 +435,69 @@ test("xavfsizlik (2026-12-04): /api/password va /api/account kirmagan odamga yop
   assert.equal(clientIp(req({ "x-forwarded-for": "9.9.9.9", "cf-connecting-ip": "1.2.3.4" }, "127.0.0.1")), "9.9.9.9", "to'g'ridan-to'g'ri ulangan — soxta sarlavhaga ishonilmaydi");
   assert.equal(clientIp(req({ "cf-connecting-ip": "5.5.5.5" }, "127.0.0.1")), "5.5.5.5");
 });
+
+// Adminlar (2026-12-12, Azimjon: «Men loyihaga adminlar tayinlashim mumkin … qilgan ishlari logda saqlansin»)
+test("adminlar: egasi tayinlaydi, admin o'z logini bilan kiradi, «Adminlar» unga yopiq, ishlari jurnalda; to'xtatilsa sessiyasi uziladi", async () => {
+  const { store, server, call, cookieOf } = await startEnv({ ADMIN_LOGIN: "egasi", ADMIN_PASS: "egasi-paroli-1" });
+  try {
+    const owner = cookieOf(await call("POST", "/api/login", { body: { username: "egasi", password: "egasi-paroli-1" }, ip: "9.9.7.1" }));
+    const asOwner = { headers: { cookie: owner }, ip: "9.9.7.1" };
+    // Tayinlash: qisqa parol va egasining logini rad etiladi
+    assert.equal((await call("POST", "/api/admins", { ...asOwner, body: { login: "sardor", password: "qisqa" } })).status, 400);
+    assert.equal((await call("POST", "/api/admins", { ...asOwner, body: { login: "egasi", password: "uzun-parol-12" } })).status, 400);
+    const made = await call("POST", "/api/admins", { ...asOwner, body: { login: "Sardor", name: "Operator", password: "sardor-parol-1" } });
+    assert.equal(made.status, 201);
+    assert.equal(made.body.admin.login, "sardor");
+    assert.equal(JSON.stringify(made.body).includes("scrypt"), false, "parol hisobi javobga chiqmaydi");
+    assert.equal((await call("POST", "/api/admins", { ...asOwner, body: { login: "sardor", password: "boshqa-parol-1" } })).status, 409);
+
+    // Admin kiradi: roli «admin», oddiy bo'limlar ochiq, «Adminlar» va jurnal — 403
+    assert.equal((await call("POST", "/api/login", { body: { username: "sardor", password: "xato-parol-00" }, ip: "9.9.7.2" })).status, 401);
+    const signed = await call("POST", "/api/login", { body: { username: "sardor", password: "sardor-parol-1" }, ip: "9.9.7.2" });
+    assert.equal(signed.body.role, "admin");
+    const asAdmin = { headers: { cookie: cookieOf(signed) }, ip: "9.9.7.2" };
+    const session = await call("GET", "/api/session", asAdmin);
+    assert.deepEqual([session.body.signedIn, session.body.login, session.body.role], [true, "sardor", "admin"]);
+    assert.equal((await call("GET", "/api/plan-settings", asAdmin)).status, 200);
+    assert.equal((await call("GET", "/api/admins", asAdmin)).status, 403);
+    assert.equal((await call("GET", "/api/admin-log", asAdmin)).status, 403);
+    assert.equal((await call("POST", "/api/admins", { ...asAdmin, body: { login: "ikkinchi", password: "ikkinchi-parol" } })).status, 403);
+    // Egasining loginini o'zgartira olmaydi
+    assert.equal((await call("POST", "/api/account", { ...asAdmin, body: { username: "xoja", oldPassword: "sardor-parol-1" } })).status, 403);
+
+    // Ishi jurnalga tushadi: kim, nima, natija; parol jurnalga yozilmaydi
+    assert.equal((await call("PUT", "/api/invite-settings", { ...asAdmin, body: { monthStars: 77 } })).status, 200);
+    const log = (await call("GET", "/api/admin-log", { ...asOwner })).body.items;
+    const mine = log.find((r) => r.login === "sardor" && r.path === "/invite-settings");
+    assert.equal(mine.action, "Taklif sozlamalarini o'zgartirdi");
+    assert.deepEqual([mine.role, mine.status], ["admin", 200]);
+    assert.match(mine.detail, /"monthStars":77/);
+    assert.ok(log.some((r) => r.login === "sardor" && r.action === "Panelga kirdi"));
+    assert.ok(log.some((r) => r.login === "egasi" && r.action === "Yangi admin qo'shdi" && r.detail.includes("•••") && !r.detail.includes("sardor-parol-1")));
+    assert.ok(log.some((r) => r.login === "sardor" && r.status === 403), "rad etilgan urinish ham yoziladi");
+    const only = (await call("GET", "/api/admin-log?login=sardor", { ...asOwner })).body.items;
+    assert.ok(only.length > 0 && only.every((r) => r.login === "sardor"));
+    assert.equal((await call("GET", "/api/admins", asOwner)).body.items[0].actions > 0, true);
+
+    // Admin o'z parolini almashtiradi — o'zi kirgan holda qoladi
+    const changed = await call("POST", "/api/password", { ...asAdmin, body: { oldPassword: "sardor-parol-1", password: "sardor-parol-2", repeat: "sardor-parol-2" } });
+    assert.equal(changed.status, 200);
+    const fresh = { headers: { cookie: cookieOf(changed) }, ip: "9.9.7.2" };
+    assert.equal((await call("GET", "/api/plan-settings", asAdmin)).status, 401, "eski sessiya uzildi");
+    assert.equal((await call("GET", "/api/plan-settings", fresh)).status, 200);
+    assert.equal((await call("POST", "/api/login", { body: { username: "egasi", password: "egasi-paroli-1" }, ip: "9.9.7.3" })).status, 200, "egasining paroli o'zgarmadi");
+
+    // Egasi to'xtatadi → sessiya o'sha zahoti uziladi va kira olmaydi; yoqsa — yana kiradi; o'chirsa — jurnal qoladi
+    const id = made.body.admin.id;
+    assert.equal((await call("PATCH", `/api/admins/${id}`, { ...asOwner, body: { active: false } })).body.admin.active, false);
+    assert.equal((await call("GET", "/api/plan-settings", fresh)).status, 401);
+    assert.equal((await call("POST", "/api/login", { body: { username: "sardor", password: "sardor-parol-2" }, ip: "9.9.7.4" })).status, 401);
+    await call("PATCH", `/api/admins/${id}`, { ...asOwner, body: { active: true, password: "egasi-bergan-3" } });
+    assert.equal((await call("POST", "/api/login", { body: { username: "sardor", password: "egasi-bergan-3" }, ip: "9.9.7.5" })).status, 200);
+    assert.equal((await call("DELETE", `/api/admins/${id}`, asOwner)).status, 200);
+    assert.equal((await call("POST", "/api/login", { body: { username: "sardor", password: "egasi-bergan-3" }, ip: "9.9.7.6" })).status, 401);
+    assert.ok(store.adminLog({ login: "sardor" }).items.length > 0);
+  } finally {
+    server.close();
+  }
+});

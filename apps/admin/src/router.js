@@ -26,6 +26,7 @@ export const ROUTES = [
   { path: "/jarayonlar", id: "processes", title: "Jarayonlar" },
   { path: "/ai", id: "ai", title: "AI" },
   { path: "/xatolar", id: "errors", title: "Xatolar" },
+  { path: "/adminlar", id: "admins", title: "Adminlar", ownerOnly: true }, // faqat egasi ko'radi: adminlar va ish jurnali (2026-12-12)
 ];
 
 // "/admin/yuklar/" → "/yuklar"; "/admin" → "/"; boshqa joy → null

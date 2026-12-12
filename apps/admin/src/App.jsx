@@ -12,6 +12,7 @@ import { Link, usePathname } from "./navigation.jsx";
 import { LoginPage } from "./LoginPage.jsx";
 import { signOut, subscribeSession, sessionState } from "./session.js";
 import { OVERVIEW_INTERVAL_MS, OverviewContext } from "./overview.js";
+import { AdminsPage } from "./pages/AdminsPage.jsx";
 import { AiPage } from "./pages/AiPage.jsx";
 import { DriversPage } from "./pages/DriversPage.jsx";
 import { ErrorsPage } from "./pages/ErrorsPage.jsx";
@@ -42,6 +43,7 @@ const PAGES = {
   processes: ProcessesPage,
   ai: AiPage,
   errors: ErrorsPage,
+  admins: AdminsPage,
 };
 
 function NotFound() {
@@ -89,6 +91,8 @@ function Sidebar({ current, child, overview }) {
   const online = overview.data && !overview.error;
   const live = useLiveStatus();
   const unseen = useUnseenErrors(overview);
+  // Tayinlangan admin «Adminlar» bo'limini ko'rmaydi (server ham 403 beradi)
+  const isOwner = useSession().role !== "admin";
 
   return (
     <aside className={`sidebar ${open ? "is-open" : ""}`}>
@@ -112,7 +116,7 @@ function Sidebar({ current, child, overview }) {
         </button>
       </div>
       <nav id="main-nav" className="nav" aria-label="Asosiy menyu">
-        {ROUTES.map((route) => (
+        {ROUTES.filter((route) => isOwner || !route.ownerOnly).map((route) => (
           <Fragment key={route.id}>
             <Link to={route.path} className={`nav-link ${current?.id === route.id ? (child ? "is-open" : "is-active") : ""}`} aria-current={current?.id === route.id && !child ? "page" : undefined}>
               <Icon name={route.id} />
@@ -182,7 +186,8 @@ function Shell() {
     live: ["posts", "loads", "drivers", "ai", "processes", "errors"],
     liveGapMs: 3000,
   });
-  const Page = route ? PAGES[route.id] : NotFound;
+  const session = useSession();
+  const Page = route && !(route.ownerOnly && session.role === "admin") ? PAGES[route.id] : NotFound;
 
   return (
     <OverviewContext.Provider value={overview}>

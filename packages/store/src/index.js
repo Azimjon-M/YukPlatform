@@ -15,6 +15,7 @@ import { createAiQueries } from "./ai.js";
 import { AUTO_PRO_SQL, createTgAccountQueries, hashPhone } from "./tgAccounts.js";
 import { createFeedQueries, migrateFeed } from "./feed.js";
 import { createPlanQueries, effectivePlan, migratePlans, planView } from "./plans.js";
+import { createAdminAccounts, migrateAdmins } from "./admins.js";
 import { createBankQueries, migrateBank } from "./bank.js";
 import { createAppLoginQueries } from "./appLogins.js";
 import { createAppDeviceQueries } from "./appDevices.js";
@@ -593,6 +594,7 @@ export function openStore({ file = DEFAULT_DB_FILE, now = () => Date.now() } = {
   migrate(db);
   migratePlans(db);
   migrateBank(db);
+  migrateAdmins(db);
   migrateFeed(db);
   // Qidiruv: fold(matn) LIKE fold(so'rov) — kirill/lotin va katta-kichik harf farqi yo'q (@yuk/shared searchText.js)
   db.function("fold", { deterministic: true }, (value) => (value == null ? null : foldText(value)));
@@ -670,6 +672,7 @@ export function openStore({ file = DEFAULT_DB_FILE, now = () => Date.now() } = {
     ...createFeedQueries(db, now),
     ...createPlanQueries(db, now),
     ...createBankQueries(db, now),
+    ...createAdminAccounts(db, now),
     // Ilovaga bot orqali kirish kodlari (appLogins.js)
     ...createAppLoginQueries(db, now),
     // Ilova qurilmalari — ko'pi bilan 2 ta (appDevices.js)
