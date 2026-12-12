@@ -9,13 +9,13 @@ import { Keyboard } from "grammy";
 import { FEED_MODES, encodeProfile, feedMode, profileReady, roleOf, usesRawFeed } from "@yuk/shared";
 
 // Eski nomlar (foydalanuvchi telefonidagi eski menyudan kelishi mumkin) — bot.js ularni ham ushlaydi
-export const OLD_MENU = { feed: "🎛 Rejim", settings: "⚙️ Sozlamalar" };
+export const OLD_MENU = { feed: "🎛 Rejim", settings: "⚙️ Sozlamalar", account: "👤 Account" };
 
 export const MENU = {
   giveLoad: "📦 Yuk berish", // yuk beruvchida birinchi qator: web forma (Mini App) yoki — forma yo'q bo'lsa — oddiy tugma (shipperLoads.js)
   loads: "📋 Mos yuklar",
   trucks: "🚚 Bo'sh mashinalar",
-  settings: "👤 Account", // 2026-12-11 gacha «⚙️ Sozlamalar» (Azimjon: «Account ko'proq munosib») — eski menyuda bosilsa ham ishlaydi (OLD_MENU)
+  settings: "👤 Hisobim", // 2026-12-12 gacha «👤 Account» (Azimjon: «Account textini Hisobim ga o'zgartir»), 2026-12-11 gacha «⚙️ Sozlamalar» — eski menyuda bosilsa ham ishlaydi (OLD_MENU)
   register: "🚚 Ro'yxatdan o'tish",
   writeHere: "✍️ Shu chatga yozish", // ro'yxatdan o'tishning 2-yo'li (haydovchi, profilsiz): mashinani oddiy matn bilan yozadi, AI profilga aylantiradi (bot.js, driverText.js)
   pause: "⏸ Pauza",

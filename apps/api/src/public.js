@@ -422,6 +422,17 @@ export function createPublicApp({ store, env = process.env, sessions, calls = nu
     next();
   });
   pub.use(express.json({ limit: "20kb" }));
+  // Mini App'dagi kutilmagan xato (apps/web ErrorBoundary.jsx) → boshqaruv markazining «Xatolar» sahifasi. Kirishsiz
+  // (xato kirishdan oldin ham chiqishi mumkin); umumiy so'rov chegarasi ostida, matn kesiladi
+  pub.post("/client-error", (req, res) => {
+    const text = String(req.body?.text ?? "").slice(0, 500);
+    if (text) {
+      const details = [`qayerda: ${String(req.body?.where ?? "?").slice(0, 40)}`, `manzil: ${String(req.body?.url ?? "").slice(0, 200)}`, `qurilma: ${String(req.body?.ua ?? "").slice(0, 300)}`, String(req.body?.stack ?? "").slice(0, 4000)].join("\n");
+      errors?.add({ source: "web", level: "error", kind: "client", text: `Mini App xatosi: ${text}`, details });
+      console.error(`Mini App xatosi: ${text}\n${details}`);
+    }
+    res.status(204).end();
+  });
 
   // Majburiy yangilash (Azimjon, 2026-11-25: «eski versiyada ishlamasin faqat oxirgi versiya»): Android ilova har so'rovda
   // «X-App-Version: <versionCode>» yuboradi. Serverda yangiroq APK bo'lsa — 426 code "update", ilova «Yangilash» oynasini

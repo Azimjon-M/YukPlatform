@@ -169,6 +169,16 @@ export const logout = () => tokenStore.set(null);
 export const getMe = () => request("GET", "/pub/me");
 // Do'stlarni taklif qilish: havola, hisob, mukofot shartlari (InviteCard.jsx)
 export const getInvite = () => request("GET", "/pub/me/invite");
+// Ilovadagi kutilmagan xato (ErrorBoundary.jsx, main.jsx) — serverga, boshqaruv markazining «Xatolar» sahifasiga.
+// Bir xil xato qayta-qayta yuborilmaydi; yuborib bo'lmasa — jim
+const reported = new Set();
+export function reportClientError({ text, stack = "", where = null }) {
+  const key = `${where}|${text}`;
+  if (!text || reported.has(key) || reported.size > 10) return;
+  reported.add(key);
+  const body = JSON.stringify({ text: String(text).slice(0, 500), stack: String(stack).slice(0, 4000), where, url: window.location.pathname + window.location.search.replace(/([?&](?:t|p)=)[^&]*/g, "$1…"), ua: navigator.userAgent });
+  fetch(`${API_URL}/pub/client-error`, { method: "POST", headers: { "content-type": "application/json" }, body, keepalive: true }).catch(() => {});
+}
 // ⭐ Yulduzchalar (StarsCard.jsx): balans, obuna olish, sovg'a (to — @username / telefon; bo'sh — kod), kodni ishlatish
 export const getStars = () => request("GET", "/pub/me/stars");
 export const buyWithStars = (plan, period) => request("POST", "/pub/me/stars/buy", { plan, period });

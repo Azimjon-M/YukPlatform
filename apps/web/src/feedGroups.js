@@ -45,7 +45,7 @@ export const GROUP_SCOPES = [
 export const scopeOptions = (options, scope) => (scope === "own" ? options.filter((o) => o.own) : options);
 export const OWN_NO_ACCOUNT_HINT = "Ushbu rejim Telegram akkauntingizni ulaganingizdan so'ng ochiladi.";
 export const OWN_EMPTY_HINT =
-  "Bu yerda o'zingiz ulagan Telegram akkauntingiz a'zo bo'lgan guruh va kanallar chiqadi. Akkauntni «👤 Account» → «📡 Telegram akkaunt ulash» da ulang.";
+  "Bu yerda o'zingiz ulagan Telegram akkauntingiz a'zo bo'lgan guruh va kanallar chiqadi. Akkauntni «👤 Hisobim» → «📡 Telegram akkaunt ulash» da ulang.";
 
 // «👤 Akkauntimdagi» bosilganda: Telegram akkaunti ulanmagan bo'lsa — rejimga o'tmaydi, ogohlantirish chiqadi
 export function selectGroupScope(nextScope, hasAccount) {
@@ -75,7 +75,7 @@ export function pageOf(items, page, size = GROUPS_PAGE_SIZE) {
 // Obunalar (2026-11-27, @yuk/shared roles.js): Free — ochiq guruhlarning matnli e'lonlari, 30 ta guruh; Pro — + ovozli
 // e'lonlar va O'Z yopiq guruhlari, 100 ta; Max — hamma yopiq guruhlar, 300 ta. Obuna — yordamchi akkaunt orqali (SUPPORT: to'lov cheki), narxlar — yuk.gtpro.uz
 export const CLOSED_PRO_HINT =
-  "🔒 Yopiq guruhlaringizdagi e'lonlar ⭐ Pro obunada keladi (ovozli e'lonlar ham). Obuna olish: «👤 Account» → «⭐ Obuna».";
+  "🔒 Yopiq guruhlaringizdagi e'lonlar ⭐ Pro obunada keladi (ovozli e'lonlar ham). Obuna olish: «👤 Hisobim» → «⭐ Obuna».";
 // Obuna olish: yordamchi akkauntga yoziladi (to'laydi, chek yuboradi — apps/collector opsResponder.js); narxlar saytda
 export const SUPPORT = "YukExperti";
 export const SITE_URL = "https://yuk.gtpro.uz";

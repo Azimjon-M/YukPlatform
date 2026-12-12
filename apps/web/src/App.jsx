@@ -12,6 +12,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { BLOCKED_TEXT, ROLES, decodeProfile, routeLabel, sortedReady, validRole, validRouteScope } from "@yuk/shared";
 import { AccountCard } from "./AccountCard.jsx";
+import { ErrorBoundary } from "./ErrorBoundary.jsx";
 import { TgAccounts } from "./TgAccounts.jsx";
 import { AdminPage } from "./AdminPage.jsx";
 import { getConfig, getStars, logout, onBlocked, resume, setActive, setRole, signOut } from "./api.js";
@@ -29,7 +30,7 @@ import { closeApp, haptic, inTelegram, showAlert } from "./telegram.js";
 import { Notice, Section, Spinner } from "./ui.jsx";
 
 // 2026-12-11 gacha «⚙️ Sozlamalar» (Azimjon: «Account ko'proq munosib»); id va ?v=sozlamalar o'zgarmagan
-const SETTINGS_TAB = { id: "sozlamalar", icon: "👤", label: "Account" };
+const SETTINGS_TAB = { id: "sozlamalar", icon: "👤", label: "Hisobim" };
 // «🎛 Filtr» (Azimjon, 2026-11-27: «Filtr To'liq MiniApp da bo'lsin … Sozlamalar saxifasida esa Telefon raqam, Telegram
 // akkount ulashish, ilova va hisob qolishi kifoya»): haydovchining ro'yxatdan o'tishi ham shu yerda (profil hali yo'q)
 const FILTER_TAB = { id: "filtr", icon: "🎛", label: "Filtr" };
@@ -551,7 +552,7 @@ export function App() {
           {/* «Chiqish» FAQAT pastki menyu yo'q bo'lgan holatlarda: rol tanlanmagan yoki ro'yxatdan o'tish bosqichida.
               Rol tanlangan odamda (almashtirish oynasi dahil) pastki menyu bor — u yerdan bo'limga o'tadi
               (Azimjon, 2026-11-12: «rol tanlansa pastgi menu va btn bor bo'lsin») */}
-          {/* Account'ning o'ng tepasi: yulduzcha soni (sahifani ochadi) va «+» («Yulduzcha ko'paytirish» bo'limiga suradi) */}
+          {/* «Hisobim»ning o'ng tepasi: yulduzcha soni (sahifani ochadi) va «+» («Yulduzcha ko'paytirish» bo'limiga suradi) */}
           {online && stars && current === "sozlamalar" && !registering && !changingRole && (
             <span className="star-pill">
               <button type="button" onClick={() => openStars("top")} aria-label="Yulduzchalarim">
@@ -571,7 +572,10 @@ export function App() {
       </header>
 
       <main>
-        {page}
+        {/* Bo'lim yiqilsa — qora ekran emas, xato matni; pastki menyu ishlab turadi (ErrorBoundary.jsx) */}
+        <ErrorBoundary resetKey={current} where={current}>
+          {page}
+        </ErrorBoundary>
       </main>
 
       {toast && (

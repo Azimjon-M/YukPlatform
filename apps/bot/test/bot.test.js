@@ -2092,11 +2092,13 @@ test("raqam ulashildi: javobdan keyin onPhoneShared chaqiriladi (sovg'a aksiyasi
   assert.ok(shared[0][1] > before, "avval «saqlandi» javobi, keyin sovg'a");
 });
 
-test("menyu: «👤 Account» (eski «⚙️ Sozlamalar» tugmasi ham ishlaydi — telefonda eski menyu qolgan bo'lishi mumkin)", async () => {
+test("menyu: «👤 Hisobim» (eski «👤 Account» va «⚙️ Sozlamalar» tugmalari ham ishlaydi — telefonda eski menyu qolgan bo'lishi mumkin)", async () => {
   const { message, calls } = setup();
-  assert.equal(MENU.settings, "👤 Account");
+  assert.equal(MENU.settings, "👤 Hisobim");
   await message(PRIVATE, MENU.settings);
   const fresh = texts(calls).at(-1);
   await message(PRIVATE, "⚙️ Sozlamalar");
   assert.equal(texts(calls).at(-1), fresh, "eski tugma ham xuddi shu javobni beradi");
+  await message(PRIVATE, "👤 Account");
+  assert.equal(texts(calls).at(-1), fresh, "kechagi tugma ham");
 });
