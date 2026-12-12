@@ -366,3 +366,10 @@ test("obunalar ro'yxati (2026-12-12): har narx alohida qatorda, obunalar orasida
   assert.match(card, /💳 To'lov: Humo 1234/);
   assert.equal(PLANS_MARK, "<<OBUNALAR>>");
 });
+
+test("model obunalarni o'zi sanab yuborsa — aniqlanadi (2026-12-12)", async () => {
+  const { listsPlans } = await import("../src/opsResponder.js");
+  assert.equal(listsPlans("Free (bepul): …\n\nPro (15 000 so'm /7 kun, 49 000 so'm / 30 kun): …\n\nMax (49 000 so'm /7 kun): …"), true);
+  assert.equal(listsPlans("Pro oylik 49 000 so'm. To'lagach chek yuboring."), false);
+  assert.equal(listsPlans("Sizda hozir Free obuna. Pro yoki Max kerakmi?"), false);
+});

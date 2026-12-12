@@ -125,6 +125,11 @@ export function starsText(cash) {
 // Obunalar ro'yxati — foydalanuvchiga boradigan TAYYOR matn (Azimjon, 2026-12-12: «javoblari yana qorishib ketgan»).
 // Model narxlarni o'zi terganda bitta abzasga yopishtirardi, shuning uchun u faqat PLANS_MARK yozadi, matnni KOD qo'yadi.
 export const PLANS_MARK = "<<OBUNALAR>>";
+// Model belgini qo'ymay, uchala obunani narxi bilan o'zi sanab chiqdimi (2026-12-12: yo'riqnomaga qaramay shunday qildi)
+export const listsPlans = (text) => {
+  const t = String(text ?? "");
+  return /\bFree\b/i.test(t) && /\bPro\b/.test(t) && /\bMax\b/.test(t) && (t.match(/\d[\d\s]*so'm/g) ?? []).length >= 2;
+};
 export function plansCard(settings) {
   const rows = (plan) =>
     [
@@ -955,9 +960,12 @@ To'lov: ${settings.payInfo}` : ""}`,
       const pay = takeBlock(promo.text, "TOLOV");
       const { text: rawText, block } = takeBlock(pay.text, "TIKET");
       // Obunalar ro'yxatini kod qo'yadi — har doim bir xil, tartibli (plansCard)
+      const card = () => plansCard(store?.planSettingsFor?.(Number(entry.fromId)) ?? store?.planSettings?.() ?? null);
       const text = rawText.includes(PLANS_MARK)
-        ? rawText.split(PLANS_MARK).join(`\n\n${plansCard(store?.planSettingsFor?.(Number(entry.fromId)) ?? store?.planSettings?.() ?? null)}\n\n`).replace(/\n{3,}/g, "\n\n").trim()
-        : rawText;
+        ? rawText.split(PLANS_MARK).join(`\n\n${card()}\n\n`).replace(/\n{3,}/g, "\n\n").trim()
+        : listsPlans(rawText)
+          ? card() // model belgini qo'ymay, ro'yxatni o'zi yozib yubordi — o'rniga tayyor matn
+          : rawText;
       await reply(text);
       // Avval promokod (o'sha javobda chek ham bo'lsa — to'lov kod narxi bilan hisoblanadi)
       if (promo.block) await reply(promoCodeAnswer(entry, promo.block));
