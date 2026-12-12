@@ -96,7 +96,7 @@ test("to'lov: shubhali chek — obuna berilmaydi, egasi /tolov N ha desa yoqilad
   await say(7, "", { receipt: "receipts/7/6.jpg" });
   await settle();
   assert.equal(store.getDriver(7).plan, "free", "sure:false — egasi hal qiladi");
-  assert.match(to(7).at(-1), /Chekingiz adminга yuborildi/);
+  assert.match(to(7).at(-1), /Chekingiz adminga yuborildi/);
   assert.match(to(OWNER).at(-1), /Obuna hali BERILMADI/);
   await say(OWNER, "/tolov 1 ha");
   await settle();

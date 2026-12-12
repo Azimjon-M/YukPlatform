@@ -40,14 +40,14 @@ function featureLines(plan, text) {
 
 function SettingsForm({ initial, onSaved }) {
   const notify = useToast();
-  const [form, setForm] = useState({ pro: initial.prices.pro || "", max: initial.prices.max || "", weekPro: initial.week?.pro || "", weekMax: initial.week?.max || "", yearPro: initial.year?.pro || "", featFree: planFeatures(initial, "free").join("\n"), featPro: planFeatures(initial, "pro").join("\n"), featMax: planFeatures(initial, "max").join("\n"), days: initial.days, holdHours: initial.holdHours, payInfo: initial.payInfo, autoGrant: initial.autoGrant !== false });
+  const [form, setForm] = useState({ pro: initial.prices.pro || "", max: initial.prices.max || "", weekPro: initial.week?.pro || "", weekMax: initial.week?.max || "", yearPro: initial.year?.pro || "", featFree: planFeatures(initial, "free").join("\n"), featPro: planFeatures(initial, "pro").join("\n"), featMax: planFeatures(initial, "max").join("\n"), days: initial.days, holdHours: initial.holdHours, autoGrant: initial.autoGrant !== false });
   const [busy, setBusy] = useState(false);
   const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
   async function save(event) {
     event.preventDefault();
     setBusy(true);
     try {
-      const saved = await put("/api/plan-settings", { prices: { pro: Number(form.pro) || 0, max: Number(form.max) || 0 }, week: { pro: Number(form.weekPro) || 0, max: Number(form.weekMax) || 0 }, year: { pro: Number(form.yearPro) || 0, max: 0 }, features: { free: featureLines("free", form.featFree), pro: featureLines("pro", form.featPro), max: featureLines("max", form.featMax) }, days: Number(form.days), holdHours: Number(form.holdHours), payInfo: form.payInfo, autoGrant: form.autoGrant });
+      const saved = await put("/api/plan-settings", { prices: { pro: Number(form.pro) || 0, max: Number(form.max) || 0 }, week: { pro: Number(form.weekPro) || 0, max: Number(form.weekMax) || 0 }, year: { pro: Number(form.yearPro) || 0, max: 0 }, features: { free: featureLines("free", form.featFree), pro: featureLines("pro", form.featPro), max: featureLines("max", form.featMax) }, days: Number(form.days), holdHours: Number(form.holdHours), autoGrant: form.autoGrant });
       notify("Saqlandi — sayt, Mini App va yordamchi shu narxlarni ko'rsatadi", "good");
       onSaved(saved);
     } catch (e) {
@@ -83,9 +83,6 @@ function SettingsForm({ initial, onSaved }) {
           <span className="unit">soat</span>
         </span>
       </Field>
-      <Field label="To'lov rekvizitlari (foydalanuvchiga shu matn ko'rsatiladi)" className="field-wide">
-        <textarea rows="2" maxLength={500} value={form.payInfo} onChange={set("payInfo")} placeholder="Masalan: Click yoki Payme orqali 8600 **** **** 1234 kartaga (F. I.)" />
-      </Field>
       {/* Saytdagi «Obunalar» kartalari shu matndan chiziladi (bazadan o'qiladi) — Azimjon, 2026-12-12 */}
       <div className="field-wide plan-texts">
         <span className="plan-row-title">Saytdagi tavsif</span>
@@ -95,13 +92,13 @@ function SettingsForm({ initial, onSaved }) {
         </span>
         <div className="plan-texts-grid">
           <Field label="Free">
-            <textarea rows="7" value={form.featFree} onChange={set("featFree")} />
+            <textarea rows="6" value={form.featFree} onChange={set("featFree")} />
           </Field>
           <Field label="⭐ Pro">
-            <textarea rows="7" value={form.featPro} onChange={set("featPro")} />
+            <textarea rows="6" value={form.featPro} onChange={set("featPro")} />
           </Field>
           <Field label="💎 Max">
-            <textarea rows="7" value={form.featMax} onChange={set("featMax")} />
+            <textarea rows="6" value={form.featMax} onChange={set("featMax")} />
           </Field>
         </div>
       </div>
@@ -198,7 +195,7 @@ export function PlansCard({ onChanged, collapsible = true }) {
   const payments = useApi(() => get("/api/payments"), [], { live: ["drivers"] });
   const items = payments.data?.items ?? [];
   const waiting = items.filter((p) => p.status === "held" || p.status === "asked").length;
-  const unset = settings.data && (!settings.data.prices.pro || !settings.data.prices.max || !settings.data.payInfo);
+  const unset = settings.data && (!settings.data.prices.pro || !settings.data.prices.max);
   const priceLine = settings.data
     ? ["pro", "max"].map((plan) => `${planName(plan)}: ${[settings.data.week?.[plan] ? `${formatNumber(settings.data.week[plan])} so'm / 7 kun` : null, settings.data.prices[plan] ? `${formatNumber(settings.data.prices[plan])} so'm / ${settings.data.days} kun` : null, settings.data.year?.[plan] ? `${formatNumber(settings.data.year[plan])} so'm / 365 kun` : null].filter(Boolean).join(", ") || "narx yo'q"}`).join(" · ")
     : null;
@@ -206,7 +203,7 @@ export function PlansCard({ onChanged, collapsible = true }) {
     payments.reload();
     onChanged?.();
   };
-  const hint = waiting ? `${waiting} ta to'lov tasdiq kutmoqda` : unset ? "narx va rekvizitlarni kiriting" : `${formatNumber(items.length)} ta to'lov`;
+  const hint = waiting ? `${waiting} ta to'lov tasdiq kutmoqda` : unset ? "narxlarni kiriting" : `${formatNumber(items.length)} ta to'lov`;
   return (
     <Card
       title="💳 Obuna va to'lovlar"

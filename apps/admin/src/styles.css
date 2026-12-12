@@ -3164,10 +3164,19 @@ a.btn {
   padding-top: 0;
 }
 
+/* Har obuna tavsifi o'z qatorida, to'liq kenglikda (Azimjon, 2026-12-12: «3 qator qilib ko'rinarli») */
 .plan-texts-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: 10px 14px;
+  grid-template-columns: 1fr;
+  gap: 12px;
+}
+
+.plan-texts-grid textarea {
+  width: 100%;
+  min-height: 150px;
+  padding: 10px 12px;
+  font-size: 14px;
+  line-height: 1.5;
 }
 
 @media (max-width: 560px) {
