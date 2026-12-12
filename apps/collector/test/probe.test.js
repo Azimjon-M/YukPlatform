@@ -444,3 +444,42 @@ test("rus tilidagi yuk guruhi: telefonsiz, aloqa — yozgan odamning lichkasi; i
   const taxi = Array.from({ length: 5 }, (_, i) => msg(`Москва - Ташкент выезд ${10 + i}.12, беру пассажиров и посылки, есть ${i + 1} места +998 90 000 00 0${i}`, i));
   assert.match(judgeProbe(taxi, { now, title: "Москва Ташкент" }).note, /Taksi guruhiga o'xshaydi/);
 });
+
+test("collector: egasi nomzod guruhga qo'lda a'zo bo'lgan — a'zo bo'lish so'rovisiz va kunlik limitsiz darhol tekshiriladi", async () => {
+  const clock = { t: NOW };
+  const store = openStore({ file: ":memory:", now: () => clock.t });
+  for (const n of ["a_yuk", "b_yuk", "c_yuk"]) store.addUserSource({ name: `@${n}`, chatId: null, note: "qidiruvdan topildi (11.12)" });
+  // Egasi ikkitasiga o'zi qo'shildi (akkaunt guruhlari ro'yxatida bor)
+  store.setTgDialogs("asosiy", [
+    { id: "-1001", title: "A yuk", username: "A_Yuk", type: "guruh", members: 100 },
+    { id: "-1002", title: "B yuk", username: "b_yuk", type: "guruh", members: 100 },
+  ]);
+  const cargo = messages([[LOAD(1), 100], [LOAD(2), 50], [LOAD(3), 20]]);
+  const joins = [];
+  const reads = [];
+  const reader = {
+    async latestId() {
+      return cargo.at(-1).id;
+    },
+    async join(source) {
+      joins.push(source.value);
+      return "joined";
+    },
+    async mute() {},
+    async since(source, minId) {
+      if (minId === 0) reads.push(source.value);
+      return cargo.filter((m) => m.id > minId);
+    },
+  };
+  // Kunlik limit 0 — o'zi hech qaysi guruhga qo'shila olmaydi
+  const logs = await simulate({ clock, minutes: 4, sources: () => [], reader, store, probeAccount: null, readerJoins: "asosiy", readers: ["asosiy"], joinsPerDay: 0 });
+  assert.deepEqual(joins, []);
+  assert.deepEqual(reads.sort(), ["a_yuk", "b_yuk"]);
+  assert.equal(store.findSource("@a_yuk").checkState, "trial");
+  assert.equal(store.findSource("@b_yuk").checkState, "trial");
+  assert.equal(store.findSource("@c_yuk").checkState, "probe", "a'zo bo'linmagan — navbatda qoladi");
+  assert.equal(store.readerJoinsSince("asosiy", 0), 0, "kunlik limitga kirmaydi");
+  assert.ok(logs.some((l) => /@a_yuk: qidiruvdan topilgan guruh — akkaunt allaqachon a'zo \(qo'lda qo'shilgan\).*sinovga olindi/.test(l)));
+  assert.ok(store.dialogsRefreshRequest() != null, "navbat bo'sh emas — ro'yxat yangilanishi so'raladi");
+  store.close();
+});

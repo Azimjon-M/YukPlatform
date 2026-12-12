@@ -406,6 +406,28 @@ export function createTgAccountQueries(db, now) {
       return { name: row.name, title: db.prepare("SELECT title FROM sources WHERE name = ?").get(row.name)?.title ?? null };
     },
 
+    // Qidiruvdan topilgan nomzodga shu akkaunt ALLAQACHON a'zo (egasi qo'lda qo'shilgan; tg_dialogs) — a'zo bo'lish
+    // shart emas, kunlik limitga ham kirmaydi: darhol tekshiriladi (live.js memberProbeNext). state 'member'
+    // (2026-12-12, Azimjon: «o'zim qo'lda a'zo qilaman, sen tekshirasan») → { name, title } | null
+    claimMemberProbe(account) {
+      const row = db
+        .prepare(
+          `SELECT s.name, s.title FROM sources s
+            WHERE s.check_state = 'probe' AND s.account IS NULL AND s.name LIKE '@%' AND s.note LIKE 'qidiruv%'
+              AND EXISTS (SELECT 1 FROM tg_dialogs d WHERE d.account = ? AND lower(d.username) = lower(substr(s.name, 2)))
+              AND NOT EXISTS (SELECT 1 FROM reader_joins j WHERE j.name = s.name AND j.account <> ? AND j.state = 'claimed' AND j.at >= ?)
+            ORDER BY s.check_at, s.name LIMIT 1`,
+        )
+        .get(account, account, now() - 60 * 60 * 1000);
+      if (!row) return null;
+      this.finishReaderJoin(row.name, account, { state: "member" });
+      return { name: row.name, title: row.title ?? null };
+    },
+    // Tekshirilishi kerak bo'lgan qidiruv nomzodlari bormi (akkaunt guruhlar ro'yxatini tez-tez yangilash uchun)
+    bulkProbesWaiting() {
+      return db.prepare("SELECT COUNT(*) AS n FROM sources WHERE check_state = 'probe' AND account IS NULL AND name LIKE '@%' AND note LIKE 'qidiruv%'").get().n;
+    },
+
     // Band qilingan, lekin qo'shilmagan (FLOOD_WAIT) — keyin yana olinadi
     // Guruhlar faolligi: oxirgi `hours` soatda har manbadan nechta xabar kelgan (takrorlari bilan — o'qish yuki shuncha).
     // → Map(nomi kichik harfda → soatiga). Yig'uvchi guruhlarni o'quvchi akkauntlarga TENG taqsimlash uchun (accounts.js)

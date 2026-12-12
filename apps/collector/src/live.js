@@ -495,6 +495,30 @@ export async function runLive({
   // har akkaunt unga bir marta qo'shiladi (store readerJoinCandidates; reader_joins jadvali). A'zo bo'lgach accounts.js
   // accountSources uni a'zo akkauntga beradi: yangi xabari «yangisi bormi» so'rovida keladi, manzil so'ralmaydi.
   // «A'zo bo'lish» navbati bilan bir xil ehtiyot: joinGapMs (5 daq) da bittadan, 24 soatda joinsPerDay (15) tadan ko'p emas
+  // Egasi nomzod guruhga O'ZI a'zo bo'lgan (qo'lda): a'zo bo'lish so'rovi ham, kunlik limit ham kerak emas — akkaunt
+  // uni darhol o'qib baholaydi (bulkProbe). 20 soniyada bittadan; navbat bo'sh bo'lmasa, guruhlar ro'yxati har 2 daqiqada
+  // yangilanadi (yangi qo'shilgani ko'rinsin). → true (bittasi tekshirildi)
+  let nextMemberProbeAt = now() + MINUTE;
+  let memberRefreshAt = -Infinity;
+  async function memberProbeNext() {
+    nextMemberProbeAt = now() + 20_000;
+    if (!store.claimMemberProbe || now() < pauseUntil) return false;
+    const row = store.claimMemberProbe(readerJoins);
+    if (!row) {
+      if (store.bulkProbesWaiting?.() > 0 && now() - memberRefreshAt >= 2 * MINUTE) {
+        memberRefreshAt = now();
+        store.requestDialogsRefresh?.();
+      }
+      return false;
+    }
+    const source = { kind: "username", value: row.name.replace(/^@/, "") };
+    await pace();
+    if (signal?.aborted) return false;
+    const muted = await mute(source).catch(() => false);
+    await bulkProbe(row, source, "member", muted);
+    return true;
+  }
+
   let nextReaderJoinAt = now() + 2 * MINUTE;
   async function readerJoinNext() {
     nextReaderJoinAt = now() + joinGapMs;
@@ -570,7 +594,7 @@ export async function runLive({
       }
       store.finishProbe(row.name, { ok: verdict.ok, note: verdict.note, stats: { ...verdict.stats, queued } });
       ok();
-      log(`${row.name}: qidiruvdan topilgan guruh — akkaunt a'zo bo'ldi${muted ? ", bildirishnomasi o'chirildi" : ""}; ${verdict.ok ? "sinovga olindi" : "rad etildi"} — ${verdict.note}`);
+      log(`${row.name}: qidiruvdan topilgan guruh — ${result === "member" ? "akkaunt allaqachon a'zo (qo'lda qo'shilgan)" : "akkaunt a'zo bo'ldi"}${muted ? ", bildirishnomasi o'chirildi" : ""}; ${verdict.ok ? "sinovga olindi" : "rad etildi"} — ${verdict.note}`);
     } catch (error) {
       handleFlood(error); // Telegram «kuting» desa — to'xtab turadi; nomzod rad bo'lib ko'rinadi (qayta qo'shsa bo'ladi)
       store.finishProbe(row.name, { ok: false, note: `Guruhni o'qib bo'lmadi (${errorText(error)})`, stats: { error: errorText(error) } });
@@ -1046,6 +1070,7 @@ export async function runLive({
       await shareStep();
       if (signal?.aborted) break;
       // Guruhga qo'shilish ham — kuzatiladigan guruh bo'lmasa ham (yangi o'quvchi akkaunt hali hech narsa o'qimaydi)
+      if (readerJoins && bulkJoins && now() >= nextMemberProbeAt) await memberProbeNext();
       if (readerJoins && now() >= nextReaderJoinAt) await readerJoinNext();
       if (signal?.aborted) break;
       const list = current();
