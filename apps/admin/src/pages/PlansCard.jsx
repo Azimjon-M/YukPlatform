@@ -1,11 +1,12 @@
 // «💳 Obuna va to'lovlar» (2026-11-27): narx / muddat / to'lov rekvizitlari (sayt, Mini App va yordamchi akkaunt shundan o'qiydi)
 // va foydalanuvchilar yuborgan to'lov cheklari. Chekni yordamchi akkaunt qabul qiladi: ishonchli ko'rinsa obunani darhol
 // yoqadi (⏳ tasdiq kutilmoqda), bo'lmasa — so'raydi. Qaror shu yerda yoki Telegram'da (/tolov N ha|yoq) beriladi.
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { DEFAULT_PLAN_FEATURES, PLANS, PLAN_FEATURES_MAX, planFeatures } from "@yuk/shared";
 import { get, post, put } from "../api.js";
 import { formatDateTime, formatNumber } from "../format.js";
 import { useApi } from "../hooks.js";
+import { PAYMENTS_EVENT } from "../PaymentPrompt.jsx";
 import { Badge, Button, Card, Field, useToast } from "../ui.jsx";
 
 const STATUS = {
@@ -138,6 +139,7 @@ function PaymentRow({ payment, onChanged }) {
         ok ? "good" : "neutral",
       );
       onChanged();
+      window.dispatchEvent(new Event(PAYMENTS_EVENT));
     } catch (e) {
       notify(e.message, "critical");
     } finally {
@@ -200,6 +202,12 @@ function PaymentRow({ payment, onChanged }) {
 export function PlansCard({ onChanged, collapsible = true }) {
   const settings = useApi(() => get("/api/plan-settings"), []);
   const payments = useApi(() => get("/api/payments"), [], { live: ["drivers"] });
+  // Modalda (PaymentPrompt) yoki shu ro'yxatda qaror qilinsa — kutmasdan darhol yangilanadi
+  useEffect(() => {
+    const reload = () => payments.reload();
+    window.addEventListener(PAYMENTS_EVENT, reload);
+    return () => window.removeEventListener(PAYMENTS_EVENT, reload);
+  }, [payments.reload]);
   const items = payments.data?.items ?? [];
   const waiting = items.filter((p) => p.status === "held" || p.status === "asked").length;
   const unset = settings.data && (!settings.data.prices.pro || !settings.data.prices.max || !settings.data.payInfo);

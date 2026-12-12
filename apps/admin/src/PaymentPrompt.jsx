@@ -12,6 +12,9 @@ const planName = (plan) => [PLANS[plan]?.icon, PLANS[plan]?.name ?? plan].filter
 const who = (p) => [p.name, p.username ? `@${p.username}` : null].filter(Boolean).join(" ") || `id ${p.chatId}`;
 const sum = (n) => `${formatNumber(n)} so'm`;
 
+// To'lov hal qilindi (modalda yoki ro'yxatda) — to'lov ko'rsatadigan hamma joy shu hodisada darhol qayta yuklaydi
+export const PAYMENTS_EVENT = "yuk:payments";
+
 export function PaymentPrompt() {
   const notify = useToast();
   const payments = useApi(() => get("/api/payments"), [], { live: ["drivers"], interval: 30_000 });
@@ -21,6 +24,11 @@ export function PaymentPrompt() {
   const [busy, setBusy] = useState(false);
   const [noImage, setNoImage] = useState(false);
   const ref = useRef(null);
+  useEffect(() => {
+    const reload = () => payments.reload();
+    window.addEventListener(PAYMENTS_EVENT, reload);
+    return () => window.removeEventListener(PAYMENTS_EVENT, reload);
+  }, [payments.reload]);
 
   const waiting = (payments.data?.items ?? []).filter((p) => (p.status === "held" || p.status === "asked") && !later.has(p.id));
   const payment = waiting[0] ?? null;
@@ -40,16 +48,25 @@ export function PaymentPrompt() {
 
   const skip = () => !busy && id != null && setLater((set) => new Set(set).add(id));
 
+  // Qaror darhol ko'rinadi: oyna shu zahoti yopiladi (keyingi to'lov bo'lsa — u chiqadi), so'rov orqada ketadi.
+  // Server rad etsa — oyna qaytadi va xato ko'rsatiladi. Ro'yxatlar PAYMENTS_EVENT orqali darhol yangilanadi.
   async function decide(ok, ban = false) {
+    const target = id;
+    setLater((set) => new Set(set).add(target));
     setBusy(true);
     try {
-      const result = await post(`/api/payments/${id}/decide`, { ok, ban, reason: ok ? null : reason.trim() || (ban ? "to'lov tushmagan" : null) });
+      const result = await post(`/api/payments/${target}/decide`, { ok, ban, reason: ok ? null : reason.trim() || (ban ? "to'lov tushmagan" : null) });
       notify(
         ok ? "Tasdiqlandi — yordamchi foydalanuvchiga 1 daqiqa ichida yozadi" : ban ? (result.banned ? "Bekor qilindi, akkaunt bloklandi" : "Bekor qilindi (admin — bloklanmadi)") : "Rad etildi — foydalanuvchiga xabar boradi",
         ok ? "good" : "neutral",
       );
-      payments.reload?.();
+      window.dispatchEvent(new Event(PAYMENTS_EVENT));
     } catch (e) {
+      setLater((set) => {
+        const next = new Set(set);
+        next.delete(target);
+        return next;
+      });
       notify(e.message, "critical");
     } finally {
       setBusy(false);
