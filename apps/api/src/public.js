@@ -882,6 +882,8 @@ export function createPublicApp({ store, env = process.env, sessions, calls = nu
     const to = String(req.body?.to ?? "").trim();
     starAnswer(req, res, to ? store.giftStarsTo(chatId, ...starOffer(req.body), to) : store.createStarGift(chatId, ...starOffer(req.body)), "them");
   });
+  // Yulduzchaning o'zini boshqa foydalanuvchiga jo'natish: { to: "@username" | telefon, amount ≥ 10 }
+  pub.post("/me/stars/send", (req, res) => starAnswer(req, res, store.sendStars(req.botDriver.chatId, req.body?.to, Number(req.body?.amount)), "them"));
   pub.post("/me/stars/redeem", (req, res) => starAnswer(req, res, store.redeemStarGift(req.botDriver.chatId, req.body?.code)));
   // Missiya (boshqaruv markazi → «Yulduzchalar»): «havolani ochish» turi bosilganda beriladi; qolganlari o'zi (starInfo)
   pub.post("/me/stars/missions/:id/claim", (req, res) => {

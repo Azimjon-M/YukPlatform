@@ -14,7 +14,7 @@ import { InviteCard, StarsCard } from "./InviteCard.jsx";
 const who = (p) => [p.name, p.username ? `@${p.username}` : null].filter(Boolean).join(" ") || `id ${p.chatId}`;
 const KIND_TEXT = {
   invite_join: "do'sti a'zo bo'ldi", invite_buy: "do'sti obuna oldi", mission: "missiya", buy: "obuna oldi",
-  gift_code: "sovg'a kodi yaratdi", gift_direct: "obuna sovg'a qildi", refund: "kod qaytarildi", admin: "boshqaruv markazidan", cash: "pulga sotib oldi", cash_back: "to'lov bekor — qaytarib olindi",
+  gift_code: "sovg'a kodi yaratdi", gift_direct: "obuna sovg'a qildi", send: "boshqa foydalanuvchiga jo'natdi", receive: "boshqa foydalanuvchidan oldi", refund: "kod qaytarildi", admin: "boshqaruv markazidan", cash: "pulga sotib oldi", cash_back: "to'lov bekor — qaytarib olindi",
 };
 const EMPTY = { id: null, kind: "phone", title: "", text: "", stars: 1, target: 3, url: "" };
 

@@ -6,7 +6,7 @@ export const offerName = (o) => `${PLAN[o.plan] ?? o.plan} — ${PERIOD[o.period
 // Tarix qatori (StarsPage.jsx): yulduzcha qayerdan keldi / qayerga ketdi
 const KIND = {
   invite_join: "Do'stingiz a'zo bo'ldi", invite_buy: "Do'stingiz obuna sotib oldi", mission: "Missiya bajarildi",
-  buy: "Obuna olindi", gift_code: "Sovg'a kodi yaratildi", gift_direct: "Obuna sovg'a qilindi", refund: "Sovg'a kodi qaytarildi",
+  buy: "Obuna olindi", gift_code: "Sovg'a kodi yaratildi", gift_direct: "Obuna sovg'a qilindi", send: "Yulduzcha jo'natildi", receive: "Yulduzcha keldi", refund: "Sovg'a kodi qaytarildi",
   cash: "Sotib olindi", cash_back: "To'lov bekor qilindi",
 };
 const PERIOD_OF = { week: "1 hafta", month: "1 oy", year: "1 yil" };

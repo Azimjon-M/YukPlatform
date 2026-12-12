@@ -183,6 +183,7 @@ export function reportClientError({ text, stack = "", where = null }) {
 export const getStars = () => request("GET", "/pub/me/stars");
 export const buyWithStars = (plan, period) => request("POST", "/pub/me/stars/buy", { plan, period });
 export const giftWithStars = (plan, period, to = "") => request("POST", "/pub/me/stars/gift", { plan, period, to });
+export const sendStars = (to, amount) => request("POST", "/pub/me/stars/send", { to, amount });
 export const redeemStarCode = (code) => request("POST", "/pub/me/stars/redeem", { code });
 export const claimStarMission = (id) => request("POST", `/pub/me/stars/missions/${id}/claim`);
 export const cancelStarGift = (code) => request("DELETE", `/pub/me/stars/gift/${encodeURIComponent(code)}`);

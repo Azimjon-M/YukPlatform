@@ -4,7 +4,7 @@
 // Bo'limlar: balans → 🛒 Yulduzchaga obuna (o'ziga / sovg'a: 16 belgili kod yoki @username, telefon) + Promokod →
 // ➕ Yulduzcha ko'paytirish (missiyalar + do'stlarni taklif qilish) → 🧾 Tarix. Hisob-kitob serverda (@yuk/store stars.js).
 import { useEffect, useState } from "react";
-import { buyWithStars, cancelStarGift, claimStarMission, giftWithStars, redeemStarCode } from "./api.js";
+import { buyWithStars, cancelStarGift, claimStarMission, giftWithStars, redeemStarCode, sendStars } from "./api.js";
 import { InviteCard } from "./InviteCard.jsx";
 import { confirmAction, openLink } from "./telegram.js";
 import { Section } from "./ui.jsx";
@@ -16,6 +16,8 @@ export function StarsPage({ stars, setStars, focus, onMe }) {
   const [gift, setGift] = useState(null); // sovg'a qilinayotgan taklif
   const [to, setTo] = useState("");
   const [code, setCode] = useState("");
+  const [sendTarget, setSendTarget] = useState("");
+  const [sendAmount, setSendAmount] = useState("");
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState(null); // { ok, text }
   const [copied, setCopied] = useState(null);
@@ -65,6 +67,20 @@ export function StarsPage({ stars, setStars, focus, onMe }) {
     if (made) {
       setGift(null);
       setTo("");
+    }
+  }
+  // Yulduzchaning o'zini boshqa foydalanuvchiga jo'natish (kamida 10 ⭐; qabul qiluvchi bizda ro'yxatda bo'lishi kerak)
+  const sendMin = stars.send?.min ?? 10;
+  async function sendTo(event) {
+    event.preventDefault();
+    const amount = Math.round(Number(sendAmount));
+    const target = sendTarget.trim();
+    if (!target || !(amount >= sendMin)) return;
+    if (!(await confirmAction(`${target} ga ${amount} ⭐ jo'natasizmi? Qaytarib bo'lmaydi.`))) return;
+    const sent = await run(() => sendStars(target, amount), (r) => `✅ ${r.to ?? target} ga ${r.stars} ⭐ jo'natildi. Qoldi: ${r.balance} ⭐`);
+    if (sent) {
+      setSendTarget("");
+      setSendAmount("");
     }
   }
   async function redeem(event) {
@@ -202,6 +218,28 @@ export function StarsPage({ stars, setStars, focus, onMe }) {
         </form>
         {noteLine}
       </Section>
+
+      {stars.send && (
+        <Section id="yulduz-jonat" title="📤 Yulduzcha jo'natish" hint={`Boshqa foydalanuvchiga — kamida ${sendMin} ⭐.`}>
+          <form onSubmit={sendTo}>
+            <label className="field">
+              <span>Kimga (@username yoki telefon)</span>
+              <input value={sendTarget} onChange={(e) => setSendTarget(e.target.value)} placeholder="@ali_uz yoki 90 123 45 67" autoCapitalize="none" autoCorrect="off" />
+            </label>
+            <label className="field">
+              <span>Nechta ⭐</span>
+              <input type="number" inputMode="numeric" min={sendMin} max={stars.balance} value={sendAmount} onChange={(e) => setSendAmount(e.target.value)} placeholder={`${sendMin} va undan ko'p`} />
+            </label>
+            <div className="account-actions">
+              <button type="submit" className="secondary plan-action" disabled={busy || !sendTarget.trim() || !(Number(sendAmount) >= sendMin) || Number(sendAmount) > stars.balance}>
+                📤 Jo'natish
+              </button>
+            </div>
+          </form>
+          <p className="hint">U bizning foydalanuvchimiz bo'lishi kerak (botga kirgan). Kuniga {stars.send.perDay} marta va jami {stars.send.starsPerDay} ⭐ gacha. Jo'natilgan yulduzcha qaytarilmaydi.</p>
+          {noteLine}
+        </Section>
+      )}
 
       {/* Asosiy yo'l — do'st taklif qilish (Azimjon, 2026-12-12: «default qilib do'stni qo'shish … haqida bo'lsin»);
           missiyalar — uning ostida. Taklif dasturi o'chirilgan bo'lsa InviteCard hech narsa chizmaydi */}

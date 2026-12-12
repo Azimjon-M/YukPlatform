@@ -252,3 +252,40 @@ test("xavfsizlik (2026-12-12): noto'g'ri kod va qidiruv chegarasi; bitta raqam b
   assert.equal(store.starBalance(2), 0);
   assert.equal(store.redeemStarGift(3, hidden.code).error, "expired");
 });
+
+test("yulduzcha jo'natish (2026-12-12): kamida 10, faqat bizning foydalanuvchiga (@username / telefon), kunlik chegara", () => {
+  let time = Date.UTC(2026, 11, 12, 9);
+  const store = openStore({ file: ":memory:", now: () => time });
+  store.saveDriver(1, { name: "Ali", username: "ali_uz", phone: "+998901110001" });
+  store.saveDriver(2, { name: "Vali", username: "Vali_UZ", phone: "+998901110002" });
+  store.saveDriver(3, { name: "Raqamsiz" });
+  store.addStars(1, 700, "admin");
+  store.addStars(3, 50, "admin");
+  assert.equal(store.sendStars(1, "@vali_uz", 9).error, "amount");
+  assert.equal(store.sendStars(1, "@vali_uz", 10.5).error, "amount");
+  assert.equal(store.sendStars(1, "???", 10).error, "target");
+  assert.equal(store.sendStars(3, "@vali_uz", 10).error, "phone", "jo'natuvchi raqamini ulashgan bo'lishi kerak");
+  assert.equal(store.sendStars(2, "@ali_uz", 10).error, "balance");
+  assert.equal(store.sendStars(1, "@yoq_odam", 10).error, "send_not_found");
+  assert.equal(store.sendStars(1, "90 999 99 99", 10).error, "send_not_found");
+  assert.equal(store.sendStars(1, "@ali_uz", 10).error, "send_own");
+  // @username (katta-kichik harf farqsiz) va telefon bo'yicha
+  const sent = store.sendStars(1, "@VALI_uz", 10);
+  assert.deepEqual([sent.ok, sent.stars, sent.to, sent.balance], [true, 10, "Vali", 690]);
+  assert.equal(store.sendStars(1, "90 111 00 02", 40).ok, true);
+  assert.deepEqual([store.starBalance(1), store.starBalance(2)], [650, 50]);
+  const news = store.takeStarNews(2);
+  assert.deepEqual(news.map((n) => [n.type, n.stars, n.note]), [["earn", 10, "Kimdan: Ali"], ["earn", 40, "Kimdan: Ali"]]);
+  // Hisobini o'chirgan va bloklangan odamga jo'natilmaydi
+  store.saveDriver(4, { name: "Blok", username: "blok_uz", phone: "+998901110004" });
+  store.banDriver(4);
+  assert.equal(store.sendStars(1, "@blok_uz", 10).error, "send_not_found");
+  // Kunlik chegara: jami 500 ⭐ va 5 marta
+  assert.equal(store.sendStars(1, "@vali_uz", 451).error, "send_limit");
+  assert.equal(store.sendStars(1, "@vali_uz", 450).ok, true);
+  assert.equal(store.sendStars(1, "@vali_uz", 10).error, "send_limit");
+  time += 25 * 60 * 60 * 1000;
+  for (let i = 0; i < 5; i++) assert.equal(store.sendStars(1, "@vali_uz", 10).ok, true);
+  assert.equal(store.sendStars(1, "@vali_uz", 10).error, "send_limit", "kuniga 5 marta");
+  assert.equal(store.starBalance(1) + store.starBalance(2), 700, "yulduzcha yo'qolmaydi va ko'paymaydi");
+});

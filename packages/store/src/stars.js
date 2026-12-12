@@ -82,11 +82,20 @@ const ERRORS = {
   target: "Tushunmadim. @username yoki telefon raqamini yozing (masalan: @ali_uz yoki 90 123 45 67).",
   not_found: "Bu odam botimizda topilmadi. U avval botga kirishi kerak — yoki «🔑 Kod olish» orqali kod yuboring.",
   no_user: "Avval botda /start ni bosing.",
+  amount: `Eng kami ${10} ⭐ jo'natiladi — butun son yozing.`,
+  phone: "Yulduzcha jo'natish uchun avval telefon raqamingizni ulashing (botda /raqam).",
+  send_own: "O'zingizga jo'nata olmaysiz.",
+  send_limit: "Bugungi jo'natish chegarasi tugadi (kuniga 5 marta va jami 500 ⭐ gacha). Ertaga davom etasiz.",
+  send_not_found: "Bu odam bizning foydalanuvchimiz emas. @username yoki raqamni tekshiring — u avval botga kirgan bo'lishi kerak.",
   wait: "Juda ko'p noto'g'ri urinish. Xavfsizlik uchun bir soatdan keyin qayta urinib ko'ring.",
 };
 // Xavfsizlik chegaralari (2026-12-12, Azimjon: «Yulduzcha pulga teng bo'lmoqda … xavfsizlikni juda kuchli qil»):
 // bir soatda nechta NOTO'G'RI urinishdan keyin to'xtatiladi — kodni taxminlab topish va «bu raqam botda bormi» deb
 // tekshirib chiqishga qarshi
+// Yulduzchani bir-biriga jo'natish (2026-12-12, Azimjon: «foydalanuvchilar bir-biriga jo'natadigan qilish kerak, faqat
+// 10 tadan ko'p; @username / telefon bizning foydalanuvchimiz ekaniga ishonch hosil qil»). Kunlik chegaralar — Claude
+// qo'shgan: yulduzcha pulga teng, soxta akkauntlardan yig'ilganini bitta hisobga tez to'plab bo'lmasin
+export const STAR_SEND = { min: 10, max: 10_000, perDay: 5, starsPerDay: 500 };
 export const STAR_GUARD = { windowMs: 60 * 60 * 1000, code: 8, lookup: 10 };
 // who: "me" (o'ziga olyapti / kod ishlatyapti) | "them" (birovga sovg'a qilyapti)
 export function starErrorText(result, who = "me") {
@@ -453,6 +462,7 @@ export function createStarQueries(db, now) {
       atomic(() => expire(chatId));
       const earned = this.settleMissions(chatId);
       return {
+        send: STAR_SEND, // bir-biriga jo'natish qoidalari (sahifa uchun)
         earned, // hozirgina berilgan missiya yulduzchalari (sahifa «🎉 +N ⭐» deb ko'rsatadi)
         missions: this.missionsFor(chatId),
         balance: balance(chatId),
@@ -530,6 +540,45 @@ export function createStarQueries(db, now) {
         db.prepare("UPDATE star_gifts SET to_id = ?, used_at = ? WHERE code = ?").run(chatId, time, code);
         news(g.from_id, { type: "used", plan: g.plan, days: g.days, by: nameOf(userRow(chatId)) });
         return { ok: true, ...made, from: nameOf(userRow(g.from_id)) };
+      });
+    },
+
+    // Yulduzchaning o'zini boshqa foydalanuvchiga jo'natish (@username yoki telefon; u bizda ro'yxatda bo'lishi shart).
+    // → { ok, to, stars, balance } | { ok: false, error: "amount" | "phone" | "target" | "balance" | "send_limit" | "wait"
+    //   | "send_not_found" | "send_own" | "no_user" }
+    sendStars(chatId, target, amount) {
+      const n = Number(amount);
+      if (!Number.isSafeInteger(n) || n < STAR_SEND.min || n > STAR_SEND.max) return { ok: false, error: "amount" };
+      const text = String(target ?? "").trim();
+      const username = /^@?[A-Za-z][A-Za-z0-9_]{3,31}$/.test(text) ? text.replace(/^@/, "").toLowerCase() : null;
+      const phone = username ? null : typedPhone(text);
+      if (!username && !phone) return { ok: false, error: "target" };
+      return atomic(() => {
+        const me = db.prepare("SELECT chat_id, phone FROM drivers WHERE chat_id = ? AND deleted_at IS NULL").get(chatId);
+        if (!me) return { ok: false, error: "no_user" };
+        if (!me.phone) return { ok: false, error: "phone" };
+        // Avval balans (yulduzchasi yo'q odam «bu raqam botda bormi» ni bilib ololmaydi), keyin kunlik chegara
+        const have = balance(chatId);
+        if (have < n) return { ok: false, error: "balance", need: n - have };
+        const day = db.prepare("SELECT COUNT(*) AS times, COALESCE(-SUM(amount), 0) AS stars FROM star_tx WHERE chat_id = ? AND kind = 'send' AND created_at > ?").get(chatId, now() - DAY);
+        if (day.times >= STAR_SEND.perDay || day.stars + n > STAR_SEND.starsPerDay) return { ok: false, error: "send_limit" };
+        if (blocked(chatId, "lookup")) return { ok: false, error: "wait" };
+        // Faqat bizning foydalanuvchi: bazada bor, hisobini o'chirmagan va bloklanmagan
+        const to = db
+          .prepare(
+            `SELECT d.chat_id FROM drivers d WHERE ${username ? "lower(d.username) = ?" : "d.phone = ?"} AND d.deleted_at IS NULL AND d.chat_id > 0
+               AND NOT EXISTS (SELECT 1 FROM bans b WHERE b.chat_id = d.chat_id) ORDER BY d.updated_at DESC LIMIT 1`,
+          )
+          .get(username ?? phone);
+        if (!to) {
+          strike(chatId, "lookup");
+          return { ok: false, error: "send_not_found" };
+        }
+        if (to.chat_id === Number(chatId)) return { ok: false, error: "send_own" };
+        tx(chatId, -n, "send", String(to.chat_id));
+        tx(to.chat_id, n, "receive", String(chatId));
+        news(to.chat_id, { type: "earn", why: "send", stars: n, note: `Kimdan: ${nameOf(userRow(chatId)) ?? "foydalanuvchi"}` });
+        return { ok: true, stars: n, to: nameOf(userRow(to.chat_id)), balance: have - n };
       });
     },
 
