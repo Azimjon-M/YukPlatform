@@ -1690,3 +1690,26 @@ a.star-mission-side {
 .field + .account-actions {
   margin-top: 12px;
 }
+
+/* Yulduzcha sahifasidagi kiritish maydonlari (jo'natish, promokod, sovg'a «Kimga»): kulrang fon «o'chirilgan»dek
+   ko'rinardi — oq fon, aniq ramka, tashqi quti yo'q (Azimjon, 2026-12-12: «inputligi bilinib tursin») */
+.ctrl.star-ctrl,
+.star-send .ctrl {
+  margin-top: 12px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.ctrl.star-ctrl input,
+.star-send .ctrl input {
+  border: 1.5px solid color-mix(in srgb, var(--accent) 55%, var(--line));
+  background: var(--card);
+}
+.ctrl.star-ctrl input:focus,
+.star-send .ctrl input:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent);
+}
+.star-ctrl + .account-actions {
+  margin-top: 12px;
+}

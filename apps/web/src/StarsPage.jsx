@@ -194,8 +194,8 @@ export function StarsPage({ stars, setStars, focus, onMe }) {
               🎁 <b>{offerName(gift)}</b> — kimga? @username yoki telefon raqamini yozing. Bo'sh qoldirsangiz — 16 belgili kod beriladi, uni do'stingizga
               yuborasiz.
             </p>
-            <label className="field">
-              <span>Kimga</span>
+            <label className="ctrl star-ctrl">
+              <span className="ctrl-label">Kimga</span>
               <input value={to} onChange={(e) => setTo(e.target.value)} placeholder="@username yoki telefon" autoCapitalize="none" autoCorrect="off" />
             </label>
             <div className="account-actions">
@@ -231,8 +231,8 @@ export function StarsPage({ stars, setStars, focus, onMe }) {
         ))}
         <form onSubmit={redeem}>
           <p className="hint">Sizga sovg'a kodi yuborishganmi? Shu yerga kiriting:</p>
-          <label className="field">
-            <span>Promokod</span>
+          <label className="ctrl star-ctrl">
+            <span className="ctrl-label">Promokod</span>
             <input value={code} onChange={(e) => setCode(e.target.value)} placeholder="ABCD-EFGH-JKLM-NPQR" autoCapitalize="characters" autoCorrect="off" />
           </label>
           <div className="account-actions">
