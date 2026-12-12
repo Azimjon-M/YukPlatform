@@ -114,34 +114,34 @@ export function StarsPage({ stars, setStars, focus, onMe }) {
 
   return (
     <>
-      <div className="star-hero">
-        <span className="star-hero-n">⭐ {stars.balance}</span>
-        <span className="hint">yulduzchangiz bor</span>
-        {(stars.earned ?? []).map((e) => (
-          <span className="hint" key={e.id}>
-            🎉 Missiya bajarildi: {e.title} — <b>+{e.stars} ⭐</b>
-          </span>
-        ))}
-      </div>
+      {/* Balans bu yerda ko'rsatilmaydi — o'ng tepada doim turadi (Azimjon, 2026-12-12). Faqat yangi mukofot xabari qoladi. */}
+      {(stars.earned ?? []).length > 0 && (
+        <div className="star-hero">
+          {stars.earned.map((e) => (
+            <span className="hint" key={e.id}>
+              🎉 Missiya bajarildi: {e.title} — <b>+{e.stars} ⭐</b>
+            </span>
+          ))}
+        </div>
+      )}
 
       {/* Bir-biriga jo'natish — sahifaning tepasida, darhol ko'rinsin (Azimjon, 2026-12-12: «Mini App dagi Yulduzcha
           sahifasiga ham qo'sh» — pastda edi, ko'rinmagan) */}
       {stars.send && (
         <Section id="yulduz-jonat" title="📤 Yulduzcha jo'natish" hint={`Boshqa foydalanuvchiga — kamida ${sendMin} ⭐.`}>
-          <form onSubmit={sendTo}>
-            <label className="field">
-              <span>Kimga (@username yoki telefon)</span>
-              <input value={sendTarget} onChange={(e) => setSendTarget(e.target.value)} placeholder="@ali_uz yoki 90 123 45 67" autoCapitalize="none" autoCorrect="off" />
+          <form className="star-send" onSubmit={sendTo}>
+            <label className="star-send-field">
+              <span className="star-send-label">Kimga</span>
+              <input value={sendTarget} onChange={(e) => setSendTarget(e.target.value)} placeholder="@username yoki telefon raqami" autoCapitalize="none" autoCorrect="off" />
             </label>
-            <label className="field">
-              <span>Nechta ⭐</span>
-              <input type="number" inputMode="numeric" min={sendMin} max={stars.balance} value={sendAmount} onChange={(e) => setSendAmount(e.target.value)} placeholder={`${sendMin} va undan ko'p`} />
+            <label className="star-send-field">
+              <span className="star-send-label">Nechta</span>
+              <input type="number" inputMode="numeric" min={sendMin} max={stars.balance} value={sendAmount} onChange={(e) => setSendAmount(e.target.value)} placeholder={`masalan: ${sendMin}`} />
+              <span className={`star-send-note${sendAmount !== "" && Number(sendAmount) < sendMin ? " bad" : ""}`}>Eng kami {sendMin} ⭐</span>
             </label>
-            <div className="account-actions">
-              <button type="submit" className="secondary plan-action" disabled={busy || !sendTarget.trim() || !(Number(sendAmount) >= sendMin) || Number(sendAmount) > stars.balance}>
-                📤 Jo'natish
-              </button>
-            </div>
+            <button type="submit" className="secondary plan-action star-send-btn" disabled={busy || !sendTarget.trim() || !(Number(sendAmount) >= sendMin) || Number(sendAmount) > stars.balance}>
+              📤 Jo'natish
+            </button>
           </form>
           <p className="hint">U bizning foydalanuvchimiz bo'lishi kerak (botga kirgan). Kuniga {stars.send.perDay} marta va jami {stars.send.starsPerDay} ⭐ gacha. Jo'natilgan yulduzcha qaytarilmaydi.</p>
           {noteLine}
