@@ -26,16 +26,15 @@ const STATES = {
   off: { tone: "critical", icon: "⏸", label: "To'xtatilgan" },
 };
 const PRICE_FIELDS = [
-  { key: "pro", group: "prices", plan: "pro", label: "⭐ Pro — oylik" },
   { key: "weekPro", group: "week", plan: "pro", label: "⭐ Pro — haftalik" },
+  { key: "pro", group: "prices", plan: "pro", label: "⭐ Pro — oylik" },
   { key: "yearPro", group: "year", plan: "pro", label: "⭐ Pro — yillik" },
-  { key: "max", group: "prices", plan: "max", label: "💎 Max — oylik" },
   { key: "weekMax", group: "week", plan: "max", label: "💎 Max — haftalik" },
-  { key: "yearMax", group: "year", plan: "max", label: "💎 Max — yillik" },
+  { key: "max", group: "prices", plan: "max", label: "💎 Max — oylik" },
 ];
 const PLAN_LABEL = { pro: "⭐ Pro", max: "💎 Max" };
 const GIFT_DAYS = [3, 7, 14, 30];
-const NO_PRICES = { pro: "", weekPro: "", yearPro: "", max: "", weekMax: "", yearMax: "" };
+const NO_PRICES = { pro: "", weekPro: "", yearPro: "", max: "", weekMax: "" };
 
 // Dinamik narx tanlagich (chegirma va promokod): avval qaysi obuna / muddat arzonlashishi tanlanadi — faqat tanlanganining
 // narx maydoni chiqadi. Odatdagi narxi belgilanmagan obuna tanlanmaydi. value — { pro, weekPro, max, weekMax } (matn)
@@ -84,7 +83,7 @@ function PricePicker({ base, value, onChange }) {
     </>
   );
 }
-const pricesBody = (v) => ({ prices: { pro: Number(v.pro) || 0, max: Number(v.max) || 0 }, week: { pro: Number(v.weekPro) || 0, max: Number(v.weekMax) || 0 }, year: { pro: Number(v.yearPro) || 0, max: Number(v.yearMax) || 0 } });
+const pricesBody = (v) => ({ prices: { pro: Number(v.pro) || 0, max: Number(v.max) || 0 }, week: { pro: Number(v.weekPro) || 0, max: Number(v.weekMax) || 0 }, year: { pro: Number(v.yearPro) || 0, max: 0 } });
 
 const kindOf = (id) => KINDS.find((k) => k.id === id) ?? KINDS[2];
 
@@ -113,7 +112,6 @@ const formOf = (promo) => ({
   max: promo.prices?.prices.max || "",
   weekMax: promo.prices?.week.max || "",
   yearPro: promo.prices?.year?.pro || "",
-  yearMax: promo.prices?.year?.max || "",
 });
 
 // Rasm — JSON emas, faylning o'zi yuboriladi (server: express.raw)
@@ -285,7 +283,7 @@ const CODE_STATES = { ...STATES, full: { tone: "neutral", icon: "✓", label: "S
 // Promokod: foydalanuvchi kodni yordamchi akkauntga (@YukExperti) yozadi — faqat unga, bitta to'lovga narx arzonlashadi
 function CodeForm({ base, onDone }) {
   const notify = useToast();
-  const empty = { code: "", note: "", startAt: "", endAt: "", maxUses: "", pro: "", weekPro: "", yearPro: "", max: "", weekMax: "", yearMax: "" };
+  const empty = { code: "", note: "", startAt: "", endAt: "", maxUses: "", pro: "", weekPro: "", yearPro: "", max: "", weekMax: "" };
   const [form, setForm] = useState(empty);
   const [pickerKey, setPickerKey] = useState(0); // saqlangach tanlovlar ham tozalanadi
   const [busy, setBusy] = useState(false);

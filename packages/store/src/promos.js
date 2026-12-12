@@ -23,7 +23,7 @@ export const PROMO_KINDS = ["notice", "gift", "discount"];
 export const PROMO_AUDIENCES = ["all", "haydovchi", "yuk_beruvchi"];
 export const PROMO_TITLE_MAX = 120;
 export const PROMO_TEXT_MAX = 850; // rasm bilan ketadi: Telegram rasm izohi 1024 belgigacha (sarlavha + sovg'a qatori bilan)
-const PRICE_KEYS = [["prices", "pro"], ["prices", "max"], ["week", "pro"], ["week", "max"], ["year", "pro"], ["year", "max"]];
+const PRICE_KEYS = [["prices", "pro"], ["prices", "max"], ["week", "pro"], ["week", "max"], ["year", "pro"]]; // Max yillik yo'q (2026-12-12)
 const priceName = (g, p) => `${p === "max" ? "Max" : "Pro"} ${g === "week" ? "haftalik" : g === "year" ? "yillik" : "oylik"}`;
 
 export const PROMOS_SQL = `

@@ -58,7 +58,8 @@ export function cleanPlanSettings(input = {}) {
   return {
     prices: { pro: num(input.prices?.pro, 0, 0, 1e9), max: num(input.prices?.max, 0, 0, 1e9) },
     week: { pro: num(input.week?.pro, 0, 0, 1e9), max: num(input.week?.max, 0, 0, 1e9) },
-    year: { pro: num(input.year?.pro, 0, 0, 1e9), max: num(input.year?.max, 0, 0, 1e9) },
+    // Max yillik sotilmaydi (2026-12-12, Azimjon: «Max yillik obunasi yo'q bo'ladi, juda katta minusga kirayapmiz») — doim 0
+    year: { pro: num(input.year?.pro, 0, 0, 1e9), max: 0 },
     days: num(input.days, DEFAULT_PLAN_SETTINGS.days, 1, 366),
     payInfo: String(input.payInfo ?? "").trim().slice(0, 500),
     holdHours: num(input.holdHours, DEFAULT_PLAN_SETTINGS.holdHours, 1, 24 * 14),

@@ -3135,6 +3135,37 @@ a.btn {
   grid-column: 1 / -1;
 }
 
+/* Narxlar: har obuna bir qator — nom + haftalik / oylik / yillik */
+.plan-row {
+  display: grid;
+  grid-template-columns: 70px repeat(3, minmax(0, 1fr));
+  gap: 10px 14px;
+  align-items: start;
+  padding: 10px 12px;
+  border: 1px solid var(--line, var(--border));
+  border-radius: 10px;
+}
+
+.plan-row-title {
+  font-weight: 700;
+  padding-top: 24px;
+}
+
+.plan-row-none {
+  padding-top: 30px;
+}
+
+@media (max-width: 560px) {
+  .plan-row {
+    grid-template-columns: 1fr;
+  }
+
+  .plan-row-title,
+  .plan-row-none {
+    padding-top: 0;
+  }
+}
+
 .plan-settings textarea {
   width: 100%;
   resize: vertical;

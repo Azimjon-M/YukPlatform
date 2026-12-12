@@ -34,14 +34,14 @@ function Money({ label, value, onChange, placeholder }) {
 
 function SettingsForm({ initial, onSaved }) {
   const notify = useToast();
-  const [form, setForm] = useState({ pro: initial.prices.pro || "", max: initial.prices.max || "", weekPro: initial.week?.pro || "", weekMax: initial.week?.max || "", yearPro: initial.year?.pro || "", yearMax: initial.year?.max || "", days: initial.days, holdHours: initial.holdHours, payInfo: initial.payInfo, autoGrant: initial.autoGrant !== false });
+  const [form, setForm] = useState({ pro: initial.prices.pro || "", max: initial.prices.max || "", weekPro: initial.week?.pro || "", weekMax: initial.week?.max || "", yearPro: initial.year?.pro || "", days: initial.days, holdHours: initial.holdHours, payInfo: initial.payInfo, autoGrant: initial.autoGrant !== false });
   const [busy, setBusy] = useState(false);
   const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
   async function save(event) {
     event.preventDefault();
     setBusy(true);
     try {
-      const saved = await put("/api/plan-settings", { prices: { pro: Number(form.pro) || 0, max: Number(form.max) || 0 }, week: { pro: Number(form.weekPro) || 0, max: Number(form.weekMax) || 0 }, year: { pro: Number(form.yearPro) || 0, max: Number(form.yearMax) || 0 }, days: Number(form.days), holdHours: Number(form.holdHours), payInfo: form.payInfo, autoGrant: form.autoGrant });
+      const saved = await put("/api/plan-settings", { prices: { pro: Number(form.pro) || 0, max: Number(form.max) || 0 }, week: { pro: Number(form.weekPro) || 0, max: Number(form.weekMax) || 0 }, year: { pro: Number(form.yearPro) || 0, max: 0 }, days: Number(form.days), holdHours: Number(form.holdHours), payInfo: form.payInfo, autoGrant: form.autoGrant });
       notify("Saqlandi — sayt, Mini App va yordamchi shu narxlarni ko'rsatadi", "good");
       onSaved(saved);
     } catch (e) {
@@ -52,12 +52,19 @@ function SettingsForm({ initial, onSaved }) {
   }
   return (
     <form className="plan-settings" onSubmit={save}>
-      <Money label="⭐ Pro — oylik" value={form.pro} onChange={set("pro")} placeholder="49000" />
-      <Money label="💎 Max — oylik" value={form.max} onChange={set("max")} placeholder="149000" />
-      <Money label="⭐ Pro — haftalik (7 kun)" value={form.weekPro} onChange={set("weekPro")} placeholder="15000" />
-      <Money label="💎 Max — haftalik (7 kun)" value={form.weekMax} onChange={set("weekMax")} placeholder="49000" />
-      <Money label="⭐ Pro — yillik (365 kun)" value={form.yearPro} onChange={set("yearPro")} placeholder="490000" />
-      <Money label="💎 Max — yillik (365 kun)" value={form.yearMax} onChange={set("yearMax")} placeholder="1490000" />
+      {/* Har obuna o'z qatorida: 1-qator Pro, 2-qator Max; Max yillik sotilmaydi (Azimjon, 2026-12-12) */}
+      <div className="field-wide plan-row">
+        <span className="plan-row-title">⭐ Pro</span>
+        <Money label="Haftalik (7 kun)" value={form.weekPro} onChange={set("weekPro")} placeholder="15000" />
+        <Money label="Oylik" value={form.pro} onChange={set("pro")} placeholder="49000" />
+        <Money label="Yillik (365 kun)" value={form.yearPro} onChange={set("yearPro")} placeholder="490000" />
+      </div>
+      <div className="field-wide plan-row">
+        <span className="plan-row-title">💎 Max</span>
+        <Money label="Haftalik (7 kun)" value={form.weekMax} onChange={set("weekMax")} placeholder="49000" />
+        <Money label="Oylik" value={form.max} onChange={set("max")} placeholder="149000" />
+        <span className="muted small plan-row-none">Yillik — yo'q</span>
+      </div>
       <Field label="Oylik muddat">
         <span className="with-unit">
           <input type="number" min="1" max="366" value={form.days} onChange={set("days")} />

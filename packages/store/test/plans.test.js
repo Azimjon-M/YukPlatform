@@ -150,7 +150,8 @@ test("yillik obuna (2026-12-12): yillik narx to'lansa — 365 kun; narxi belgila
   store.saveDriver(9, { name: "Kam" });
   const month = store.claimPayment({ chatId: 9, plan: "pro", amount: 49_000, sure: true, period: "year" }).payment;
   assert.deepEqual([month.days, month.price], [30, 49_000]);
-  // Max'da yillik narx yo'q — taklifda ham yo'q
+  // Max yillik sotilmaydi: narx kiritilsa ham 0 bo'lib qoladi — taklifda yo'q
+  assert.deepEqual(store.setPlanSettings({ year: { max: 1_490_000 } }).year, { pro: 490_000, max: 0 });
   assert.deepEqual(planOffers(store.planSettings(), "max").map((o) => o.period), ["week", "month"]);
   assert.deepEqual(planOffers(store.planSettings(), "pro").map((o) => [o.period, o.days]), [["week", 7], ["month", 30], ["year", 365]]);
   // Chegirma yillik narxga
