@@ -131,6 +131,7 @@ export function migratePlans(db) {
   const pay = db.prepare("PRAGMA table_info(payments)").all().map((c) => c.name);
   if (!pay.includes("txn")) db.exec("ALTER TABLE payments ADD COLUMN txn TEXT");
   if (!pay.includes("paid_at")) db.exec("ALTER TABLE payments ADD COLUMN paid_at TEXT");
+  if (!pay.includes("sure")) db.exec("ALTER TABLE payments ADD COLUMN sure INTEGER"); // yordamchi chekni ishonchli dedimi (1 / 0; eski qatorlarda NULL)
   if (!pay.includes("stars")) db.exec("ALTER TABLE payments ADD COLUMN stars INTEGER"); // yulduzcha xaridi (plan = 'stars'); NULL — obuna to'lovi
   if (!pay.includes("promo_code")) db.exec("ALTER TABLE payments ADD COLUMN promo_code TEXT"); // shu kod narxi bilan to'langan
   // Avvaldan berilgan muddatli obunalar (plan_days ustuni bo'lmagan): oxirgi tasdiqlangan / held to'lov kunini yozish
@@ -244,6 +245,7 @@ export function createPlanQueries(db, now) {
         .run(chatId, plan, days, paid, price, held ? "held" : "asked", receipt, note ? String(note).slice(0, 500) : null, user.plan ?? "free", user.plan_until ?? null, held ? time + holdHours * HOUR : null, time, code, paidAt ? String(paidAt).slice(0, 40) : null)
         .lastInsertRowid;
       if (app) db.prepare("UPDATE payments SET pay_app = ? WHERE id = ?").run(String(app).slice(0, 40), Number(id));
+      db.prepare("UPDATE payments SET sure = ? WHERE id = ?").run(sure ? 1 : 0, Number(id));
       if (held) setPlan(chatId, plan, this.planEnd(user, plan, days, time), days);
       // Promokod: shu to'lov kodsiz narxga yetmagan-u kod narxiga yetgan bo'lsa — kod shu to'lovga «ishlatildi»
       // (to'lov rad etilsa yoki muddati o'tsa, kod yana ishlaydi — promos.js CODE_SPENT_SQL)
@@ -265,7 +267,7 @@ export function createPlanQueries(db, now) {
     // yoziladi (egasi hal qiladi), lekin bank uni o'zi tasdiqlamaydi (price > amount).
     // member / missing — a'zolikning yangi tekshiruvi (yordamchi Bot API orqali so'raydi), starBuyCheck ga uzatiladi.
     // → { ok: true, payment } | { ok: false, error: "off" | "no_user" | "phone" | "sub" | "open", missing?, payment? }
-    claimStarPayment({ chatId, amount = null, receipt = null, note = null, txn = null, paidAt = null, app = null, member = null, missing = null }) {
+    claimStarPayment({ chatId, amount = null, receipt = null, note = null, sure = false, txn = null, paidAt = null, app = null, member = null, missing = null }) {
       const check = this.starBuyCheck(chatId, { member, missing });
       if (!check.ok) return check;
       const open = db.prepare("SELECT id FROM payments WHERE chat_id = ? AND status IN ('held', 'asked') ORDER BY id DESC").get(chatId);
@@ -279,6 +281,7 @@ export function createPlanQueries(db, now) {
         .prepare("INSERT INTO payments (chat_id, plan, days, stars, amount, price, status, receipt, note, created_at, txn, paid_at, pay_app) VALUES (?, 'stars', 0, ?, ?, ?, 'asked', ?, ?, ?, ?, ?, ?)")
         .run(chatId, stars, paid, stars * cash.price, receipt, note ? String(note).slice(0, 500) : null, now(), code, paidAt ? String(paidAt).slice(0, 40) : null, app ? String(app).slice(0, 40) : null)
         .lastInsertRowid;
+      db.prepare("UPDATE payments SET sure = ? WHERE id = ?").run(sure ? 1 : 0, Number(id));
       return { ok: true, payment: { ...get(Number(id)), dupOf: dup?.id ?? null } };
     },
 

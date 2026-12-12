@@ -29,7 +29,7 @@ export function starScreen(info, invite) {
   const lines = [`⭐ <b>Yulduzchalaringiz: ${info.balance}</b>`, ""];
   if (invite?.enabled && invite.mode === "stars") {
     lines.push("<b>Qanday yig'iladi:</b>");
-    if (invite.joinStars > 0) lines.push(`• Do'stingiz havolangiz bilan botga kirib, kanal va guruhimizga a'zo bo'lsa — <b>+${invite.joinStars} ⭐</b>`);
+    if (invite.joinStars > 0) lines.push(`• Do'stingiz havolangiz bilan botga kirib, kanal va guruhimizga a'zo bo'lsa${invite.needPhone ? " va telefon raqamini ulashsa" : ""} — <b>+${invite.joinStars} ⭐</b>`);
     if (invite.buyStars > 0) lines.push(`• Do'stingiz obuna sotib olsa — <b>+${invite.buyStars} ⭐</b>`);
     lines.push("Havolangiz — /taklif", "");
   }

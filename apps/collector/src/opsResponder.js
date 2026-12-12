@@ -801,7 +801,7 @@ To'lov: ${settings.payInfo}` : ""}`,
     const chatId = Number(entry.fromId);
     const membership = await checkMember(chatId);
     const result = store.claimStarPayment({
-      chatId, amount: data.amount, receipt: receipt.path, note: data.why, txn: data.txn ?? null, paidAt: data.time ?? null, app: data.app ?? null,
+      chatId, amount: data.amount, receipt: receipt.path, note: data.why, sure: data.sure === true, txn: data.txn ?? null, paidAt: data.time ?? null, app: data.app ?? null,
       member: membership.member, missing: membership.missing,
     });
     if (!result.ok) {
@@ -937,6 +937,7 @@ To'lov: ${settings.payInfo}` : ""}`,
 
   // ---------- To'lov xabarlari (har daqiqada; qaror boshqaruv markazidan chiqsa ham shu yerdan yoziladi) ----------
   const reminded = new Set();
+  const starWarned = new Set(); // "chatId:kun" — shubhali yig'ish haqida aytilganlar
   async function notices() {
     if (!store) return;
     try {
@@ -998,6 +999,13 @@ To'lov: ${settings.payInfo}` : ""}`,
           await toOwner(`⚠️ To'lov #${p.id} (${who(p)}, ${label}) muddatida tasdiqlanmadi — obuna qaytarib olindi.\nTo'lov haqiqiy bo'lsa: /tolov ${p.id} ha`);
         }
         store.markPaymentNotified(p.id, p.status);
+      }
+      // Shubhali tez yig'ish (soxta akkauntlar belgisi): kuniga bir marta egasiga
+      for (const a of store.starAlerts?.() ?? []) {
+        const key = `${a.chatId}:${new Date(now()).toLocaleDateString("en-CA", { timeZone: "Asia/Tashkent" })}`;
+        if (starWarned.has(key)) continue;
+        starWarned.add(key);
+        await toOwner(`🚨 Yulduzcha: ${who(a)} (id ${a.chatId}) oxirgi 24 soatda do'st taklif qilib ${a.stars} ⭐ yig'di. Soxta akkauntlar bo'lishi mumkin — boshqaruv markazi → Foydalanuvchilar / Yulduzchalar'da tekshiring.`);
       }
       // Tasdiq muddati tugashiga 12 soatdan kam qolgan bo'lsa — egasiga bir marta eslatma
       for (const p of store.listPayments({ status: "held" })) {

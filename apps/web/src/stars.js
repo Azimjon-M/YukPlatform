@@ -24,7 +24,7 @@ export function historyLine(h) {
 export function inviteHint(invite) {
   if (invite.mode === "stars") {
     const parts = [];
-    if (invite.joinStars > 0) parts.push(`1 do'st = ${invite.joinStars} ⭐ — u botda «Start» bosib, kanal va guruhimizga a'zo bo'lsa.`);
+    if (invite.joinStars > 0) parts.push(`1 do'st = ${invite.joinStars} ⭐ — u botda «Start» bosib, kanal va guruhimizga a'zo bo'lsa${invite.needPhone ? " va telefon raqamini ulashsa" : ""}.`);
     if (invite.buyStars > 0) parts.push(`Obuna olsa — yana +${invite.buyStars} ⭐.`);
     return parts.join(" ");
   }

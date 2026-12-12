@@ -1356,6 +1356,8 @@ export function createBot({
       return;
     }
     const updated = store.saveDriver(ctx.chat.id, { phone, phoneAskedAt: driver.phoneAskedAt ?? Date.now() });
+    // Taklif: do'st raqamini ulashgandagina sanaladi (referrals.js needPhone) — a'zo bo'lib turgan bo'lsa hozir hisoblanadi
+    try { store.referralRecheck?.(ctx.chat.id); } catch (error) { console.error(`Taklif hisobi: ${error.message}`); }
     if (driver.hold?.kind === "raqam") release(ctx.chat.id); // raqam so'rovi tugadi
     // Raqam «➕ Guruh qo'shish» uchun ulashildi — yo'nalish savoli o'rniga guruh qo'shishga qaytamiz
     const intent = takeGroupIntent(ctx.chat.id);

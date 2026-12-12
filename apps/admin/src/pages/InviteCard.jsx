@@ -31,7 +31,7 @@ function InviteForm({ initial, onSaved }) {
     try {
       const saved = await put("/api/invite-settings", {
         enabled: form.enabled, mode: form.mode,
-        joinStars: Number(form.joinStars), buyStars: Number(form.buyStars), monthStars: Number(form.monthStars),
+        joinStars: Number(form.joinStars), buyStars: Number(form.buyStars), monthStars: Number(form.monthStars), needPhone: form.needPhone !== false,
         per: Number(form.per), days: Number(form.days), buyDays: Number(form.buyDays), monthLimit: Number(form.monthLimit),
       });
       notify("Saqlandi — yangi shartlar shu paytdan boshlab ishlaydi", "good");
@@ -64,6 +64,10 @@ function InviteForm({ initial, onSaved }) {
           <Num label="A'zolik mukofoti chegarasi (30 kunda)" value={form.monthLimit} onChange={set("monthLimit")} unit="kun" note="soxta akkauntlardan himoya · 0 — cheklovsiz" />
         </>
       )}
+      <label className="check field-wide">
+        <input type="checkbox" checked={form.needPhone !== false} onChange={(e) => setForm((f) => ({ ...f, needPhone: e.target.checked }))} /> Do'st telefon raqamini
+        ulashgan bo'lsagina sanalsin (bitta raqam — bir marta; soxta akkauntlardan himoya)
+      </label>
       <label className="check field-wide">
         <input type="checkbox" checked={form.enabled} onChange={(e) => setForm((f) => ({ ...f, enabled: e.target.checked }))} /> Taklif dasturi yoqilgan
       </label>

@@ -16,6 +16,11 @@ test("yulduzcha: taklif — har a'zo bo'lgan do'st uchun yulduzcha, do'st obuna 
   assert.equal(store.inviteSettings().mode, "stars");
   store.setInviteSettings({ joinStars: 1, buyStars: 5, monthStars: 2 });
   for (const id of [11, 12, 13]) assert.equal(store.addReferral(1, id), true);
+  // Do'st raqamini ulashmaguncha sanalmaydi (needPhone); ulashgach — keyingi tekshiruvda yulduzcha beriladi
+  store.saveDriver(11, { name: "Do'st" });
+  assert.deepEqual(store.referralJoined(11), [], "raqam ulashilmagan — yulduzcha yo'q");
+  assert.equal(store.starBalance(1), 0);
+  for (const id of [11, 12, 13]) store.saveDriver(id, { name: `D${id}`, phone: `+9989011100${id}` });
   assert.deepEqual(store.referralJoined(11).map((g) => g.stars), [1]);
   assert.deepEqual(store.referralJoined(11), [], "bir do'st — bir marta");
   store.referralJoined(12);
@@ -199,11 +204,51 @@ test("yulduzcha naqdga + bank: kirim mos kelsa o'zi tasdiqlanadi va yulduzcha tu
   const store = openStore({ file: ":memory:", now: () => time });
   store.saveDriver(7, { name: "A", phone: "+998901112233" });
   store.setStarSettings({ cash: { price: 1500 } });
-  const p = store.claimStarPayment({ chatId: 7, amount: 45_000, paidAt: "12:28 12.12.2026", app: "Click" }).payment;
+  const p = store.claimStarPayment({ chatId: 7, amount: 45_000, sure: true, paidAt: "12:28 12.12.2026", app: "Click" }).payment;
   store.addBankIncome({ msgId: 9, amount: 45_000, paidAt: Date.UTC(2026, 11, 12, 7, 28), via: "CLICK P2P" });
   const [done] = store.matchBankIncomes();
   assert.deepEqual([done.id, done.status, done.stars], [p.id, "confirmed", 30]);
   assert.equal(store.starBalance(7), 30);
   assert.deepEqual(store.matchBankIncomes(), []);
   assert.equal(store.starBalance(7), 30);
+});
+
+test("xavfsizlik (2026-12-12): noto'g'ri kod va qidiruv chegarasi; bitta raqam bir marta sanaladi; ban — kodlar ham olinadi", () => {
+  let time = Date.UTC(2026, 11, 12, 7, 30);
+  const store = openStore({ file: ":memory:", now: () => time });
+  for (const id of [1, 2, 3]) store.saveDriver(id, { name: `U${id}`, phone: `+99890111000${id}` });
+  // 1) Kodni taxminlash: 8 ta noto'g'ri urinishdan keyin bir soat to'xtatiladi (to'g'ri kod ham o'tmaydi)
+  store.addStars(1, 100, "admin");
+  const gift = store.createStarGift(1, "pro", "week");
+  for (let i = 0; i < 8; i++) assert.equal(store.redeemStarGift(2, "ABCDEFGHJKLMNPQ" + "23456789"[i]).error, "code");
+  assert.equal(store.redeemStarGift(2, gift.code).error, "wait");
+  time += 61 * 60 * 1000;
+  assert.equal(store.redeemStarGift(2, gift.code).ok, true);
+  // 2) Qidiruv: balansi yetmaydigan odam «topilmadi»ni ko'rmaydi; yetadigani 10 ta topilmagandan keyin to'xtatiladi
+  assert.equal(store.giftStarsTo(3, "pro", "week", "@yoq_odam").error, "balance");
+  for (let i = 0; i < 10; i++) assert.equal(store.giftStarsTo(1, "pro", "week", `@yoq_odam${i}`).error, "not_found");
+  assert.equal(store.giftStarsTo(1, "pro", "week", "@yoq_odam").error, "wait");
+  // 3) Taklif: bitta telefon raqami faqat bir marta sanaladi (akkauntni o'chirib, yangisini ochish)
+  store.setInviteSettings({ joinStars: 1, monthStars: 0 });
+  store.addReferral(3, 50);
+  store.saveDriver(50, { name: "A", phone: "+998907770000" });
+  assert.equal(store.referralJoined(50).length, 1);
+  // Raqam ulashish a'zolikni chetlab o'tmaydi: a'zo bo'lmagan do'st raqam ulashsa ham sanalmaydi
+  store.addReferral(3, 52);
+  store.saveDriver(52, { name: "A'zo emas", phone: "+998907770052" });
+  assert.deepEqual(store.referralRecheck(52), []);
+  assert.equal(store.starBalance(3), 1);
+  store.addReferral(3, 51);
+  store.saveDriver(51, { name: "A yana", phone: "+998907770000" });
+  assert.deepEqual(store.referralJoined(51), []);
+  assert.equal(store.starBalance(3), 1);
+  // 4) Aldov: tasdiqlangan xarid yulduzchasini kodga «yashirgan» bo'lsa ham qaytarib olinadi
+  store.setStarSettings({ cash: { price: 1500 } });
+  const pay = store.claimStarPayment({ chatId: 2, amount: 15_000, sure: true }).payment;
+  store.decidePayment(pay.id, true);
+  const hidden = store.createStarGift(2, "pro", "week"); // 5 ⭐ kodga o'tdi
+  assert.equal(store.starBalance(2), 5);
+  assert.equal(store.revokeStarPayment(pay.id, 2), 10);
+  assert.equal(store.starBalance(2), 0);
+  assert.equal(store.redeemStarGift(3, hidden.code).error, "expired");
 });

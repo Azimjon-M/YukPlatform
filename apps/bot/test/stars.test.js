@@ -35,6 +35,7 @@ function setup({ required = ["@Yuk_Ekspert"] } = {}) {
 
 test("taklif yulduzcha beradi: do'st a'zo bo'ldi → +1 ⭐ va xabar; /taklif yulduzcha shartlarini ko'rsatadi", async () => {
   const { store, member, say, notices, textsTo } = setup();
+  store.setInviteSettings({ needPhone: false }); // raqam sharti — store testida (stars.test.js)
   member.add(INVITER);
   member.add(6001);
   await say(6001, `/start ${inviteCode(INVITER)}`);

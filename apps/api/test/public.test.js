@@ -1367,6 +1367,10 @@ test("yulduzchalar: balans, obuna olish, sovg'a kodi → boshqa odam ishlatadi; 
   assert.equal(store.redeemStarGift(888, gift.text).ok, true);
   res = await call("DELETE", `/pub/me/stars/gift/${gift.code}`, { token, headers });
   assert.equal(res.status, 400, "ishlatilgan kod bekor qilinmaydi");
+  // Yulduzchasi yetmaydigan odamga «bu odam botda bormi» aytilmaydi — avval balans tekshiriladi (409)
   res = await call("POST", "/pub/me/stars/gift", { token, headers, body: { plan: "pro", period: "week", to: "@yoq_odam" } });
-  assert.equal(res.status, 400);
+  assert.equal(res.status, 409);
+  store.addStars(USER.id, 20, "admin");
+  res = await call("POST", "/pub/me/stars/gift", { token, headers, body: { plan: "pro", period: "week", to: "@yoq_odam" } });
+  assert.equal(res.status, 400, "yulduzchasi yetadi — endi «topilmadi» deyiladi");
 });

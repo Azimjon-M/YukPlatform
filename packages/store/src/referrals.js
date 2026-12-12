@@ -21,7 +21,7 @@ const SETTINGS_KEY = "invite_settings";
 export const INVITE_PREFIX = "ref_";
 // mode (2026-12-12): "stars" — mukofot yulduzcha bilan (stars.js: har a'zo bo'lgan do'st uchun joinStars, do'st obuna
 // olsa buyStars; 30 kunda a'zolik uchun ko'pi bilan monthStars, 0 — cheklovsiz); "days" — avvalgidek Pro kunlari
-export const DEFAULT_INVITE_SETTINGS = { enabled: true, mode: "stars", joinStars: 1, buyStars: 5, monthStars: 50, per: 5, days: 7, buyDays: 7, monthLimit: 28 };
+export const DEFAULT_INVITE_SETTINGS = { enabled: true, mode: "stars", joinStars: 1, buyStars: 5, monthStars: 50, needPhone: true, per: 5, days: 7, buyDays: 7, monthLimit: 28 };
 
 export const inviteCode = (chatId) => `${INVITE_PREFIX}${Number(chatId).toString(36)}`;
 // "ref_1z141z" → chat id | null. Faqat musbat (shaxsiy chat) id
@@ -45,6 +45,9 @@ export function cleanInviteSettings(input = {}) {
     joinStars: num(input.joinStars, d.joinStars, 0, 1000),
     buyStars: num(input.buyStars, d.buyStars, 0, 10000),
     monthStars: num(input.monthStars, d.monthStars, 0, 100000),
+    // Do'st telefon raqamini ulashgan bo'lsagina hisobga olinadi va bitta raqam faqat bir marta sanaladi (2026-12-12:
+    // yulduzcha pulga teng — soxta / qayta ochilgan akkauntlar bilan yig'ishga qarshi)
+    needPhone: input.needPhone !== false,
     per: num(input.per, d.per, 1, 1000),
     days: num(input.days, d.days, 1, 366),
     buyDays: num(input.buyDays, d.buyDays, 0, 366), // 0 — xarid uchun mukofot yo'q
@@ -122,8 +125,11 @@ export function createReferralQueries(db, now, starApi = null) {
     return { id: Number(id), kind, days, ...granted };
   }
 
+  // Mukofotga tayyor do'stlar. needPhone: do'st raqamini ulashgan va shu raqam avval boshqa taklifda sanalmagan bo'lsin
+  const PHONE_OK = `EXISTS (SELECT 1 FROM drivers d WHERE d.chat_id = r.invitee_id AND d.phone IS NOT NULL AND d.deleted_at IS NULL
+      AND NOT EXISTS (SELECT 1 FROM referrals r2 JOIN drivers d2 ON d2.chat_id = r2.invitee_id WHERE d2.phone = d.phone AND r2.counted_at IS NOT NULL AND r2.invitee_id <> r.invitee_id))`;
   const ready = (inviterId) =>
-    db.prepare("SELECT invitee_id FROM referrals WHERE inviter_id = ? AND joined_at IS NOT NULL AND left_at IS NULL AND counted_at IS NULL ORDER BY joined_at, invitee_id").all(inviterId);
+    db.prepare(`SELECT r.invitee_id FROM referrals r WHERE r.inviter_id = ? AND r.joined_at IS NOT NULL AND r.left_at IS NULL AND r.counted_at IS NULL${settings().needPhone ? ` AND ${PHONE_OK}` : ""} ORDER BY r.joined_at, r.invitee_id`).all(inviterId);
 
   // Hisobdagilar `per` taga yetgan bo'lsa — mukofot (bir nechta bo'lishi mumkin). → berilgan mukofotlar
   // Bitta tranzaksiyada (BEGIN IMMEDIATE): bot va API — ikki alohida jarayon; ikkalasi bir vaqtda hisoblasa, o'sha
@@ -196,13 +202,22 @@ export function createReferralQueries(db, now, starApi = null) {
     // A'zoligi tasdiqlandi (bot members.js onChecked, har tekshiruvda — arzon: bitta qator). → berilgan mukofotlar
     referralJoined(inviteeId) {
       const row = db.prepare("SELECT inviter_id, joined_at, left_at, counted_at FROM referrals WHERE invitee_id = ?").get(inviteeId);
-      if (!row || row.counted_at != null || (row.joined_at != null && row.left_at == null)) return [];
+      if (!row || row.counted_at != null) return [];
+      // A'zo bo'lib turibdi, lekin hali sanalmagan (masalan raqamini endi ulashdi yoki oylik chegara ochildi) — qayta hisob
+      if (row.joined_at != null && row.left_at == null) return settle(row.inviter_id);
       if (row.joined_at == null) {
         db.prepare("UPDATE referrals SET joined_at = ?, left_at = NULL WHERE invitee_id = ?").run(now(), inviteeId);
         // Yulduzcha rejimida xabarni stars.js yozadi («⭐ +1 …») — ikki marta yozilmasin
         if (settings().mode !== "stars" || !settings().joinStars) notify(row.inviter_id);
       } else db.prepare("UPDATE referrals SET left_at = NULL WHERE invitee_id = ?").run(inviteeId);
       return settle(row.inviter_id);
+    },
+
+    // Do'st raqamini ulashdi (bot): A'ZOLIGI ALLAQACHON tasdiqlangan bo'lsagina qayta hisoblanadi — bu yerda a'zolik
+    // belgilanmaydi (referralJoined dan farqi), aks holda raqam ulashish a'zolik shartini chetlab o'tar edi
+    referralRecheck(inviteeId) {
+      const row = db.prepare("SELECT inviter_id FROM referrals WHERE invitee_id = ? AND joined_at IS NOT NULL AND left_at IS NULL AND counted_at IS NULL").get(inviteeId);
+      return row ? settle(row.inviter_id) : [];
     },
 
     // A'zo emas: mukofotga ishlatilmagan bo'lsa — hisobdan chiqadi

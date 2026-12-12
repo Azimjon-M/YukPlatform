@@ -82,7 +82,12 @@ const ERRORS = {
   target: "Tushunmadim. @username yoki telefon raqamini yozing (masalan: @ali_uz yoki 90 123 45 67).",
   not_found: "Bu odam botimizda topilmadi. U avval botga kirishi kerak — yoki «🔑 Kod olish» orqali kod yuboring.",
   no_user: "Avval botda /start ni bosing.",
+  wait: "Juda ko'p noto'g'ri urinish. Xavfsizlik uchun bir soatdan keyin qayta urinib ko'ring.",
 };
+// Xavfsizlik chegaralari (2026-12-12, Azimjon: «Yulduzcha pulga teng bo'lmoqda … xavfsizlikni juda kuchli qil»):
+// bir soatda nechta NOTO'G'RI urinishdan keyin to'xtatiladi — kodni taxminlab topish va «bu raqam botda bormi» deb
+// tekshirib chiqishga qarshi
+export const STAR_GUARD = { windowMs: 60 * 60 * 1000, code: 8, lookup: 10 };
 // who: "me" (o'ziga olyapti / kod ishlatyapti) | "them" (birovga sovg'a qilyapti)
 export function starErrorText(result, who = "me") {
   if (result.error === "balance") return `Yulduzcha yetmaydi — yana ${result.need} ⭐ kerak. Do'stlaringizni taklif qilib yig'ing.`;
@@ -154,6 +159,12 @@ CREATE TABLE IF NOT EXISTS star_news (
   told_at INTEGER
 );
 CREATE INDEX IF NOT EXISTS star_news_chat ON star_news (chat_id, told_at);
+CREATE TABLE IF NOT EXISTS star_guard (
+  chat_id INTEGER NOT NULL,
+  kind TEXT NOT NULL,                -- code (noto'g'ri sovg'a kodi) | lookup (topilmagan @username / telefon)
+  at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS star_guard_chat ON star_guard (chat_id, kind, at);
 `;
 
 export function createStarQueries(db, now) {
@@ -203,6 +214,14 @@ export function createStarQueries(db, now) {
       throw error;
     }
   };
+
+  // Noto'g'ri urinishlar hisobi (bot va Mini App — umumiy, bazada): strike — yozish, blocked — chegaradan oshdimi
+  const strike = (chatId, kind) => {
+    db.prepare("INSERT INTO star_guard (chat_id, kind, at) VALUES (?, ?, ?)").run(chatId, kind, now());
+    db.prepare("DELETE FROM star_guard WHERE at < ?").run(now() - 24 * 60 * 60 * 1000);
+  };
+  const blocked = (chatId, kind) =>
+    db.prepare("SELECT COUNT(*) AS n FROM star_guard WHERE chat_id = ? AND kind = ? AND at > ?").get(chatId, kind, now() - STAR_GUARD.windowMs).n >= STAR_GUARD[kind];
 
   const userRow = (chatId) => db.prepare("SELECT chat_id, name, username, plan, plan_until, gift_plan, gift_until, deleted_at FROM drivers WHERE chat_id = ?").get(chatId);
   const nameOf = (user) => user?.name || (user?.username ? `@${user.username}` : null);
@@ -400,6 +419,13 @@ export function createStarQueries(db, now) {
     // qolgani qaytarib olinadi (sarflab bo'lingani — yo'q). → olingan son
     revokeStarPayment(paymentId, chatId) {
       return atomic(() => {
+        // Avval ishlatilmagan sovg'a kodlari bekor qilinadi (yulduzchasi balansga qaytadi) — aks holda aldoqchi
+        // yulduzchani kodga «yashirib», keyin kodni ishlatishi yoki sotishi mumkin edi
+        const time = now();
+        for (const g of db.prepare("SELECT * FROM star_gifts WHERE from_id = ? AND used_at IS NULL AND refunded_at IS NULL").all(chatId)) {
+          db.prepare("UPDATE star_gifts SET refunded_at = ? WHERE code = ?").run(time, g.code);
+          tx(chatId, g.stars, "refund", g.code);
+        }
         const given = db.prepare("SELECT COALESCE(SUM(amount), 0) AS n FROM star_tx WHERE kind IN ('cash', 'cash_back') AND ref = ?").get(String(paymentId)).n;
         const take = Math.min(given, Math.max(0, balance(chatId)));
         if (take > 0) tx(chatId, -take, "cash_back", String(paymentId));
@@ -487,11 +513,15 @@ export function createStarQueries(db, now) {
     // «higher» / «forever» — kod YONMAYDI: obunasi tugagach ishlatsa bo'ladi (yoki boshqaga bersa)
     redeemStarGift(chatId, text) {
       const code = normalizeStarCode(text);
+      if (blocked(chatId, "code")) return { ok: false, error: "wait" };
       if (!code) return { ok: false, error: "code" };
       return atomic(() => {
         const time = now();
         const g = db.prepare("SELECT * FROM star_gifts WHERE code = ?").get(code);
-        if (!g) return { ok: false, error: "code" };
+        if (!g) {
+          strike(chatId, "code"); // mavjud bo'lmagan kod — taxmin qilib ko'rish urinishi
+          return { ok: false, error: "code" };
+        }
         if (g.used_at != null) return { ok: false, error: "used" };
         if (g.refunded_at != null || g.expires_at <= time) return { ok: false, error: "expired" };
         if (g.from_id === Number(chatId)) return { ok: false, error: "own" };
@@ -513,13 +543,18 @@ export function createStarQueries(db, now) {
       return atomic(() => {
         const offer = offerOf(wantPlan, period);
         if (!offer) return { ok: false, error: "offer" };
+        // Avval balans: yulduzchasi yetmaydigan odam «bu raqam / username botda bormi» degan javobni ololmaydi
+        const have = balance(chatId);
+        if (have < offer.stars) return { ok: false, error: "balance", need: offer.stars - have };
+        if (blocked(chatId, "lookup")) return { ok: false, error: "wait" };
         const to = username
           ? db.prepare("SELECT chat_id FROM drivers WHERE lower(username) = ? AND deleted_at IS NULL ORDER BY updated_at DESC LIMIT 1").get(username)
           : db.prepare("SELECT chat_id FROM drivers WHERE phone = ? AND deleted_at IS NULL ORDER BY updated_at DESC LIMIT 1").get(phone);
-        if (!to) return { ok: false, error: "not_found" };
+        if (!to) {
+          strike(chatId, "lookup");
+          return { ok: false, error: "not_found" };
+        }
         if (to.chat_id === Number(chatId)) return { ok: false, error: "own" };
-        const have = balance(chatId);
-        if (have < offer.stars) return { ok: false, error: "balance", need: offer.stars - have };
         const made = grant(to.chat_id, offer.plan, offer.days, now());
         if (made.error) return { ok: false, error: made.error };
         tx(chatId, -offer.stars, "gift_direct", String(to.chat_id));
@@ -538,6 +573,15 @@ export function createStarQueries(db, now) {
       const rows = db.prepare("SELECT id, data FROM star_news WHERE chat_id = ? AND told_at IS NULL ORDER BY id").all(chatId);
       db.prepare("UPDATE star_news SET told_at = ? WHERE chat_id = ? AND told_at IS NULL").run(now(), chatId);
       return rows.map((r) => ({ ...JSON.parse(r.data), balance: balance(chatId) }));
+    },
+
+    // Shubhali tez yig'ish: oxirgi 24 soatda taklif (a'zolik) uchun `min` va undan ko'p yulduzcha olganlar — yordamchi
+    // egasiga xabar beradi (soxta akkauntlar bilan yig'ish belgisi). → [{ chatId, name, username, stars }]
+    starAlerts({ min = 30, sinceMs = 24 * 60 * 60 * 1000 } = {}) {
+      return db.prepare(
+        `SELECT t.chat_id AS chatId, d.name, d.username, SUM(t.amount) AS stars FROM star_tx t LEFT JOIN drivers d ON d.chat_id = t.chat_id
+         WHERE t.kind = 'invite_join' AND t.amount > 0 AND t.created_at > ? GROUP BY t.chat_id HAVING stars >= ? ORDER BY stars DESC LIMIT 20`,
+      ).all(now() - sinceMs, min);
     },
 
     // Boshqaruv markazi: jami

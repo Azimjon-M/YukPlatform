@@ -134,11 +134,18 @@ export function createBankQueries(db, now) {
     // Ochiq to'lovlar (held / asked) ↔ ishlatilmagan kirimlar. Mos kelgani tasdiqlanadi (decidePayment) → [to'lov, …]
     matchBankIncomes() {
       const done = [];
-      const open = db.prepare("SELECT id, amount, price, paid_at, created_at, pay_app, txn FROM payments WHERE status IN ('held', 'asked') AND bank_income IS NULL ORDER BY id").all();
+      const open = db.prepare("SELECT id, chat_id, amount, price, paid_at, created_at, pay_app, txn, stars, sure FROM payments WHERE status IN ('held', 'asked') AND bank_income IS NULL ORDER BY id").all();
       for (const p of open) {
         // Takror yuborilgan chek (tranzaksiya raqami avval ishlatilgan) hech qachon o'zi tasdiqlanmaydi — egasi hal qiladi
         if (reusedReceipt(p)) continue;
+        // Yulduzcha — qaytarib bo'lmaydigan «pul»: yordamchi shubhali degan chek faqat egasi orqali (2026-12-12)
+        if (p.stars != null && p.sure === 0) continue;
+        // Oxirgi 30 kunda to'lovi rad etilgan odam (soxta chek yuborgan bo'lishi mumkin) — hech qachon o'zi tasdiqlanmaydi
+        if (db.prepare("SELECT 1 FROM payments WHERE chat_id = ? AND status = 'rejected' AND created_at > ?").get(p.chat_id, now() - 30 * 24 * HOUR)) continue;
         const income = incomeFor(p);
+        // Bitta kirimga ikki ochiq chek da'vogar (summa va vaqti bir xil): qaysi biri haqiqiy ekanini bilib bo'lmaydi —
+        // ikkalasi ham egasiga qoladi (soxta chek haqiqiy to'lovchining pulini «egallab» olmasin)
+        if (income && open.some((o) => o.id !== p.id && o.amount != null && !reusedReceipt(o) && pickIncome({ amount: o.amount, price: o.price, paidAt: o.paid_at, createdAt: o.created_at, app: o.pay_app }, [income]))) continue;
         if (!income) continue;
         // Kirim band qilinadi (boshqa jarayon olib ulgurgan bo'lsa — o'tkazib yuboriladi), keyin to'lov tasdiqlanadi
         if (!db.prepare("UPDATE bank_incomes SET payment_id = ? WHERE id = ? AND payment_id IS NULL").run(p.id, income.id).changes) continue;

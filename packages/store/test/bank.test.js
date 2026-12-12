@@ -117,3 +117,30 @@ test("bank + ishonchli chek: avto-yoqilgan (held) to'lov bank bilan tasdiqlansa 
   assert.deepEqual(store.lapsePayments().map((p) => p.id), [lone.id]);
   assert.equal(store.getDriver(8).plan, "free");
 });
+
+test("bank xavfsizligi (2026-12-12): bitta kirimga ikki chek — hech biri o'zi tasdiqlanmaydi; shubhali yulduzcha cheki va rad etilgan odam — faqat egasi", () => {
+  const { store, tick } = setup();
+  store.setStarSettings({ cash: { price: 1500 } });
+  for (const id of [7, 8, 9]) store.saveDriver(id, { phone: `+99890222000${id}` });
+  // 1) Ikki odam bir xil summa va vaqt yozilgan chek yubordi, kirim esa bitta
+  const a = store.claimPayment({ chatId: 7, plan: "pro", amount: 15_000, sure: true, paidAt: "12:20 12.12.2026" }).payment;
+  const b = store.claimStarPayment({ chatId: 8, amount: 15_000, sure: true, paidAt: "12:21 12.12.2026" }).payment;
+  store.addBankIncome({ msgId: 400, amount: 15_000, paidAt: tashkentMs(2026, 12, 12, 12, 20), via: "CLICK" });
+  assert.deepEqual(store.matchBankIncomes(), []);
+  // Egasi birini rad etdi — ikkinchisi endi yagona da'vogar: o'zi tasdiqlanadi
+  store.decidePayment(b.id, false, "pul tushmagan");
+  assert.deepEqual(store.matchBankIncomes().map((p) => p.id), [a.id]);
+  // 2) Rad etilgan odamning keyingi cheki — kirim mos kelsa ham o'zi tasdiqlanmaydi
+  tick(20 * MIN);
+  const again = store.claimStarPayment({ chatId: 8, amount: 45_000, sure: true, paidAt: "12:49 12.12.2026" }).payment;
+  store.addBankIncome({ msgId: 401, amount: 45_000, paidAt: tashkentMs(2026, 12, 12, 12, 49), via: "CLICK" });
+  assert.deepEqual(store.matchBankIncomes(), []);
+  store.decidePayment(again.id, true);
+  assert.equal(store.starBalance(8), 30);
+  // 3) Yordamchi shubhali degan yulduzcha cheki — faqat egasi
+  const unsure = store.claimStarPayment({ chatId: 9, amount: 150_000, sure: false, paidAt: "12:50 12.12.2026" }).payment;
+  store.addBankIncome({ msgId: 402, amount: 150_000, paidAt: tashkentMs(2026, 12, 12, 12, 50), via: "PAYME" });
+  assert.deepEqual(store.matchBankIncomes(), []);
+  assert.equal(store.getPayment(unsure.id).status, "asked");
+  assert.equal(store.starBalance(9), 0);
+});

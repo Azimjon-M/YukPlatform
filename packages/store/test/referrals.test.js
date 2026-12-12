@@ -13,7 +13,8 @@ function setup() {
 // Yangi odam havola bilan kiradi (bot avval addReferral, keyin saveDriver qiladi), so'ng a'zo bo'ladi
 function join(store, id, inviter = 100) {
   const added = store.addReferral(inviter, id);
-  store.saveDriver(id, { name: `U${id}` });
+  // Raqamini ham ulashgan: taklif faqat shunday do'stni sanaydi (needPhone, 2026-12-12)
+  store.saveDriver(id, { name: `U${id}`, phone: `+99890${String(id).padStart(7, "0")}` });
   return added ? store.referralJoined(id) : null;
 }
 
@@ -56,7 +57,7 @@ test("5 ta do'st a'zo bo'lsa — 7 kun Pro, bot xabari navbatga", () => {
 test("a'zo bo'lmagan hisoblanmaydi; chiqib ketgan hisobdan chiqadi, qaytsa — yana hisobda", () => {
   const { store } = setup();
   store.addReferral(100, 1);
-  store.saveDriver(1, {});
+  store.saveDriver(1, { phone: "+998900000001" });
   assert.equal(store.inviteStats(100).joined, 0);
   for (let id = 2; id <= 5; id++) join(store, id);
   assert.equal(store.referralLeft(2), true);
