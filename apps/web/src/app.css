@@ -1618,3 +1618,12 @@ a.star-mission-side {
 .star-note {
   margin-top: 8px;
 }
+
+/* Yulduzcha ko'paytirish bo'limi ichidagi kichik sarlavha (taklif / missiyalar) */
+.star-sub {
+  margin: 12px 0 6px;
+  font-weight: 700;
+}
+.star-sub:first-child {
+  margin-top: 0;
+}

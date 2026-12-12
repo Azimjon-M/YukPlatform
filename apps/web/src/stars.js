@@ -23,9 +23,8 @@ export function historyLine(h) {
 export function inviteHint(invite) {
   if (invite.mode === "stars") {
     const parts = [];
-    if (invite.joinStars > 0) parts.push(`Do'stingiz botga birinchi marta kirib, kanal va guruhimizga a'zo bo'lsa — sizga +${invite.joinStars} ⭐.`);
+    if (invite.joinStars > 0) parts.push(`Havolangizni do'stingizga yuboring. U botda «Start»ni bosib, kanal va guruhimizga a'zo bo'lsa — sizga +${invite.joinStars} ⭐. 1 ta do'st = ${invite.joinStars} ⭐.`);
     if (invite.buyStars > 0) parts.push(`Do'stingiz obuna sotib olsa — yana +${invite.buyStars} ⭐.`);
-    parts.push("Yulduzchaga obuna olasiz — shu sahifa tepasida.");
     return parts.join(" ");
   }
   return `Har ${invite.per} ta do'stingiz botga birinchi marta kirib, kanal va guruhimizga a'zo bo'lsa — sizga ${invite.days} kun Pro bepul.${invite.buyDays > 0 ? ` Do'stingiz obuna sotib olsa — yana ${invite.buyDays} kun Pro.` : ""}`;

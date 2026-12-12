@@ -4,7 +4,6 @@
 import { useEffect, useState } from "react";
 import { getInvite } from "./api.js";
 import { openLink } from "./telegram.js";
-import { Section } from "./ui.jsx";
 import { inviteHint } from "./stars.js";
 
 const SHARE_TEXT = "Yuk Ekspert — yuk e'lonlari bir joyda, sizga mosini o'zi yuboradi. Shu havola orqali kiring 👇";
@@ -21,7 +20,8 @@ export function InviteCard() {
       alive = false;
     };
   }, []);
-  if (!invite?.enabled || !invite.link) return null;
+  if (!invite) return null;
+  if (!invite.enabled || !invite.link) return <p className="hint">Do'stlarni taklif qilish hozircha yoqilmagan.</p>;
   const stars = invite.mode === "stars";
   const shareUrl = `https://t.me/share/url?url=${encodeURIComponent(invite.link)}&text=${encodeURIComponent(SHARE_TEXT)}`;
   async function copy() {
@@ -34,11 +34,9 @@ export function InviteCard() {
     }
   }
   return (
-    <Section
-      id="taklif"
-      title="🎁 Do'stlarni taklif qiling"
-      hint={inviteHint(invite)}
-    >
+    <div id="taklif">
+      <p className="star-sub">🎁 Do'stingizni taklif qiling</p>
+      <p className="hint">{inviteHint(invite)}</p>
       <div className="plan-box">
         <p className="hint" style={{ wordBreak: "break-all", userSelect: "all" }}>
           {invite.link}
@@ -62,6 +60,6 @@ export function InviteCard() {
           {copied ? "✅ Nusxa olindi" : "📋 Nusxa olish"}
         </button>
       </div>
-    </Section>
+    </div>
   );
 }

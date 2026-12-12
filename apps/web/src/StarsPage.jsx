@@ -22,7 +22,7 @@ export function StarsPage({ stars, setStars, focus, onMe }) {
   useEffect(() => {
     // Effekt hech narsa qaytarmasin: Telegram Android'da window.scrollTo qiymat qaytaradi — React uni «tozalash
     // funksiyasi» deb chaqirib, sahifadan chiqishda yiqilardi («l is not a function», 2026-12-12)
-    if (focus !== "earn") {
+    if (focus.to !== "earn") {
       window.scrollTo(0, 0);
       return undefined;
     }
@@ -183,7 +183,11 @@ export function StarsPage({ stars, setStars, focus, onMe }) {
         {noteLine}
       </Section>
 
-      <Section id={EARN_ID} title="➕ Yulduzcha ko'paytirish" hint="Missiyalarni bajaring va do'stlaringizni taklif qiling — yulduzcha o'zi qo'shiladi.">
+      {/* Asosiy yo'l — do'st taklif qilish (Azimjon, 2026-12-12: «default qilib do'stni qo'shish … haqida bo'lsin»);
+          missiyalar — uning ostida. Taklif dasturi o'chirilgan bo'lsa InviteCard hech narsa chizmaydi */}
+      <Section id={EARN_ID} title="➕ Yulduzcha ko'paytirish">
+        <InviteCard />
+        {missions.length > 0 && <p className="star-sub">🎯 Qo'shimcha missiyalar</p>}
         {missions.map((m) => (
           <div className={`star-mission${m.done ? " done" : ""}`} key={m.id}>
             <span>
@@ -206,9 +210,7 @@ export function StarsPage({ stars, setStars, focus, onMe }) {
             )}
           </div>
         ))}
-        {missions.length === 0 && <p className="hint">Hozircha missiya yo'q — do'stlaringizni taklif qiling 👇</p>}
       </Section>
-      <InviteCard />
 
       <Section id="yulduz-tarix" title="🧾 Tarix" hint={stars.history.length ? null : "Hali harakat yo'q."}>
         {stars.history.map((h) => (

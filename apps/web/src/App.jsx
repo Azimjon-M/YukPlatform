@@ -82,7 +82,7 @@ export function App() {
   // ⭐ Yulduzchalar: stars — /pub/me/stars (server eski bo'lsa null — bo'lim ham, tepadagi tugma ham ko'rinmaydi);
   // starsFocus — sahifa qayerga suriladi ("top" | "earn": Account tepasidagi «+» bosilganda)
   const [stars, setStars] = useState(null);
-  const [starsFocus, setStarsFocus] = useState("top");
+  const [starsFocus, setStarsFocus] = useState({ to: "top", n: 0 }); // n — har bosishda oshadi: «+» qayta bosilsa ham suradi
   const [toast, setToast] = useState(null);
   const [offlineRole, setOfflineRole] = useState(roleHint); // server bilan aloqa yo'q paytda tanlangan rol
   const [changingRole, setChangingRole] = useState(false);
@@ -110,7 +110,7 @@ export function App() {
   const openStars = (focus) => {
     haptic.select();
     if (changingRole) setChangingRole(false);
-    setStarsFocus(focus);
+    setStarsFocus((f) => ({ to: focus, n: f.n + 1 }));
     setTabPicked(true);
     setTab(STARS_TAB.id);
     getStars()
@@ -470,7 +470,7 @@ export function App() {
     );
   } else if (current === STARS_TAB.id && stars) {
     // «⭐ Yulduzcha» bo'limi (StarsPage.jsx): balans, obuna olish / sovg'a, missiyalar, do'stlarni taklif qilish, tarix
-    page = <StarsPage key={starsFocus} stars={stars} setStars={setStars} focus={starsFocus} onMe={(updated) => setSession((s) => ({ ...s, me: updated }))} />;
+    page = <StarsPage stars={stars} setStars={setStars} focus={starsFocus} onMe={(updated) => setSession((s) => ({ ...s, me: updated }))} />;
   } else if (current === "sozlamalar") {
     page = (
       <>
@@ -544,7 +544,7 @@ export function App() {
           {/* Pauza — yuk qidirishni to'xtatish: bu FAQAT haydovchi sozlamasi (Azimjon, 2026-11-12: «pauza/davom
               etish va «➕ Guruh qo'shish» faqat haydovchi roli uchun»). Sozlamalarda ko'rsatilmaydi (2026-12-01, Azimjon).
               Yuk beruvchi yukni o'zi yuboradi — pauza unga kerak emas */}
-          {me?.profile && role === "haydovchi" && current !== "sozlamalar" && (
+          {me?.profile && role === "haydovchi" && current !== "sozlamalar" && current !== STARS_TAB.id && (
             <button type="button" className={`pill${me.active ? "" : " paused"}`} onClick={toggleActive} title="Botdagi shaxsiy xabarlar">
               {me.active ? "⏸ Pauza" : "▶️ Yoqish"}
             </button>
@@ -552,8 +552,9 @@ export function App() {
           {/* «Chiqish» FAQAT pastki menyu yo'q bo'lgan holatlarda: rol tanlanmagan yoki ro'yxatdan o'tish bosqichida.
               Rol tanlangan odamda (almashtirish oynasi dahil) pastki menyu bor — u yerdan bo'limga o'tadi
               (Azimjon, 2026-11-12: «rol tanlansa pastgi menu va btn bor bo'lsin») */}
-          {/* «Hisobim»ning o'ng tepasi: yulduzcha soni (sahifani ochadi) va «+» («Yulduzcha ko'paytirish» bo'limiga suradi) */}
-          {online && stars && current === "sozlamalar" && !registering && !changingRole && (
+          {/* «Hisobim» va «Yulduzcha»ning o'ng tepasi: yulduzcha soni (sahifani ochadi) va «+» («Yulduzcha ko'paytirish»
+              bo'limiga suradi). Yulduzcha bo'limida «⏸ Pauza / ▶️ Yoqish» o'rnida (Azimjon, 2026-12-12) */}
+          {online && stars && (current === "sozlamalar" || current === STARS_TAB.id) && !registering && !changingRole && (
             <span className="star-pill">
               <button type="button" onClick={() => openStars("top")} aria-label="Yulduzchalarim">
                 ⭐ {stars.balance}
