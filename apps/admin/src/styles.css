@@ -5096,3 +5096,110 @@ form.list-toolbar {
   font-size: 15px;
   user-select: all;
 }
+
+/* To'lovni tasdiqlash oynasi (PaymentPrompt.jsx) */
+.pay-modal {
+  width: min(680px, calc(100vw - 24px));
+}
+.pay-modal .modal-body {
+  padding: 22px;
+}
+.pay-count {
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 400;
+}
+.pay-grid {
+  display: grid;
+  grid-template-columns: 1fr 200px;
+  gap: 18px;
+  align-items: start;
+}
+.pay-facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 8px 14px;
+  margin: 0;
+  font-size: 15px;
+}
+.pay-facts dt {
+  color: var(--muted);
+  font-size: 13px;
+  padding-top: 2px;
+}
+.pay-facts dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.pay-mono {
+  font-family: ui-monospace, monospace;
+  font-size: 13px;
+}
+.pay-receipt {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 120px;
+  max-height: 300px;
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  background: var(--surface-2, rgba(127, 127, 127, 0.08));
+  text-decoration: none;
+}
+.pay-receipt img {
+  display: block;
+  width: 100%;
+  max-height: 300px;
+  object-fit: contain;
+}
+.pay-state {
+  margin: 16px 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--surface-2, rgba(127, 127, 127, 0.08));
+  font-size: 14px;
+  line-height: 1.45;
+}
+.pay-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.pay-actions .btn {
+  min-height: 46px;
+  font-size: 16px;
+  font-weight: 600;
+  justify-content: center;
+}
+.pay-more {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 14px;
+  font-size: 14px;
+}
+.pay-reason label {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 12px;
+  font-size: 14px;
+}
+.pay-reason input {
+  width: 100%;
+  max-width: none;
+  min-height: 42px;
+}
+@media (max-width: 560px) {
+  .pay-grid {
+    grid-template-columns: 1fr;
+  }
+  .pay-receipt {
+    max-height: 220px;
+  }
+  .pay-receipt img {
+    max-height: 220px;
+  }
+}

@@ -27,6 +27,7 @@ import { SourcesPage } from "./pages/SourcesPage.jsx";
 import { RequiredChatsPage } from "./pages/RequiredChatsPage.jsx";
 import { AppPage } from "./pages/AppPage.jsx";
 import { ROUTES, childFor, routeFor } from "./router.js";
+import { PaymentPrompt } from "./PaymentPrompt.jsx";
 import { ToastProvider, useTitle, useToast } from "./ui.jsx";
 
 const PAGES = {
@@ -193,6 +194,8 @@ function Shell() {
     <OverviewContext.Provider value={overview}>
       <ToastProvider>
         <UncaughtToasts />
+        {/* Tasdiq kutayotgan to'lov — qaysi sahifada bo'lsangiz ham modal bo'lib chiqadi */}
+        <PaymentPrompt />
         <div className="app">
           <a className="skip-link" href="#main">
             Asosiy qismga o'tish
