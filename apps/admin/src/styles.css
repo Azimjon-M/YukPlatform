@@ -3171,6 +3171,11 @@ a.btn {
   gap: 12px;
 }
 
+/* .field odatda 230px dan oshmaydi — tavsif maydonlari 2 baravar keng (Azimjon, 2026-12-12) */
+.plan-texts-grid .field {
+  max-width: 460px;
+}
+
 .plan-texts-grid textarea {
   width: 100%;
   min-height: 150px;
