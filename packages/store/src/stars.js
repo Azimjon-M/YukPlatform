@@ -75,9 +75,9 @@ export const formatStarCode = (code) => String(code ?? "").replace(/(.{4})(?=.)/
 // Xato matnlari (bot va Mini App bir xil yozadi). who: "me" — o'ziga / kod ishlatyapti, "them" — birovga sovg'a
 const ERRORS = {
   offer: "Bu obuna yulduzchaga hozir sotilmayapti. Sahifani yangilab, qayta urinib ko'ring.",
-  code: "Bunday kod topilmadi. 16 belgini tekshirib, qayta yozing.",
-  used: "Bu kod allaqachon ishlatilgan.",
-  expired: "Bu kodning muddati tugagan yoki egasi bekor qilgan.",
+  code: "Bunday promokod topilmadi. 16 belgini tekshirib, qayta yozing.",
+  used: "Bu promokod allaqachon ishlatilgan.",
+  expired: "Bu promokodning muddati tugagan yoki egasi bekor qilgan.",
   own: "O'zingizga sovg'a qila olmaysiz — bu obunani o'zingizga «Obuna olish» orqali oling.",
   target: "Tushunmadim. @username yoki telefon raqamini yozing (masalan: @ali_uz yoki 90 123 45 67).",
   not_found: "Bu odam botimizda topilmadi. U avval botga kirishi kerak — yoki «🔑 Kod olish» orqali kod yuboring.",
