@@ -34,9 +34,12 @@ const SETTINGS_TAB = { id: "sozlamalar", icon: "👤", label: "Account" };
 // akkount ulashish, ilova va hisob qolishi kifoya»): haydovchining ro'yxatdan o'tishi ham shu yerda (profil hali yo'q)
 const FILTER_TAB = { id: "filtr", icon: "🎛", label: "Filtr" };
 const LOAD_TAB = { id: "yuk", icon: "📦", label: "Yuk berish" };
+// «⭐ Yulduzcha» — pastki menyuda alohida bo'lim (Azimjon, 2026-12-12: «Yulduzcha ni MiniApp pastki menyuga qo'sh»);
+// faqat server /pub/me/stars ni bersa ko'rinadi (stars holati)
+const STARS_TAB = { id: "yulduz", icon: "⭐", label: "Yulduzcha" };
 const ROLE_TABS = {
-  haydovchi: [FILTER_TAB, SETTINGS_TAB],
-  yuk_beruvchi: [LOAD_TAB, SETTINGS_TAB],
+  haydovchi: [FILTER_TAB, STARS_TAB, SETTINGS_TAB],
+  yuk_beruvchi: [LOAD_TAB, STARS_TAB, SETTINGS_TAB],
 };
 // Rol tanlangach / sozlamalarsiz ochilganda qaysi bo'lim: yuk beruvchi — «📦 Yuk berish» (sozlamalar unga shart emas),
 // haydovchi — «🎛 Filtr» (ro'yxatdan o'tish)
@@ -53,8 +56,7 @@ const TAB_IDS = new Set([...Object.values(ROLE_TABS).flat(), ADMIN_TAB].map((t) 
 // Bot sozlamalar tugmasida ?v=sozlamalar&r=<rol>&p=<hozirgi profil>&s=<doira> beradi
 // ?v=akkaunt — botdagi /account_qosh: Sozlamalar ochilib, «📡 Telegram akkauntlarim» bo'limiga o'tadi
 const tgAccountsRequest = params.get("v") === "akkaunt";
-const starsRequest = params.get("v") === "yulduz"; // «⭐ Yulduzchalarim» sahifasi (Account ichida)
-const requestedTab = TAB_IDS.has(params.get("v")) ? params.get("v") : params.has("p") || tgAccountsRequest || starsRequest ? "sozlamalar" : null;
+const requestedTab = TAB_IDS.has(params.get("v")) ? params.get("v") : params.has("p") || tgAccountsRequest ? "sozlamalar" : null;
 let tgAccountsScrolled = false;
 // Bo'lim sarlavhasi chizilganda — bir marta unga suriladi (sozlamalar formasi tepada turadi)
 const scrollToTgAccounts = (el) => {
@@ -76,10 +78,10 @@ export function App() {
   const [config, setConfig] = useState(null);
   const [tab, setTab] = useState(requestedTab);
   const [tabPicked, setTabPicked] = useState(false); // pastki menyudan bo'lim tanlandi
-  // ⭐ Yulduzchalar: stars — /pub/me/stars (server eski bo'lsa null — hech narsa ko'rinmaydi); starsOpen — sahifa ochiq
-  // (null | "top" | "earn"); ?v=yulduz — botdan to'g'ri shu sahifaga
+  // ⭐ Yulduzchalar: stars — /pub/me/stars (server eski bo'lsa null — bo'lim ham, tepadagi tugma ham ko'rinmaydi);
+  // starsFocus — sahifa qayerga suriladi ("top" | "earn": Account tepasidagi «+» bosilganda)
   const [stars, setStars] = useState(null);
-  const [starsOpen, setStarsOpen] = useState(starsRequest ? "top" : null);
+  const [starsFocus, setStarsFocus] = useState("top");
   const [toast, setToast] = useState(null);
   const [offlineRole, setOfflineRole] = useState(roleHint); // server bilan aloqa yo'q paytda tanlangan rol
   const [changingRole, setChangingRole] = useState(false);
@@ -106,7 +108,10 @@ export function App() {
   }, [online]);
   const openStars = (focus) => {
     haptic.select();
-    setStarsOpen(focus);
+    if (changingRole) setChangingRole(false);
+    setStarsFocus(focus);
+    setTabPicked(true);
+    setTab(STARS_TAB.id);
     getStars()
       .then(setStars)
       .catch(() => {});
@@ -383,7 +388,7 @@ export function App() {
   // Haydovchida oflayn faqat «🎛 Filtr» (raqam, akkaunt, hisob — server bilan)
   // Yuk beruvchida oflayn faqat «📦 Yuk berish» (Sozlamalardagi hamma narsa server bilan)
   const offlineTabs = role === "yuk_beruvchi" ? [LOAD_TAB] : role === "haydovchi" ? [FILTER_TAB] : [SETTINGS_TAB];
-  const tabs = online ? [...(ROLE_TABS[role] ?? []), ...(me.isAdmin ? [ADMIN_TAB] : [])] : offlineTabs;
+  const tabs = online ? [...(ROLE_TABS[role] ?? []).filter((t) => t.id !== STARS_TAB.id || stars), ...(me.isAdmin ? [ADMIN_TAB] : [])] : offlineTabs;
   // ?p= dagi profil faqat o'sha rolniki bo'lsa (rol keyin almashtirilgan bo'lishi mumkin)
   const initialProfile = role === profileRole ? decodeProfile(params.get("p"), { scope, role }) : null;
   // Ro'yxatdan o'tmagan haydovchi (botdagi «🚚 Ro'yxatdan o'tish» ?v=sozlamalar bilan ochadi) — «🎛 Filtr» dagi qadamlarga
@@ -393,7 +398,7 @@ export function App() {
   const current = tabs.some((t) => t.id === wanted) ? wanted : (tabs[0]?.id ?? null);
   const switchTab = (id) => {
     haptic.select();
-    setStarsOpen(null);
+    if (id === STARS_TAB.id) return openStars("top"); // har ochilganda yangi ma'lumot
     // Rol almashtirish oynasida pastki menyu ko'rinadi (rol tanlangan hisobda) — tab bosilsa o'sha oyna yopiladi,
     // aks holda sahifa o'zgarmas qolardi (Azimjon, 2026-11-12)
     if (changingRole) setChangingRole(false);
@@ -462,9 +467,9 @@ export function App() {
         <SettingsPage key={`${me?.chatId ?? "offline"}-${role}`} me={me} initialProfile={initialProfile} scope={scope} onSaved={onSaved} roleLine={roleLine} onConnectTg={openTgAccounts} />
       </>
     );
-  } else if (current === "sozlamalar" && starsOpen && stars) {
-    // «⭐ Yulduzchalarim» — Account ichidagi alohida sahifa (StarsPage.jsx); do'stlarni taklif qilish ham shu yerda
-    page = <StarsPage stars={stars} setStars={setStars} focus={starsOpen} onBack={() => setStarsOpen(null)} onMe={(updated) => setSession((s) => ({ ...s, me: updated }))} />;
+  } else if (current === STARS_TAB.id && stars) {
+    // «⭐ Yulduzcha» bo'limi (StarsPage.jsx): balans, obuna olish / sovg'a, missiyalar, do'stlarni taklif qilish, tarix
+    page = <StarsPage key={starsFocus} stars={stars} setStars={setStars} focus={starsFocus} onMe={(updated) => setSession((s) => ({ ...s, me: updated }))} />;
   } else if (current === "sozlamalar") {
     page = (
       <>

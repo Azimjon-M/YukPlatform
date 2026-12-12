@@ -6,20 +6,19 @@
 import { useEffect, useState } from "react";
 import { buyWithStars, cancelStarGift, claimStarMission, giftWithStars, redeemStarCode } from "./api.js";
 import { InviteCard } from "./InviteCard.jsx";
-import { confirmAction, openLink, useBackButton } from "./telegram.js";
+import { confirmAction, openLink } from "./telegram.js";
 import { Section } from "./ui.jsx";
 import { historyLine, offerName } from "./stars.js";
 
 export const EARN_ID = "yulduz-yigish";
 
-export function StarsPage({ stars, setStars, focus, onBack, onMe }) {
+export function StarsPage({ stars, setStars, focus, onMe }) {
   const [gift, setGift] = useState(null); // sovg'a qilinayotgan taklif
   const [to, setTo] = useState("");
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState(null); // { ok, text }
   const [copied, setCopied] = useState(null);
-  useBackButton(onBack, true);
   useEffect(() => {
     if (focus !== "earn") return window.scrollTo(0, 0);
     const timer = setTimeout(() => {
@@ -94,9 +93,6 @@ export function StarsPage({ stars, setStars, focus, onBack, onMe }) {
 
   return (
     <>
-      <button type="button" className="link-inline star-back" onClick={onBack}>
-        ← Account
-      </button>
       <div className="star-hero">
         <span className="star-hero-n">⭐ {stars.balance}</span>
         <span className="hint">yulduzchangiz bor</span>
