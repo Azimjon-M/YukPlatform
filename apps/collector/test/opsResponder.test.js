@@ -390,3 +390,16 @@ test("narx aytilgan javob: karta raqami alohida xabarda (2026-12-12)", async () 
   assert.deepEqual(withPayInfo("15 000 so'm", ""), { text: "15 000 so'm", card: null });
   assert.match(withPayInfo("15 000 so'm", "Click orqali, @admin ga yozing").text, /💳 To'lov: Click orqali/);
 });
+
+test("boshqa kartaga o'tkazilgan chek va begona summa (2026-12-12)", async () => {
+  const { wrongCard, withPayInfo, knownPrices } = await import("../src/opsResponder.js");
+  const pay = "Humo karta: 9860 0000 0000 0001";
+  assert.deepEqual(wrongCard("**** 4065", pay), { seen: "4065", ours: "0001" });
+  assert.equal(wrongCard("9860 **** **** 0001", pay), null, "bizning karta");
+  assert.equal(wrongCard(null, pay), null, "chekda karta ko'rinmadi");
+  assert.equal(wrongCard("4065", "Click orqali"), null, "bizda karta raqami yo'q");
+  const prices = knownPrices({ week: { pro: 15000, max: 0 }, prices: { pro: 49000, max: 159000 }, year: { pro: 0, max: 0 } }, { price: 1500, packs: [10, 30] });
+  assert.deepEqual(prices.sort((a, b) => a - b), [15000, 15000, 45000, 49000, 159000]);
+  assert.equal(withPayInfo("Chekdagi 50 so'm nima uchun to'langan?", pay, prices).card, null, "begona summa — karta qo'shilmaydi");
+  assert.equal(withPayInfo("Pro oylik — 49 000 so'm.", pay, prices).card, "9860 0000 0000 0001");
+});

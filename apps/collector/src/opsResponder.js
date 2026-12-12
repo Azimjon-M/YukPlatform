@@ -130,16 +130,33 @@ export const listsPlans = (text) => {
   const t = String(text ?? "");
   return /\bFree\b/i.test(t) && /\bPro\b/.test(t) && /\bMax\b/.test(t) && (t.match(/\d[\d\s]*so'm/g) ?? []).length >= 2;
 };
+// Hozir sotiladigan hamma narxlar: obunalar (hafta/oy/yil) va yulduzcha paketlari
+export function knownPrices(settings, cash) {
+  const plans = ["week", "prices", "year"].flatMap((period) => ["pro", "max"].map((plan) => Number(settings?.[period]?.[plan]) || 0));
+  const stars = cash?.price > 0 ? (cash.packs ?? []).map((n) => n * cash.price) : [];
+  return [...plans, ...stars].filter((n) => n > 0);
+}
+// Chekdagi qabul qiluvchi karta bizniki emasmi: ikkalasining oxirgi 4 raqami solishtiriladi. → {seen, ours} yoki null (mos / noma'lum)
+export function wrongCard(to, payInfo) {
+  const ours = String(payInfo ?? "").match(/\d(?:[ -]?\d){15}/)?.[0]?.replace(/\D/g, "").slice(-4);
+  const seen = String(to ?? "").replace(/\D/g, "").slice(-4);
+  return ours && seen.length === 4 && seen !== ours ? { seen, ours } : null;
+}
+
 // Javobda narx (so'm) aytilgan bo'lsa — to'lov kartasi ham boradi (Azimjon, 2026-12-12: «narxlar + kartani ham tashlasin»).
 // Karta raqami ALOHIDA xabarda, faqat raqamning o'zi — nusxalash oson bo'lsin («alohida pastda yozsak … nusxalash oson
 // bo'lishi uchun»). → { text, card }: card — ikkinchi xabar (raqam) yoki null.
-export function withPayInfo(text, payInfo) {
+// prices — hozir sotiladigan narxlar ro'yxati (obuna + yulduzcha paketlari): berilsa, karta faqat javobda shulardan biri
+// aytilganda qo'shiladi («50 so'm nima uchun?» kabi javobga karta qo'shilmasin — Azimjon, 2026-12-12)
+export function withPayInfo(text, payInfo, prices = null) {
   const body = String(text ?? "");
   const pay = String(payInfo ?? "").trim();
   const digits = (value) => value.replace(/\D/g, "");
   const found = pay.match(/\d(?:[ -]?\d){15}/)?.[0] ?? null; // 16 xonali karta raqami
   const hasCard = found ? digits(body).includes(digits(found)) : pay !== "" && body.includes(pay);
-  if (!pay || (!/\d[\d\s]*so'm/.test(body) && !hasCard)) return { text: body, card: null };
+  const said = (body.match(/\d[\d\s]*(?=\s*so'm)/g) ?? []).map((n) => Number(digits(n)));
+  const hasPrice = prices ? said.some((n) => prices.includes(n)) : said.length > 0;
+  if (!pay || (!hasPrice && !hasCard)) return { text: body, card: null };
   if (!found) return { text: hasCard ? body : `${body.trimEnd()}\n\n💳 To'lov: ${pay}\nTo'lagach, chek rasmini shu yerga yuboring.`, card: null };
   const number = digits(found).replace(/(.{4})(?=.)/g, "$1 ");
   const label = pay.replace(found, "").replace(/[\s:—-]+$/, "").trim();
@@ -283,7 +300,10 @@ Obuna sotib olish (foydalanuvchi so'rasa yoki chek yuborsa):
    to'lov cheki (Click, Payme, bank ilovasi)mi; holati «muvaffaqiyatli»mi; summa; sana (3 kundan eski emas); qabul qiluvchi
    yuqoridagi rekvizitga mosmi (ko'rinsa). Chek bo'lmasa (boshqa rasm) — oddiy javob ber, blok qo'shma.
 3. Chek bo'lsa, javobing OXIRIGA alohida qatorda (foydalanuvchi ko'rmaydi):
-   <<TOLOV>>{"plan":"pro|max|stars (stars — yulduzcha sotib olish)","period":"week|month|year|null (foydalanuvchi aytgan muddat: haftalik, oylik yoki yillik)","app":"<chek qaysi to'lov ilovasidan: Click, Payme, Zoomrad, Uzum va h.k., ko'rinmasa null>","amount":<chekdagi summa, so'mda, raqam yoki null>,"time":"<chekdagi sana va vaqt, ko'ringanidek, yoki null>","txn":"<tranzaksiya / chek raqami yoki null>","sure":true|false,"why":"egasi uchun 1 jumla: nimani ko'rding (to'lov tizimi, holati, qabul qiluvchi)"}<</TOLOV>>
+   <<TOLOV>>{"plan":"pro|max|stars (stars — yulduzcha sotib olish)","period":"week|month|year|null (foydalanuvchi aytgan muddat: haftalik, oylik yoki yillik)","app":"<chek qaysi to'lov ilovasidan: Click, Payme, Zoomrad, Uzum va h.k., ko'rinmasa null>","amount":<chekdagi summa, so'mda, raqam yoki null>,"time":"<chekdagi sana va vaqt, ko'ringanidek, yoki null>","txn":"<tranzaksiya / chek raqami yoki null>","to":"<chekdagi QABUL QILUVCHI kartaning ko'ringan raqamlari, masalan «4065» yoki «9860 **** **** 6705»; ko'rinmasa null>","sure":true|false,"why":"egasi uchun 1 jumla: nimani ko'rding (to'lov tizimi, holati, qabul qiluvchi)"}<</TOLOV>>
+   «to» ni chekdan aynan ko'chir: tizim uni bizning karta bilan solishtiradi va boshqa kartaga o'tkazilgan chekni O'ZI rad etadi.
+   Qabul qiluvchi karta bizniki bo'lmasa ham blokni qo'sh (sure:false) — «bu bizning karta emas» degan javobni tizim yozadi, sen yozma.
+   Chek yuborilgan javobda narxlar yoki to'lov rekvizitini qayta yozma.
    Egasi bank hisobidan aynan shu VAQT va SUMMAni qidiradi — ularni chekdan aniq ko'chir, taxmin qilma.
    sure:true — FAQAT hammasi aniq bo'lsa (muvaffaqiyatli to'lov, summa obuna narxidan kam emas, sana yangi, qabul qiluvchi
    mos yoki ko'rinmaydi-yu boshqa shubha yo'q). Summa kam, sana eski, rasm xira, tahrirlangandek yoki shubhali — sure:false.
@@ -845,6 +865,15 @@ To'lov: ${settings.payInfo}` : ""}`,
     if (!store || !receipt || now() - receipt.at > RECEIPT_FRESH_MS) {
       return sendTo(entry.fromId, "🧾 To'lovni qabul qilish uchun chek rasmini (skrinshot) shu chatga yuboring.");
     }
+    // Pul boshqa kartaga o'tkazilgan — to'lov ochilmaydi (Azimjon, 2026-12-12: soxta chekda qabul qiluvchi …4065 edi)
+    const wrong = wrongCard(data.to, store.planSettings?.()?.payInfo);
+    if (wrong) {
+      lastReceipt.delete(entry.fromId);
+      await audit(`[${name}] receipt from ${entry.fromId} refused: card …${wrong.seen}, ours …${wrong.ours}`);
+      await sendTo(entry.fromId, `❌ Bu chek qabul qilinmadi: pul boshqa kartaga (…${wrong.seen}) o'tkazilgan. Bizning kartamiz …${wrong.ours} bilan tugaydi.\n\nTo'lovni pastdagi kartaga qilib, chekini shu yerga yuboring 👇`);
+      await sendTo(entry.fromId, store.planSettings().payInfo.match(/\d(?:[ -]?\d){15}/)[0].replace(/\D/g, "").replace(/(.{4})(?=.)/g, "$1 "));
+      return toOwner(`⚠️ ${entry.from} (id ${entry.fromId}) yuborgan chek rad etildi: qabul qiluvchi karta …${wrong.seen} — bizniki emas (…${wrong.ours}). Summa: ${data.amount != null ? sum(data.amount) : "ko'rinmadi"}. To'lov ochilmadi.`);
+    }
     if (/^(stars?|yulduz)/i.test(String(data.plan ?? ""))) return claimStars(entry, data, receipt);
     const result = store.claimPayment({
       chatId: Number(entry.fromId), plan: String(data.plan ?? "").toLowerCase(), amount: data.amount, receipt: receipt.path,
@@ -987,7 +1016,8 @@ To'lov: ${settings.payInfo}` : ""}`,
         : listsPlans(rawText)
           ? card() // model belgini qo'ymay, ro'yxatni o'zi yozib yubordi — o'rniga tayyor matn
           : rawText;
-      const out = withPayInfo(text, (store?.planSettings?.() ?? null)?.payInfo);
+      const settingsNow = store?.planSettings?.() ?? null;
+      const out = pay.block ? { text, card: null } : withPayInfo(text, settingsNow?.payInfo, knownPrices(settingsNow, store?.starCash?.() ?? null));
       await reply(out.text);
       if (out.card) await reply(out.card); // faqat raqam — ustiga bosib nusxalanadi
       // Avval promokod (o'sha javobda chek ham bo'lsa — to'lov kod narxi bilan hisoblanadi)
