@@ -130,15 +130,25 @@ export const listsPlans = (text) => {
   const t = String(text ?? "");
   return /\bFree\b/i.test(t) && /\bPro\b/.test(t) && /\bMax\b/.test(t) && (t.match(/\d[\d\s]*so'm/g) ?? []).length >= 2;
 };
-// Javobda narx (so'm) aytilgan, lekin karta yo'q bo'lsa — oxiriga to'lov kartasi qo'shiladi (Azimjon, 2026-12-12:
-// «Yulduzcha yoki obuna so'ralganda narxlar + kartani ham tashlasin»). Model unutsa ham foydalanuvchi qayerga to'lashni biladi.
+// Javobda narx (so'm) aytilgan bo'lsa — to'lov kartasi ham boradi (Azimjon, 2026-12-12: «narxlar + kartani ham tashlasin»).
+// Karta raqami ALOHIDA xabarda, faqat raqamning o'zi — nusxalash oson bo'lsin («alohida pastda yozsak … nusxalash oson
+// bo'lishi uchun»). → { text, card }: card — ikkinchi xabar (raqam) yoki null.
 export function withPayInfo(text, payInfo) {
   const body = String(text ?? "");
   const pay = String(payInfo ?? "").trim();
-  if (!pay || !/\d[\d\s]*so'm/.test(body)) return body;
   const digits = (value) => value.replace(/\D/g, "");
-  if (digits(pay).length >= 8 ? digits(body).includes(digits(pay)) : body.includes(pay)) return body;
-  return `${body.trimEnd()}\n\n💳 To'lov: ${pay}\nTo'lagach, chek rasmini shu yerga yuboring.`;
+  const found = pay.match(/\d(?:[ -]?\d){15}/)?.[0] ?? null; // 16 xonali karta raqami
+  const hasCard = found ? digits(body).includes(digits(found)) : pay !== "" && body.includes(pay);
+  if (!pay || (!/\d[\d\s]*so'm/.test(body) && !hasCard)) return { text: body, card: null };
+  if (!found) return { text: hasCard ? body : `${body.trimEnd()}\n\n💳 To'lov: ${pay}\nTo'lagach, chek rasmini shu yerga yuboring.`, card: null };
+  const number = digits(found).replace(/(.{4})(?=.)/g, "$1 ");
+  const label = pay.replace(found, "").replace(/[\s:—-]+$/, "").trim();
+  // Matn ichidagi karta va «To'lagach…» qatorlari olib tashlanadi — oxirida bitta aniq ko'rsatma qoladi
+  const kept = body.split("\n").filter((line) => !digits(line).includes(digits(found)) && !/^To'lagach, chek rasmini/.test(line.trim()));
+  return {
+    text: `${kept.join("\n").replace(/\n{3,}/g, "\n\n").trimEnd()}\n\n💳 To'lov${label ? ` — ${label}` : " kartasi"}: raqami pastdagi xabarda 👇\nTo'lagach, chek rasmini shu yerga yuboring.`,
+    card: number,
+  };
 }
 
 export function plansCard(settings) {
@@ -977,7 +987,9 @@ To'lov: ${settings.payInfo}` : ""}`,
         : listsPlans(rawText)
           ? card() // model belgini qo'ymay, ro'yxatni o'zi yozib yubordi — o'rniga tayyor matn
           : rawText;
-      await reply(withPayInfo(text, (store?.planSettings?.() ?? null)?.payInfo));
+      const out = withPayInfo(text, (store?.planSettings?.() ?? null)?.payInfo);
+      await reply(out.text);
+      if (out.card) await reply(out.card); // faqat raqam — ustiga bosib nusxalanadi
       // Avval promokod (o'sha javobda chek ham bo'lsa — to'lov kod narxi bilan hisoblanadi)
       if (promo.block) await reply(promoCodeAnswer(entry, promo.block));
       if (pay.block && !inApp) await claim(entry, pay.block);

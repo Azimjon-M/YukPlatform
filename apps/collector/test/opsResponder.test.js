@@ -374,11 +374,19 @@ test("model obunalarni o'zi sanab yuborsa — aniqlanadi (2026-12-12)", async ()
   assert.equal(listsPlans("Sizda hozir Free obuna. Pro yoki Max kerakmi?"), false);
 });
 
-test("narx aytilgan javobga to'lov kartasi qo'shiladi (2026-12-12)", async () => {
-  const { withPayInfo } = await import("../src/opsResponder.js");
+test("narx aytilgan javob: karta raqami alohida xabarda (2026-12-12)", async () => {
+  const { withPayInfo, plansCard } = await import("../src/opsResponder.js");
   const pay = "Humo karta: 9860 0000 0000 0001";
-  assert.match(withPayInfo("10 ⭐ — 15 000 so'm\n30 ⭐ — 45 000 so'm", pay), /45 000 so'm\n\n💳 To'lov: Humo karta: 9860 0000 0000 0001\nTo'lagach/);
-  assert.equal(withPayInfo("To'lang: 9860 0000 0000 0001, 15 000 so'm", pay), "To'lang: 9860 0000 0000 0001, 15 000 so'm", "karta allaqachon bor");
-  assert.equal(withPayInfo("Salom! Qanday yordam kerak?", pay), "Salom! Qanday yordam kerak?", "narx yo'q");
-  assert.equal(withPayInfo("15 000 so'm", ""), "15 000 so'm", "karta kiritilmagan");
+  const stars = withPayInfo("10 ⭐ — 15 000 so'm\n30 ⭐ — 45 000 so'm", pay);
+  assert.equal(stars.card, "9860 0000 0000 0001");
+  assert.match(stars.text, /45 000 so'm\n\n💳 To'lov — Humo karta: raqami pastdagi xabarda 👇\nTo'lagach/);
+  assert.doesNotMatch(stars.text, /9860/);
+  // obunalar ro'yxatidagi karta qatori ham matndan olinadi — raqam faqat ikkinchi xabarda
+  const plans = withPayInfo(plansCard({ week: { pro: 15000, max: 0 }, prices: { pro: 49000, max: 0 }, year: { pro: 0, max: 0 }, days: 30, payInfo: pay }), pay);
+  assert.equal(plans.card, "9860 0000 0000 0001");
+  assert.doesNotMatch(plans.text, /9860/);
+  assert.equal((plans.text.match(/To'lagach/g) ?? []).length, 1);
+  assert.deepEqual(withPayInfo("Salom! Qanday yordam kerak?", pay), { text: "Salom! Qanday yordam kerak?", card: null });
+  assert.deepEqual(withPayInfo("15 000 so'm", ""), { text: "15 000 so'm", card: null });
+  assert.match(withPayInfo("15 000 so'm", "Click orqali, @admin ga yozing").text, /💳 To'lov: Click orqali/);
 });
