@@ -127,27 +127,6 @@ export function StarsPage({ stars, setStars, focus, onMe }) {
 
       {/* Bir-biriga jo'natish — sahifaning tepasida, darhol ko'rinsin (Azimjon, 2026-12-12: «Mini App dagi Yulduz
           sahifasiga ham qo'sh» — pastda edi, ko'rinmagan) */}
-      {stars.send && (
-        <Section id="yulduz-jonat" title="📤 Yulduz jo'natish" hint={`Boshqa foydalanuvchiga — kamida ${sendMin} ⭐.`}>
-          <form className="star-send" onSubmit={sendTo}>
-            <label className="ctrl">
-              <span className="ctrl-label">Kimga</span>
-              <input value={sendTarget} onChange={(e) => setSendTarget(e.target.value)} placeholder="@username yoki telefon raqami" autoCapitalize="none" autoCorrect="off" />
-            </label>
-            <label className="ctrl">
-              <span className="ctrl-label">
-                Nechta <em className={sendAmount !== "" && Number(sendAmount) < sendMin ? "ctrl-bad" : "ctrl-opt"}>eng kami {sendMin} ⭐</em>
-              </span>
-              <input type="number" inputMode="numeric" min={sendMin} max={stars.balance} value={sendAmount} onChange={(e) => setSendAmount(e.target.value)} placeholder={`masalan: ${sendMin}`} />
-            </label>
-            <button type="submit" className="primary star-send-btn" disabled={busy || !sendTarget.trim() || !(Number(sendAmount) >= sendMin) || Number(sendAmount) > stars.balance}>
-              📤 Jo'natish
-            </button>
-          </form>
-          <p className="hint">U bizning foydalanuvchimiz bo'lishi kerak (botga kirgan). Kuniga {stars.send.perDay} marta va jami {stars.send.starsPerDay} ⭐ gacha. Jo'natilgan yulduz qaytarilmaydi.</p>
-          {noteLine}
-        </Section>
-      )}
 
       {/* Naqdga sotib olish (Azimjon, 2026-12-12): to'lov yordamchi chatida — chek tasdiqlangach yulduz shu hisobga tushadi */}
       {stars.buy && (
@@ -274,6 +253,27 @@ export function StarsPage({ stars, setStars, focus, onMe }) {
         ))}
       </Section>
 
+      {stars.send && (
+        <Section id="yulduz-jonat" title="📤 Yulduz jo'natish" hint={`Boshqa foydalanuvchiga — kamida ${sendMin} ⭐.`}>
+          <form className="star-send" onSubmit={sendTo}>
+            <label className="ctrl">
+              <span className="ctrl-label">Kimga</span>
+              <input value={sendTarget} onChange={(e) => setSendTarget(e.target.value)} placeholder="@username yoki telefon raqami" autoCapitalize="none" autoCorrect="off" />
+            </label>
+            <label className="ctrl">
+              <span className="ctrl-label">
+                Nechta <em className={sendAmount !== "" && Number(sendAmount) < sendMin ? "ctrl-bad" : "ctrl-opt"}>eng kami {sendMin} ⭐</em>
+              </span>
+              <input type="number" inputMode="numeric" min={sendMin} max={stars.balance} value={sendAmount} onChange={(e) => setSendAmount(e.target.value)} placeholder={`masalan: ${sendMin}`} />
+            </label>
+            <button type="submit" className="primary star-send-btn" disabled={busy || !sendTarget.trim() || !(Number(sendAmount) >= sendMin) || Number(sendAmount) > stars.balance}>
+              📤 Jo'natish
+            </button>
+          </form>
+          <p className="hint">U bizning foydalanuvchimiz bo'lishi kerak (botga kirgan). Kuniga {stars.send.perDay} marta va jami {stars.send.starsPerDay} ⭐ gacha. Jo'natilgan yulduz qaytarilmaydi.</p>
+          {noteLine}
+        </Section>
+      )}
       <Section id="yulduz-tarix" title="🧾 Tarix" hint={stars.history.length ? null : "Hali harakat yo'q."}>
         {stars.history.map((h) => (
           <div className="star-history" key={h.id}>
