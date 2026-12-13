@@ -674,7 +674,8 @@ test("Mini App tugmasida kirish tokeni (?t=): o'sha odamniki, hafta almashsa —
 
   await command("/start");
   assert.equal(urlOf(sent().reply_markup, MENU.settings).searchParams.get("t"), "tok-42-w1");
-  assert.equal(urlOf(sent().reply_markup, MENU.admin).searchParams.get("t"), "tok-42-w1", "«🛠 Boshqaruv» ham kirishi kerak");
+  // «🛠 Boshqaruv» — boshqaruv markazi (2026-12-13): Mini App tokeni berilmaydi, panel o'z login-parolini so'raydi
+  assert.deepEqual([urlOf(sent().reply_markup, MENU.admin).pathname, urlOf(sent().reply_markup, MENU.admin).search], ["/admin/", ""]);
   // Yuk xabarida inline tugmalar bo'lsa, pastki menyu kelmaydi (bitta xabarga — bittasi); tugmasiz yuk — menyu bilan
   await deliver(42, load, post);
   assert.ok(sent().reply_markup.inline_keyboard, "«📄 Asl e'lon» tugmasi");
@@ -805,7 +806,7 @@ test("bo'sh mashina xabari yuk beruvchiga; Mini App rol bilan; admin menyusida �
   assert.equal(settings.searchParams.get("r"), "yuk_beruvchi");
   assert.deepEqual(decodeProfile(settings.searchParams.get("p"), { role: "yuk_beruvchi" }), empty);
   const admin = new URL(menuButtons.find((b) => b.text === MENU.admin).web_app.url);
-  assert.equal(admin.searchParams.get("v"), "admin");
+  assert.deepEqual([admin.origin, admin.pathname, admin.search], [new URL(MINIAPP).origin, "/admin/", ""], "boshqaruv markazi, tokensiz");
 
   // Admin emas — tugma yo'q, /holat javob bermaydi
   const plain = setup({ config: { miniappUrl: MINIAPP } });

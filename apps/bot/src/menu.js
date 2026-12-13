@@ -93,6 +93,16 @@ export const matchesLabel = (driver) => (roleOf(driver) === "yuk_beruvchi" ? MEN
 //   [🔄 Rolni almashtirish] [📱 Raqam ulashish] / [➕ Guruh qo'shish]
 //   [❓ Yordam]             [⚙️ Sozlamalar]
 //   [🛠 Boshqaruv]  — faqat adminga
+// Boshqaruv markazi manzili: Mini App bilan bir xil saytda /admin/ (faqat https — web_app tugmasi boshqasini olmaydi)
+export function dashboardUrl(miniappUrl) {
+  try {
+    const url = new URL("/admin/", miniappUrl);
+    return url.protocol === "https:" ? url.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
 export function mainMenu(driver, miniappUrl, scope = null, { admin = false, token = null } = {}) {
   const label = settingsLabel(driver);
   const role = roleOf(driver);
@@ -132,7 +142,7 @@ export function mainMenu(driver, miniappUrl, scope = null, { admin = false, toke
     // Rol tanlangan (shu tarmoq shartiga ko'ra) — «🔄 Rolni almashtirish» har doim qo'yiladi
     const shipperKb = loadRow(new Keyboard()).text(MENU.role).text(MENU.help).row();
     settingsButton(shipperKb);
-    const shipperAdminUrl = admin ? miniAppUrl(miniappUrl, null, scope, { view: "admin", role, token }) : null;
+    const shipperAdminUrl = admin ? dashboardUrl(miniappUrl) : null;
     if (shipperAdminUrl) shipperKb.row().webApp(MENU.admin, shipperAdminUrl);
     return shipperKb.resized().placeholder("Menyudan tanlang");
   }
@@ -171,8 +181,10 @@ export function mainMenu(driver, miniappUrl, scope = null, { admin = false, toke
     keyboard.row();
     for (const text of extra) button(keyboard, text);
   }
-  // Boshqaruv — faqat Mini App ichida (Azimjon: "botda telegram webi orqali ochib ishlaydigan bo'lsin")
-  const adminUrl = admin ? miniAppUrl(miniappUrl, null, scope, { view: "admin", role, token }) : null;
+  // Boshqaruv — boshqaruv markazining o'zi (Azimjon, 2026-12-13: Mini App'dagi alohida «Boshqaruv» sahifasi o'rniga
+  // dashboard): Telegram ichida ochiladi, panel o'z login-parolini BIR MARTA so'raydi (sessiya saqlanadi).
+  // Telegram akkaunti bo'yicha parolsiz kiritilmaydi — akkaunt o'g'irlansa to'lovlar va yulduzlar ham ochilib qolardi
+  const adminUrl = admin ? dashboardUrl(miniappUrl) : null;
   if (adminUrl) keyboard.row().webApp(MENU.admin, adminUrl);
   // persistent() YO'Q (Azimjon, 2026-11-07: «yozish qatorida 1 ta tugma menyuni ochib-yopsin»): is_persistent=false
   // bo'lsa Telegram yozish qatorining o'ng tomoniga belgi qo'yadi — u menyuni yopadi va qayta ochadi. Bot o'zi u yerga

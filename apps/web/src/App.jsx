@@ -14,7 +14,6 @@ import { BLOCKED_TEXT, ROLES, decodeProfile, routeLabel, sortedReady, validRole,
 import { AccountCard } from "./AccountCard.jsx";
 import { ErrorBoundary } from "./ErrorBoundary.jsx";
 import { TgAccounts } from "./TgAccounts.jsx";
-import { AdminPage } from "./AdminPage.jsx";
 import { getConfig, getStars, logout, onBlocked, resume, setActive, setRole, signOut } from "./api.js";
 import { LoadFormPage } from "./LoadFormPage.jsx";
 import { LoginPage } from "./LoginPage.jsx";
@@ -45,7 +44,6 @@ const ROLE_TABS = {
 // Rol tanlangach / sozlamalarsiz ochilganda qaysi bo'lim: yuk beruvchi — «📦 Yuk berish» (sozlamalar unga shart emas),
 // haydovchi — «🎛 Filtr» (ro'yxatdan o'tish)
 const startTab = (role) => (role === "yuk_beruvchi" ? LOAD_TAB.id : FILTER_TAB.id);
-const ADMIN_TAB = { id: "admin", icon: "🛠", label: "Boshqaruv" };
 // Rolga qarab so'zlar
 const ROLE_TEXT = {
   haydovchi: { saved: "✅ Saqlandi. Mos yuklar botda shaxsiy xabarda keladi." },
@@ -53,7 +51,7 @@ const ROLE_TEXT = {
 };
 
 const params = new URLSearchParams(window.location.search);
-const TAB_IDS = new Set([...Object.values(ROLE_TABS).flat(), ADMIN_TAB].map((t) => t.id));
+const TAB_IDS = new Set(Object.values(ROLE_TABS).flat().map((t) => t.id));
 // Bot sozlamalar tugmasida ?v=sozlamalar&r=<rol>&p=<hozirgi profil>&s=<doira> beradi
 // ?v=akkaunt — botdagi /account_qosh: Sozlamalar ochilib, «📡 Telegram akkauntlarim» bo'limiga o'tadi
 const tgAccountsRequest = params.get("v") === "akkaunt";
@@ -393,7 +391,7 @@ export function App() {
   // Haydovchida oflayn faqat «🎛 Filtr» (raqam, akkaunt, hisob — server bilan)
   // Yuk beruvchida oflayn faqat «📦 Yuk berish» (Sozlamalardagi hamma narsa server bilan)
   const offlineTabs = role === "yuk_beruvchi" ? [LOAD_TAB] : role === "haydovchi" ? [FILTER_TAB] : [SETTINGS_TAB];
-  const tabs = online ? [...(ROLE_TABS[role] ?? []).filter((t) => t.id !== STARS_TAB.id || stars || !starsTried), ...(me.isAdmin ? [ADMIN_TAB] : [])] : offlineTabs;
+  const tabs = online ? [...(ROLE_TABS[role] ?? []).filter((t) => t.id !== STARS_TAB.id || stars || !starsTried)] : offlineTabs;
   // ?p= dagi profil faqat o'sha rolniki bo'lsa (rol keyin almashtirilgan bo'lishi mumkin)
   const initialProfile = role === profileRole ? decodeProfile(params.get("p"), { scope, role }) : null;
   // Ro'yxatdan o'tmagan haydovchi (botdagi «🚚 Ro'yxatdan o'tish» ?v=sozlamalar bilan ochadi) — «🎛 Filtr» dagi qadamlarga
@@ -527,8 +525,6 @@ export function App() {
         {/* Azimjon, 2026-11-12: yuk berish formasi pastida «Siz: ... Rolni almashtirish» qatori kerak emas */}
       </>
     );
-  } else if (current === "admin") {
-    page = <AdminPage onAuthLost={onAuthLost} />;
   } else {
     page = null;
   }
