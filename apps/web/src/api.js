@@ -75,21 +75,36 @@ export function takeTokenFromUrl(location = window.location, history = window.hi
 // mumkin — faqat qayta yuborilsa zarari yo'q (GET/PUT/DELETE) so'rovlar. Jami ~20 s
 export const RETRY_DELAYS_MS = [1500, 3000, 5000, 10000];
 const NOT_REACHED = new Set([502, 503, 530]);
+const SLOW_MS = 3000;
 const IDEMPOTENT = new Set(["GET", "PUT", "DELETE"]);
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 export async function request(method, path, options = {}) {
-  for (let attempt = 0; ; attempt++) {
-    try {
-      return await requestOnce(method, path, options);
-    } catch (error) {
-      const retry =
-        attempt < RETRY_DELAYS_MS.length &&
-        error instanceof ApiError &&
-        error.code === "offline" &&
-        (NOT_REACHED.has(error.status) || (!error.status && IDEMPOTENT.has(method)));
-      if (!retry) throw error;
-      await pause(options.retryDelays?.[attempt] ?? RETRY_DELAYS_MS[attempt]);
+  const started = Date.now();
+  const tries = []; // har urinish natijasi: status yoki "tarmoq" — sekin so'rov sababini bilish uchun
+  try {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        const answer = await requestOnce(method, path, options);
+        tries.push("ok");
+        return answer;
+      } catch (error) {
+        tries.push(error instanceof ApiError ? (error.status ?? "tarmoq") : "xato");
+        const retry =
+          attempt < RETRY_DELAYS_MS.length &&
+          error instanceof ApiError &&
+          error.code === "offline" &&
+          (NOT_REACHED.has(error.status) || (!error.status && IDEMPOTENT.has(method)));
+        if (!retry) throw error;
+        await pause(options.retryDelays?.[attempt] ?? RETRY_DELAYS_MS[attempt]);
+      }
+    }
+  } finally {
+    // Sekin so'rov (Azimjon, 2026-12-13: «kod yaratish juda uzoq aylanyapti», server esa 15 ms da javob beradi) — sababi
+    // yo'lda: boshqaruv markazining «Xatolar» sahifasiga yoziladi (necha ms, necha urinish, har birining javobi)
+    const ms = Date.now() - started;
+    if (ms > SLOW_MS && !path.includes("client-error")) {
+      reportClientError({ text: `Sekin so'rov: ${method} ${path.replace(/[A-Za-z0-9_-]{12,}/g, "…").slice(0, 80)} — ${ms} ms, ${tries.length} urinish (${tries.join(", ")})`, where: "slow" });
     }
   }
 }
