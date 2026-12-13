@@ -38,7 +38,7 @@ export { hashPhone, MAIN_TG_ACCOUNT, SCAN_RECHECK, TG_ACCOUNT_NAME } from "./tgA
 export { DEFAULT_INVITE_SETTINGS, INVITE_PREFIX, cleanInviteSettings, inviteCode, inviterOf } from "./referrals.js";
 export { PROMO_AUDIENCES, PROMO_KINDS, PROMO_TEXT_MAX, PROMO_TITLE_MAX, cleanPromo, normalizePromoCode, promoState } from "./promos.js";
 export { starsForCash } from "./stars.js";
-export { DEFAULT_STAR_SETTINGS, MISSION_KINDS, STAR_GIFT_PREFIX, STAR_PERIODS, cleanStarSettings, formatStarCode, normalizeStarCode, starErrorText } from "./stars.js";
+export { DEFAULT_STAR_SETTINGS, MISSION_KINDS, STAR_CODE_PLAN, STAR_GIFT_PREFIX, STAR_PERIODS, cleanStarSettings, formatStarCode, normalizeStarCode, starErrorText } from "./stars.js";
 export { BANK_MATCH, payApp, pickIncome, receiptTime, tashkentMs } from "./bank.js";
 export { DEFAULT_PLAN_SETTINGS, PAID_PLANS, PAYMENT_OPEN, PERIOD_GROUP, WEEK_DAYS, YEAR_DAYS, cleanPlanSettings, pickOffer, planOffers } from "./plans.js";
 

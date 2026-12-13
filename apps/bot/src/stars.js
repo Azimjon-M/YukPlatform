@@ -13,7 +13,7 @@ const PLAN = { pro: "⭐ Pro", max: "💎 Max" };
 const PERIOD = { week: "1 hafta", month: "1 oy", year: "1 yil" };
 const dateText = (ms) => new Date(ms).toLocaleDateString("ru-RU", { timeZone: "Asia/Tashkent", day: "2-digit", month: "2-digit", year: "numeric" });
 export const offerName = (o) => `${PLAN[o.plan] ?? o.plan} — ${PERIOD[o.period] ?? `${o.days} kun`}`;
-const planDays = (r) => `${PLAN[r.plan] ?? r.plan} (${r.days} kun)`;
+const planDays = (r) => (r.plan === "stars" ? `${r.stars} ⭐` : `${PLAN[r.plan] ?? r.plan} (${r.days} kun)`);
 export const giftLink = (botUsername, code) => `https://t.me/${String(botUsername).replace(/^@/, "")}?start=${STAR_GIFT_PREFIX}${code}`;
 
 // «/start gift_ABCD…» yoki «/kod abcd-efgh-…» → kod matni | null
@@ -42,7 +42,7 @@ export function starScreen(info, invite) {
   if (info.earned?.length) lines.push("", ...info.earned.map((e) => `🎉 Missiya bajarildi: ${esc(e.title)} — <b>+${e.stars} ⭐</b>`));
   if (todo.length) lines.push("", "<b>🎯 Missiyalar:</b>", ...todo.map((m) => `• ${esc(m.title)} — <b>+${m.stars} ⭐</b>${m.need ? ` (${m.have}/${m.need})` : ""}`));
   const open = info.gifts.filter((g) => g.state === "open");
-  if (open.length) lines.push("", "<b>Ishlatilmagan sovg'a kodlaringiz:</b>", ...open.map((g) => `• <code>${formatStarCode(g.code)}</code> — ${planDays(g)}, ${dateText(g.expiresAt)} gacha`));
+  if (open.length) lines.push("", "<b>Ishlatilmagan kodlaringiz:</b>", ...open.map((g) => `• <code>${formatStarCode(g.code)}</code> — ${planDays(g)}, ${dateText(g.expiresAt)} gacha`));
   const keyboard = new InlineKeyboard();
   if (info.offers.length) keyboard.text("🛒 Obuna olish", "st:buy").text("🎁 Sovg'a qilish", "st:gift").row();
   keyboard.text("🔑 Sovg'a kodini kiritish", "st:code");
@@ -93,7 +93,7 @@ export function giftCodeScreen(made, botUsername) {
 }
 
 export const boughtText = (r) => `✅ <b>${planDays(r)} yoqildi!</b>\nObuna muddati: ${dateText(r.until)} gacha.\nQoldi: ${r.balance} ⭐`;
-export const redeemedText = (r) => r.stars ? `🎁 <b>Promokod qabul qilindi: +${r.stars} ⭐</b>\nBalansingiz: ${r.balance} ⭐` : `🎁 <b>Sovg'a qabul qilindi — ${planDays(r)}!</b>${r.from ? `\nKimdan: ${r.from}` : ""}\nObuna muddati: ${dateText(r.until)} gacha.`;
+export const redeemedText = (r) => r.stars ? `🎁 <b>${r.starCode ? "Kod" : "Promokod"} qabul qilindi: +${r.stars} ⭐</b>${r.from ? `\nKimdan: ${r.from}` : ""}\nBalansingiz: ${r.balance} ⭐` : `🎁 <b>Sovg'a qabul qilindi — ${planDays(r)}!</b>${r.from ? `\nKimdan: ${r.from}` : ""}\nObuna muddati: ${dateText(r.until)} gacha.`;
 export const giftedText = (r) => `✅ <b>${r.to ?? "Do'stingiz"}ga ${planDays(r)} sovg'a qilindi!</b>\nUnga bot xabar yozadi.\nQoldi: ${r.balance} ⭐`;
 export const ASK_TARGET = "👤 Kimga sovg'a qilasiz? <b>@username</b> yoki <b>telefon raqamini</b> yozing.\n\nU botimizdan foydalanayotgan bo'lishi kerak. Bekor qilish — /yulduz";
 export const ASK_CODE = "🔑 Promokodni yozing (sovg'a kodi — 16 belgi, masalan: <code>ABCD-EFGH-JKLM-NPQR</code>).\n\nBekor qilish — /yulduz";

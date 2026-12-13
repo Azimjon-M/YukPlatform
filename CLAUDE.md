@@ -208,3 +208,6 @@ Language: JavaScript (ES modules) by default since he knows JS; revisit TypeScri
 - Ishlatish: Sarvarga yozish (`activatePromoCode`), Mini App «Yulduzlarim» → «Promokod» maydoni yoki botda `/kod` (`redeemStarGift` avval yulduz promokodini tekshiradi).
 - So'z: hamma joyda «yulduz» («yulduzcha» emas); Mini App bo'limi «Yulduzlarim»; bot menyusida «➕ Guruh qo'shish» o'rnida «⭐ Yulduzlarim» (Mini App'ni ochadi).
 
+## Yulduz jo'natish — kod orqali (2026-12-13)
+
+Azimjon: «username/telefon o'rniga promokod kabi qilsak». Mini App «📤 Yulduz jo'natish»: faqat miqdor → `store.createStarCode(chatId, n)` (`POST /pub/me/stars/send { amount }`): yulduz yechiladi (`star_tx` kind `send`, ref = kod), `star_gifts` ga `plan = "stars"` (`STAR_CODE_PLAN`), `days = 0` bilan 16 belgili kod yoziladi. Kodni kiritgan (o'zi emas) oladi — `redeemStarGift` → `{ ok, stars, balance, from, starCode: true }`; bekor qilish / muddati o'tishi — odatdagi sovg'a kodi yo'li bilan qaytadi. Chegara: `STAR_SEND` (kuniga 5 ta kod va 500 ⭐; bekor qilingan kod hisobga kirmaydi), jo'natuvchi raqam ulashgan bo'lishi shart. `sendStars` (@username/telefon) store'da qoldi, lekin UI'da yo'q. Shu kuni topilgan xato: `apps/web/src/api.js` dagi to'rtta yulduz so'rovi `request(..., { plan })` deb `body` siz yuborilgan edi (12.12 dan beri Mini App'da ishlamagan) — `apps/web/test/api.test.js` da sinov bor.

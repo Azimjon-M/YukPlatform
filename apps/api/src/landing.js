@@ -203,7 +203,7 @@ export function landingPage({ settings, stats = null, bot = null, support = null
           <ul class="rows">${offers.map((o) => `<li><span>${esc(PLANS[o.plan]?.name ?? o.plan)} · ${esc(span(o.days))}</span><b>${esc(String(o.stars))} <span class="star">⭐</span></b></li>`).join("")}</ul>
         </div>` : ""}
       </div>
-      <p class="note">${invite?.needPhone !== false && invite ? "Taklif qilingan do'st kanal va guruhimizga a'zo bo'lishi va kontaktini ulashishi shart. " : ""}${packs.length ? "Sotib olishda aynan paket summasini to'lang — boshqa summa tushsa, farqi qaytariladi, lekin bu vaqt oladi. " : ""}Yulduzni boshqa foydalanuvchiga ham jo'natish mumkin${stars.sendMin ? ` (kamida ${esc(String(stars.sendMin))} ⭐)` : ""}.</p>
+      <p class="note">${invite?.needPhone !== false && invite ? "Taklif qilingan do'st kanal va guruhimizga a'zo bo'lishi va kontaktini ulashishi shart. " : ""}${packs.length ? "Sotib olishda aynan paket summasini to'lang — boshqa summa tushsa, farqi qaytariladi, lekin bu vaqt oladi. " : ""}Yulduzni boshqa foydalanuvchiga bir martalik kod orqali jo'natish ham mumkin${stars.sendMin ? ` (kamida ${esc(String(stars.sendMin))} ⭐)` : ""}.</p>
       <div class="cta" style="margin-top:24px">
         ${botUrl ? `<a class="btn" href="${botUrl}">Yulduzlarim — botda ochish</a>` : ""}
         ${packs.length && buyUrl ? `<a class="btn ghost" href="${buyUrl}">Yulduz sotib olish</a>` : ""}

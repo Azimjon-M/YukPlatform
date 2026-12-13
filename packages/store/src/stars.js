@@ -65,6 +65,8 @@ export function newStarCode(bytes = randomBytes(STAR_CODE_LENGTH)) {
   return Array.from(bytes, (b) => CODE_ALPHABET[b % CODE_ALPHABET.length]).join("");
 }
 // Foydalanuvchi yozgani → kod (bo'sh joy, chiziqcha, kichik harf — farqi yo'q) | null
+// star_gifts.plan shu bo'lsa — kod obuna emas, yulduzning o'zini beradi (createStarCode)
+export const STAR_CODE_PLAN = "stars";
 export function normalizeStarCode(text) {
   const code = String(text ?? "").replace(new RegExp(`^${STAR_GIFT_PREFIX}`, "i"), "").replace(/[^a-z0-9]/gi, "").toUpperCase();
   return code.length === STAR_CODE_LENGTH && [...code].every((c) => CODE_ALPHABET.includes(c)) ? code : null;
@@ -567,11 +569,45 @@ export function createStarQueries(db, now) {
         if (g.used_at != null) return { ok: false, error: "used" };
         if (g.refunded_at != null || g.expires_at <= time) return { ok: false, error: "expired" };
         if (g.from_id === Number(chatId)) return { ok: false, error: "own" };
+        // Yulduz kodi (createStarCode): obuna emas, yulduzning o'zi tushadi
+        if (g.plan === STAR_CODE_PLAN) {
+          if (!userRow(chatId) || userRow(chatId).deleted_at != null) return { ok: false, error: "no_user" };
+          db.prepare("UPDATE star_gifts SET to_id = ?, used_at = ? WHERE code = ?").run(chatId, time, code);
+          tx(chatId, g.stars, "receive", code);
+          news(g.from_id, { type: "used", plan: g.plan, days: 0, stars: g.stars, by: nameOf(userRow(chatId)) });
+          return { ok: true, stars: g.stars, balance: balance(chatId), from: nameOf(userRow(g.from_id)), starCode: true };
+        }
         const made = grant(chatId, g.plan, g.days, time);
         if (made.error) return { ok: false, error: made.error };
         db.prepare("UPDATE star_gifts SET to_id = ?, used_at = ? WHERE code = ?").run(chatId, time, code);
         news(g.from_id, { type: "used", plan: g.plan, days: g.days, by: nameOf(userRow(chatId)) });
         return { ok: true, ...made, from: nameOf(userRow(g.from_id)) };
+      });
+    },
+
+    // Yulduz jo'natish — KOD orqali (Azimjon, 2026-12-13: «username/telefon o'rniga promokod kabi qilsak»): yulduz hisobdan
+    // yechiladi va 16 belgili bir martalik kod beriladi; kodni kim birinchi kiritsa (bizning foydalanuvchi) — o'sha oladi.
+    // Ishlatilmagan kod bekor qilinsa yoki muddati o'tsa — yulduz qaytadi (cancelStarGift / expire). Kunlik chegara: STAR_SEND.
+    // → { ok, code, stars, expiresAt, balance } | { ok: false, error: "amount" | "phone" | "balance" | "send_limit" | "no_user" }
+    createStarCode(chatId, amount) {
+      const n = Number(amount);
+      if (!Number.isSafeInteger(n) || n < STAR_SEND.min || n > STAR_SEND.max) return { ok: false, error: "amount" };
+      return atomic(() => {
+        const me = db.prepare("SELECT chat_id, phone FROM drivers WHERE chat_id = ? AND deleted_at IS NULL").get(chatId);
+        if (!me) return { ok: false, error: "no_user" };
+        if (!me.phone) return { ok: false, error: "phone" };
+        const have = balance(chatId);
+        if (have < n) return { ok: false, error: "balance", need: n - have };
+        const time = now();
+        // Kunlik chegara: bekor qilingan / qaytarilgan kodlar hisobga kirmaydi
+        const day = db.prepare("SELECT COUNT(*) AS times, COALESCE(SUM(stars), 0) AS stars FROM star_gifts WHERE from_id = ? AND plan = ? AND refunded_at IS NULL AND created_at > ?").get(chatId, STAR_CODE_PLAN, time - DAY);
+        if (day.times >= STAR_SEND.perDay || day.stars + n > STAR_SEND.starsPerDay) return { ok: false, error: "send_limit" };
+        let code = newStarCode();
+        while (db.prepare("SELECT 1 FROM star_gifts WHERE code = ?").get(code)) code = newStarCode();
+        const expiresAt = time + settings().giftDays * DAY;
+        db.prepare("INSERT INTO star_gifts (code, from_id, plan, days, stars, created_at, expires_at) VALUES (?, ?, ?, 0, ?, ?, ?)").run(code, chatId, STAR_CODE_PLAN, n, time, expiresAt);
+        tx(chatId, -n, "send", code);
+        return { ok: true, code, stars: n, expiresAt, balance: have - n };
       });
     },
 

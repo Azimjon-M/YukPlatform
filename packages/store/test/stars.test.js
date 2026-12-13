@@ -335,3 +335,31 @@ test("yulduz promokodi: yozilishdagi mayda farqlar kechiriladi (2026-12-13: «FO
   assert.equal(store.redeemStarGift(2, "abcd").stars, 7);
   assert.equal(store.redeemStarGift(3, "boshqa-kod").error, "code");
 });
+
+test("yulduz jo'natish — kod orqali (2026-12-13): yechiladi, kodni kiritgan oladi, bir marta; bekor qilinsa qaytadi; kunlik chegara", () => {
+  const { store, tick } = setup();
+  store.saveDriver(1, { name: "Ali", username: "ali_uz", phone: "+998901110001" });
+  store.addStars(1, 700, "admin");
+  assert.equal(store.createStarCode(2, 10).error, "phone", "raqam ulashmagan jo'nata olmaydi");
+  assert.equal(store.createStarCode(1, 9).error, "amount");
+  assert.equal(store.createStarCode(1, 701).error, "balance");
+  const made = store.createStarCode(1, 100);
+  assert.deepEqual([made.ok, made.stars, made.balance, made.code.length], [true, 100, 600, 16]);
+  assert.equal(store.starInfo(1).gifts[0].plan, "stars");
+  // O'zi ishlata olmaydi; do'sti kiritadi — yulduz tushadi, ikkinchi marta ishlamaydi
+  assert.equal(store.redeemStarGift(1, made.code).error, "own");
+  const got = store.redeemStarGift(2, made.code.toLowerCase().replace(/(.{4})/g, "$1-"));
+  assert.deepEqual([got.ok, got.stars, got.balance, got.from, got.starCode], [true, 100, 100, "Ali", true]);
+  assert.equal(store.redeemStarGift(3, made.code).error, "used");
+  assert.equal(store.starBalance(1) + store.starBalance(2), 700, "yulduz yo'qolmaydi va ko'paymaydi");
+  // Bekor qilish — yulduz qaytadi, kod o'ladi; bekor qilingan kod kunlik chegaraga kirmaydi
+  const second = store.createStarCode(1, 50);
+  assert.deepEqual([store.cancelStarGift(1, second.code).ok, store.starBalance(1)], [true, 600]);
+  assert.equal(store.redeemStarGift(2, second.code).error, "expired");
+  // Kunlik chegara: 5 ta kod va jami 500 ⭐ (birinchi 100 ⭐ hisobda)
+  assert.equal(store.createStarCode(1, 401).error, "send_limit");
+  for (let i = 0; i < 4; i++) assert.equal(store.createStarCode(1, 10).ok, true);
+  assert.equal(store.createStarCode(1, 10).error, "send_limit", "kuniga 5 ta");
+  tick(25 * 60 * 60 * 1000);
+  assert.equal(store.createStarCode(1, 10).ok, true);
+});

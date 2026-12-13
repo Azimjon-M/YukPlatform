@@ -16,7 +16,6 @@ export function StarsPage({ stars, setStars, focus, onMe }) {
   const [gift, setGift] = useState(null); // sovg'a qilinayotgan taklif
   const [to, setTo] = useState("");
   const [code, setCode] = useState("");
-  const [sendTarget, setSendTarget] = useState("");
   const [sendAmount, setSendAmount] = useState("");
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState(null); // { ok, text }
@@ -72,27 +71,24 @@ export function StarsPage({ stars, setStars, focus, onMe }) {
   }
   // Yulduzning o'zini boshqa foydalanuvchiga jo'natish (kamida 10 ⭐; qabul qiluvchi bizda ro'yxatda bo'lishi kerak)
   const sendMin = stars.send?.min ?? 10;
+  // Yulduz jo'natish — kod orqali (Azimjon, 2026-12-13): yulduz yechiladi, bir martalik kod chiqadi; do'st uni «Sovg'ani olish» ga kiritadi
   async function sendTo(event) {
     event.preventDefault();
     const amount = Math.round(Number(sendAmount));
-    const target = sendTarget.trim();
-    if (!target || !(amount >= sendMin)) return;
-    if (!(await confirmAction(`${target} ga ${amount} ⭐ jo'natasizmi? Qaytarib bo'lmaydi.`))) return;
-    const sent = await run(() => sendStars(target, amount), (r) => `✅ ${r.to ?? target} ga ${r.stars} ⭐ jo'natildi. Qoldi: ${r.balance} ⭐`, "jonat");
-    if (sent) {
-      setSendTarget("");
-      setSendAmount("");
-    }
+    if (!(amount >= sendMin)) return;
+    if (!(await confirmAction(`${amount} ⭐ uchun kod yaratilsinmi? Yulduz hisobingizdan yechiladi; kod ishlatilmasa, bekor qilib qaytarib olasiz.`))) return;
+    const made = await run(() => sendStars(amount), (r) => `✅ ${r.stars} ⭐ lik kod tayyor. Uni do'stingizga yuboring. Qoldi: ${r.balance} ⭐`, "jonat");
+    if (made) setSendAmount("");
   }
   async function redeem(event) {
     event.preventDefault();
     if (!code.trim()) return;
-    const got = await run(() => redeemStarCode(code), (r) => r.stars ? `🎁 Promokod qabul qilindi: +${r.stars} ⭐` : `🎁 Sovg'a qabul qilindi — ${r.plan === "max" ? "Max" : "Pro"} (${r.days} kun)${r.from ? `, ${r.from} dan` : ""}.`, "kod");
+    const got = await run(() => redeemStarCode(code), (r) => r.stars ? `🎁 ${r.starCode ? "Kod" : "Promokod"} qabul qilindi: +${r.stars} ⭐${r.from ? ` (${r.from} dan)` : ""}` : `🎁 Sovg'a qabul qilindi — ${r.plan === "max" ? "Max" : "Pro"} (${r.days} kun)${r.from ? `, ${r.from} dan` : ""}.`, "kod");
     if (got) setCode("");
   }
   async function cancel(g) {
     if (!(await confirmAction("Kodni bekor qilasizmi? Yulduzlar qaytadi."))) return;
-    await run(() => cancelStarGift(g.code), (r) => `↩️ Kod bekor qilindi — ${r.stars} ⭐ qaytarildi.`);
+    await run(() => cancelStarGift(g.code), (r) => `↩️ Kod bekor qilindi — ${r.stars} ⭐ qaytarildi.`, g.plan === "stars" ? "jonat" : "obuna");
   }
   // «Havolani ochish» missiyasi: havola ochiladi va yulduz beriladi
   async function openMission(m, event) {
@@ -109,7 +105,29 @@ export function StarsPage({ stars, setStars, focus, onMe }) {
     }
   }
   const open = stars.gifts.filter((g) => g.state === "open");
-  const shareUrl = (g) => `https://t.me/share/url?url=${encodeURIComponent(g.link ?? "")}&text=${encodeURIComponent(`🎁 Sizga Yuk Ekspertda sovg'a! Havolani bosing yoki botga kodni yozing: ${g.text}`)}`;
+  const shareUrl = (g) => `https://t.me/share/url?url=${encodeURIComponent(g.link ?? "")}&text=${encodeURIComponent(`🎁 Sizga Yuk Ekspertda ${g.plan === "stars" ? `${g.stars} ⭐ yulduz` : "sovg'a"}! Havolani bosing yoki botga kodni yozing: ${g.text}`)}`;
+  // Ishlatilmagan kod kartasi: kod, «Yuborish», «Nusxa», «Bekor qilish» (obuna sovg'asi ham, yulduz kodi ham)
+  const codeBox = (g) => (
+          <div className="plan-box" key={g.code}>
+            <p className="hint">
+              🔑 {g.plan === "stars" ? `${g.stars} ⭐ lik kod` : `Sovg'a kodi — ${g.plan === "max" ? "Max" : "Pro"} (${g.days} kun)`}, bir marta ishlaydi:
+            </p>
+            <p className="hint star-code">{g.text}</p>
+            <div className="account-actions">
+              {g.link && (
+                <a className="secondary plan-action" href={shareUrl(g)} target="_blank" rel="noopener noreferrer" onClick={(e) => openLink(shareUrl(g), e)}>
+                  📤 Yuborish
+                </a>
+              )}
+              <button type="button" className="secondary plan-action" onClick={() => copy(g)}>
+                {copied === g.code ? "✅ Nusxa olindi" : "📋 Nusxa"}
+              </button>
+              <button type="button" className="secondary" disabled={busy} onClick={() => cancel(g)}>
+                ↩️ Bekor qilish
+              </button>
+            </div>
+          </div>
+  );
   const missions = stars.missions ?? [];
   const noteAt = (at) => note?.at === at && <p className={note.ok ? "hint star-note" : "hint star-note star-error"}>{note.text}</p>;
 
@@ -189,27 +207,7 @@ export function StarsPage({ stars, setStars, focus, onMe }) {
             </div>
           </div>
         )}
-        {open.map((g) => (
-          <div className="plan-box" key={g.code}>
-            <p className="hint">
-              🔑 Sovg'a kodi — {g.plan === "max" ? "Max" : "Pro"} ({g.days} kun), bir marta ishlaydi:
-            </p>
-            <p className="hint star-code">{g.text}</p>
-            <div className="account-actions">
-              {g.link && (
-                <a className="secondary plan-action" href={shareUrl(g)} target="_blank" rel="noopener noreferrer" onClick={(e) => openLink(shareUrl(g), e)}>
-                  📤 Yuborish
-                </a>
-              )}
-              <button type="button" className="secondary plan-action" onClick={() => copy(g)}>
-                {copied === g.code ? "✅ Nusxa olindi" : "📋 Nusxa"}
-              </button>
-              <button type="button" className="secondary" disabled={busy} onClick={() => cancel(g)}>
-                ↩️ Bekor qilish
-              </button>
-            </div>
-          </div>
-        ))}
+        {open.filter((g) => g.plan !== "stars").map(codeBox)}
         {noteAt("obuna")}
       </Section>
 
@@ -259,23 +257,20 @@ export function StarsPage({ stars, setStars, focus, onMe }) {
       </Section>
 
       {stars.send && (
-        <Section id="yulduz-jonat" title="📤 Yulduz jo'natish" hint={`Boshqa foydalanuvchiga — kamida ${sendMin} ⭐.`}>
+        <Section id="yulduz-jonat" title="📤 Yulduz jo'natish" hint="Nechta yulduz jo'natishni yozing — bir martalik kod chiqadi. Do'stingiz uni «Sovg'ani olish» ga kiritadi.">
           <form className="star-send" onSubmit={sendTo}>
-            <label className="ctrl">
-              <span className="ctrl-label">Kimga</span>
-              <input value={sendTarget} onChange={(e) => setSendTarget(e.target.value)} placeholder="@username yoki telefon raqami" autoCapitalize="none" autoCorrect="off" />
-            </label>
             <label className="ctrl">
               <span className="ctrl-label">
                 Nechta <em className={sendAmount !== "" && Number(sendAmount) < sendMin ? "ctrl-bad" : "ctrl-opt"}>eng kami {sendMin} ⭐</em>
               </span>
               <input type="number" inputMode="numeric" min={sendMin} max={stars.balance} value={sendAmount} onChange={(e) => setSendAmount(e.target.value)} placeholder={`masalan: ${sendMin}`} />
             </label>
-            <button type="submit" className="primary star-send-btn" disabled={busy || !sendTarget.trim() || !(Number(sendAmount) >= sendMin) || Number(sendAmount) > stars.balance}>
-              📤 Jo'natish
+            <button type="submit" className="primary star-send-btn" disabled={busy || !(Number(sendAmount) >= sendMin) || Number(sendAmount) > stars.balance}>
+              🔑 Kod yaratish
             </button>
           </form>
-          <p className="hint">U bizning foydalanuvchimiz bo'lishi kerak (botga kirgan). Kuniga {stars.send.perDay} marta va jami {stars.send.starsPerDay} ⭐ gacha. Jo'natilgan yulduz qaytarilmaydi.</p>
+          {open.filter((g) => g.plan === "stars").map(codeBox)}
+          <p className="hint">Kodni kim birinchi kiritsa, yulduz o'shanga tushadi — faqat o'sha odamga yuboring. Ishlatilmagan kodni bekor qilsangiz, yulduz qaytadi. Kuniga {stars.send.perDay} marta va jami {stars.send.starsPerDay} ⭐ gacha.</p>
           {noteAt("jonat")}
         </Section>
       )}

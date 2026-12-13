@@ -56,11 +56,11 @@ test("yulduz so'rovlari ma'lumotni so'rov tanasida yuboradi (2026-12-13: «FOR-M
   await api.redeemStarCode("FOR-ME-ONCE");
   await api.buyWithStars("pro", "week");
   await api.giftWithStars("max", "month", "@ali");
-  await api.sendStars("@ali", 10);
+  await api.sendStars(10);
   assert.deepEqual(sent, [
     ["/pub/me/stars/redeem", { code: "FOR-ME-ONCE" }],
     ["/pub/me/stars/buy", { plan: "pro", period: "week" }],
     ["/pub/me/stars/gift", { plan: "max", period: "month", to: "@ali" }],
-    ["/pub/me/stars/send", { to: "@ali", amount: 10 }],
+    ["/pub/me/stars/send", { amount: 10 }],
   ]);
 });
