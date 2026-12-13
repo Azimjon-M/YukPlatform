@@ -38,7 +38,8 @@ export function StarsPage({ stars, setStars, focus, onMe }) {
     return () => clearTimeout(timer);
   }, [focus]);
 
-  async function run(work, done) {
+  // at — natija xabari qaysi bo'limda chiqadi: "obuna" | "kod" | "jonat"
+  async function run(work, done, at = "obuna") {
     if (busy) return;
     setBusy(true);
     setNote(null);
@@ -46,10 +47,10 @@ export function StarsPage({ stars, setStars, focus, onMe }) {
       const answer = await work();
       setStars(answer.stars);
       if (answer.me) onMe?.(answer.me);
-      setNote({ ok: true, text: done(answer.result) });
+      setNote({ ok: true, text: done(answer.result), at });
       return answer.result;
     } catch (error) {
-      setNote({ ok: false, text: error.message });
+      setNote({ ok: false, text: error.message, at });
     } finally {
       setBusy(false);
     }
@@ -77,7 +78,7 @@ export function StarsPage({ stars, setStars, focus, onMe }) {
     const target = sendTarget.trim();
     if (!target || !(amount >= sendMin)) return;
     if (!(await confirmAction(`${target} ga ${amount} ⭐ jo'natasizmi? Qaytarib bo'lmaydi.`))) return;
-    const sent = await run(() => sendStars(target, amount), (r) => `✅ ${r.to ?? target} ga ${r.stars} ⭐ jo'natildi. Qoldi: ${r.balance} ⭐`);
+    const sent = await run(() => sendStars(target, amount), (r) => `✅ ${r.to ?? target} ga ${r.stars} ⭐ jo'natildi. Qoldi: ${r.balance} ⭐`, "jonat");
     if (sent) {
       setSendTarget("");
       setSendAmount("");
@@ -86,7 +87,7 @@ export function StarsPage({ stars, setStars, focus, onMe }) {
   async function redeem(event) {
     event.preventDefault();
     if (!code.trim()) return;
-    const got = await run(() => redeemStarCode(code), (r) => r.stars ? `🎁 Promokod qabul qilindi: +${r.stars} ⭐` : `🎁 Sovg'a qabul qilindi — ${r.plan === "max" ? "Max" : "Pro"} (${r.days} kun)${r.from ? `, ${r.from} dan` : ""}.`);
+    const got = await run(() => redeemStarCode(code), (r) => r.stars ? `🎁 Promokod qabul qilindi: +${r.stars} ⭐` : `🎁 Sovg'a qabul qilindi — ${r.plan === "max" ? "Max" : "Pro"} (${r.days} kun)${r.from ? `, ${r.from} dan` : ""}.`, "kod");
     if (got) setCode("");
   }
   async function cancel(g) {
@@ -110,7 +111,7 @@ export function StarsPage({ stars, setStars, focus, onMe }) {
   const open = stars.gifts.filter((g) => g.state === "open");
   const shareUrl = (g) => `https://t.me/share/url?url=${encodeURIComponent(g.link ?? "")}&text=${encodeURIComponent(`🎁 Sizga Yuk Ekspertda sovg'a! Havolani bosing yoki botga kodni yozing: ${g.text}`)}`;
   const missions = stars.missions ?? [];
-  const noteLine = note && <p className={note.ok ? "hint star-note" : "hint star-note star-error"}>{note.text}</p>;
+  const noteAt = (at) => note?.at === at && <p className={note.ok ? "hint star-note" : "hint star-note star-error"}>{note.text}</p>;
 
   return (
     <>
@@ -209,8 +210,12 @@ export function StarsPage({ stars, setStars, focus, onMe }) {
             </div>
           </div>
         ))}
+        {noteAt("obuna")}
+      </Section>
+
+      {/* Promokod / sovg'a kodi — alohida bo'lim (Azimjon, 2026-12-13) */}
+      <Section id="yulduz-kod" title="🎁 Sovg'ani olish" hint="Sizga promokod yoki sovg'a kodi berishganmi? Shu yerga kiriting.">
         <form onSubmit={redeem}>
-          <p className="hint">Sizga promokod yoki sovg'a kodi berishganmi? Shu yerga kiriting:</p>
           <label className="ctrl star-ctrl">
             <span className="ctrl-label">Promokod</span>
             <input value={code} onChange={(e) => setCode(e.target.value)} placeholder="ABCD-EFGH-JKLM-NPQR" autoCapitalize="characters" autoCorrect="off" />
@@ -221,7 +226,7 @@ export function StarsPage({ stars, setStars, focus, onMe }) {
             </button>
           </div>
         </form>
-        {noteLine}
+        {noteAt("kod")}
       </Section>
 
       {/* Asosiy yo'l — do'st taklif qilish (Azimjon, 2026-12-12: «default qilib do'stni qo'shish … haqida bo'lsin»);
@@ -271,7 +276,7 @@ export function StarsPage({ stars, setStars, focus, onMe }) {
             </button>
           </form>
           <p className="hint">U bizning foydalanuvchimiz bo'lishi kerak (botga kirgan). Kuniga {stars.send.perDay} marta va jami {stars.send.starsPerDay} ⭐ gacha. Jo'natilgan yulduz qaytarilmaydi.</p>
-          {noteLine}
+          {noteAt("jonat")}
         </Section>
       )}
       <Section id="yulduz-tarix" title="🧾 Tarix" hint={stars.history.length ? null : "Hali harakat yo'q."}>
