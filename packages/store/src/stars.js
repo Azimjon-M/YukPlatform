@@ -480,7 +480,7 @@ export function createStarQueries(db, now) {
         offers: offers(),
         giftDays: settings().giftDays,
         cash: settings().cash,
-        history: db.prepare("SELECT id, amount, kind, ref, created_at FROM star_tx WHERE chat_id = ? ORDER BY id DESC LIMIT 20").all(chatId)
+        history: db.prepare("SELECT id, amount, kind, ref, created_at FROM star_tx WHERE chat_id = ? ORDER BY id DESC LIMIT 15").all(chatId)
           .map((r) => ({ id: r.id, amount: r.amount, kind: r.kind, at: r.created_at, ref: r.kind === "buy" ? r.ref : null })),
         gifts: db.prepare("SELECT * FROM star_gifts WHERE from_id = ? ORDER BY created_at DESC LIMIT 20").all(chatId).map(giftRow),
       };

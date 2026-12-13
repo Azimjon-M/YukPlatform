@@ -8,7 +8,7 @@ import { buyWithStars, cancelStarGift, claimStarMission, giftWithStars, redeemSt
 import { InviteCard } from "./InviteCard.jsx";
 import { confirmAction, openLink } from "./telegram.js";
 import { Section } from "./ui.jsx";
-import { historyLine, offerName, buyAmounts, buyBlockText, buyUrl, sumText } from "./stars.js";
+import { historyTime, historyWhat, offerName, buyAmounts, buyBlockText, buyUrl, sumText } from "./stars.js";
 
 export const EARN_ID = "yulduz-yigish";
 
@@ -327,15 +327,23 @@ export function StarsPage({ stars, setStars, focus, onMe }) {
         </Section>
       )}
       <Section id="yulduz-tarix" title="🧾 Tarix" hint={stars.history.length ? null : "Hali harakat yo'q."}>
-        {stars.history.map((h) => (
-          <div className="star-history" key={h.id}>
-            <span>{historyLine(h)}</span>
-            <b className={h.amount > 0 ? "plus" : "minus"}>
-              {h.amount > 0 ? "+" : "−"}
-              {Math.abs(h.amount)} ⭐
-            </b>
+        {/* Oxirgi 15 ta harakat, o'z ichida suriladi — sahifa cho'zilib ketmaydi (Azimjon, 2026-12-13) */}
+        {stars.history.length > 0 && (
+          <div className="star-history-list">
+            {stars.history.slice(0, 15).map((h) => (
+              <div className="star-history" key={h.id}>
+                <span className="star-history-text">
+                  {historyWhat(h)}
+                  <small>{historyTime(h)}</small>
+                </span>
+                <b className={h.amount > 0 ? "plus" : "minus"}>
+                  {h.amount > 0 ? "+" : "−"}
+                  {Math.abs(h.amount)} ⭐
+                </b>
+              </div>
+            ))}
           </div>
-        ))}
+        )}
       </Section>
     </>
   );

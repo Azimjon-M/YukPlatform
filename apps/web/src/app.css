@@ -1850,3 +1850,27 @@ button.primary .btn-wait .spin {
     animation: none;
   }
 }
+
+/* Yulduz tarixi: balandligi cheklangan, o'z ichida suriladi; har qatorda nom va to'liq vaqt */
+.star-history-list {
+  max-height: 318px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  margin-right: -6px;
+  padding-right: 6px;
+}
+.star-history-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.star-history-text small {
+  color: var(--hint);
+  font-size: 12px;
+}
+.star-history b {
+  flex: none;
+  white-space: nowrap;
+}

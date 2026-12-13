@@ -19,6 +19,11 @@ export function historyLine(h) {
   }
   return `${date} · ${what}`;
 }
+// Tarix qatoridagi vaqt: kun.oy.yil, soat:daqiqa (Toshkent) — "13.12.2026, 18:16"
+export const historyTime = (h) =>
+  new Date(h.at).toLocaleString("ru-RU", { timeZone: "Asia/Tashkent", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
+// Tarix qatoridagi nom (sanasiz)
+export const historyWhat = (h) => historyLine(h).replace(/^[^·]*·\s*/, "");
 
 // «🎁 Do'stlarni taklif qiling» izohi (InviteCard.jsx): yulduz rejimi yoki eski «Pro kunlari»
 export function inviteHint(invite) {
