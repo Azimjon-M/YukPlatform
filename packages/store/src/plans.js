@@ -93,14 +93,84 @@ export const effectivePlan = (row, time) => {
   const gift = activeGift(row, time);
   return gift && PLAN_RANK[gift.plan] > PLAN_RANK[own] ? gift.plan : own;
 };
-// Ko'rsatish uchun: { plan, planUntil, planDays, paidPlan, paidUntil, gift } — gift faqat amaldagi obuna sovg'a bo'lganda
+// Ko'rsatish uchun: { plan, planUntil, planDays, paidPlan, paidUntil, gift, next } — gift faqat amaldagi obuna sovg'a bo'lganda;
+// next — navbatda kutayotgan kichikroq obuna (stackPlan): { plan, until } | null
 export const planView = (row, time) => {
   const own = paidPlan(row, time);
   const paidUntil = own === "free" ? null : (row.plan_until ?? null);
   const gift = activeGift(row, time);
-  if (gift && PLAN_RANK[gift.plan] > PLAN_RANK[own]) return { plan: gift.plan, planUntil: gift.until, planDays: null, paidPlan: own, paidUntil, gift };
-  return { plan: own, planUntil: paidUntil, planDays: own === "free" || row.plan_until == null ? null : (row.plan_days ?? null), paidPlan: own, paidUntil, gift: null };
+  if (gift && PLAN_RANK[gift.plan] > PLAN_RANK[own]) {
+    const next = own !== "free" && (paidUntil == null || paidUntil > gift.until) ? { plan: own, until: paidUntil } : null;
+    return { plan: gift.plan, planUntil: gift.until, planDays: null, paidPlan: own, paidUntil, gift, next };
+  }
+  const next = gift && own !== "free" && paidUntil != null && PLAN_RANK[gift.plan] < PLAN_RANK[own] && gift.until > paidUntil ? { plan: gift.plan, until: gift.until } : null;
+  return { plan: own, planUntil: paidUntil, planDays: own === "free" || row.plan_until == null ? null : (row.plan_days ?? null), paidPlan: own, paidUntil, gift: null, next };
 };
+
+// OBUNALAR NAVBATI (Azimjon, 2026-12-13: «Pro va Max birga bo'lsa qanday bo'ladi?» → «ikkalasini ham qil»). Odamda ikkita
+// «uya» bor: o'ziniki (plan / plan_until) va ikkinchisi (gift_plan / gift_until). Qoidalar — hamma yo'l uchun bitta
+// (yulduz, sovg'a kodi, naqd to'lov, aksiya sovg'asi):
+//   • bir xil obuna — muddatiga qo'shiladi (3 × 30 kun = 90 kun, uzluksiz);
+//   • kattasi (Max) doim birinchi ishlaydi; kichigi (Pro) o'chmaydi va KUNLARI O'TMAYDI — Max tugagach davom etadi.
+//     Buning uchun kichik obunaning tugash sanasi katta obunaga qo'shilgan kunlar qadar suriladi;
+//   • kattasi ishlab turganda kichigi olinsa — rad etilmaydi, navbatga qo'yiladi (kattasidan keyin boshlanadi);
+//   • muddatsiz obuna ustiga o'shani yoki kichigini qo'shib bo'lmaydi ("forever" / "higher").
+// row — { plan, plan_until, gift_plan, gift_until }. → { plan, planUntil, giftPlan, giftUntil, until, slot, startsAt } | { error }
+// (until — olingan obunaning tugashi; startsAt — u qachon ishlay boshlaydi: hozir yoki kattasi tugagach)
+export function stackPlan(row, want, days, time) {
+  const add = days * DAY;
+  let own = paidPlan(row, time);
+  let ownUntil = own === "free" ? null : (row.plan_until ?? null); // own !== "free" va null — muddatsiz
+  let gift = activeGift(row, time);
+  // Ikkala uyada bir xil obuna (eski yozuvlar) — bittaga birlashtiriladi
+  if (gift && gift.plan === own) {
+    if (ownUntil != null) ownUntil = Math.max(ownUntil, gift.until);
+    gift = null;
+  }
+  const done = (until, slot) => ({ plan: own, planUntil: own === "free" ? null : ownUntil, giftPlan: gift?.plan ?? null, giftUntil: gift?.until ?? null, until, slot, startsAt: Math.max(time, until - add) });
+  if (own === want) {
+    if (ownUntil == null) return { error: "forever" };
+    if (gift && PLAN_RANK[gift.plan] > PLAN_RANK[want]) ownUntil = Math.max(ownUntil, gift.until) + add; // kattasi ikkinchi uyada — undan keyin
+    else {
+      ownUntil = Math.max(ownUntil, time) + add;
+      if (gift) gift = { plan: gift.plan, until: gift.until + add }; // navbatdagi kichigi suriladi
+    }
+    return done(ownUntil, "own");
+  }
+  if (gift?.plan === want) {
+    if (PLAN_RANK[own] > PLAN_RANK[want]) {
+      if (ownUntil == null) return { error: "higher" };
+      gift = { plan: want, until: Math.max(gift.until, ownUntil) + add };
+    } else {
+      gift = { plan: want, until: Math.max(gift.until, time) + add };
+      if (own !== "free" && ownUntil != null) ownUntil += add; // o'z (kichik) obunasi kutadi
+    }
+    return done(gift.until, "gift");
+  }
+  if (own === "free") {
+    own = want;
+    if (gift && PLAN_RANK[gift.plan] > PLAN_RANK[want]) ownUntil = gift.until + add;
+    else {
+      ownUntil = time + add;
+      if (gift) gift = { plan: gift.plan, until: gift.until + add };
+    }
+    return done(ownUntil, "own");
+  }
+  if (gift) return { error: "higher" }; // uchinchi xil obuna uchun joy yo'q (hozir faqat Pro va Max bor — bo'lmaydi)
+  if (PLAN_RANK[own] > PLAN_RANK[want]) {
+    if (ownUntil == null) return { error: "higher" };
+    gift = { plan: want, until: ownUntil + add };
+  } else {
+    gift = { plan: want, until: time + add };
+    if (ownUntil != null) ownUntil += add;
+  }
+  return done(gift.until, "gift");
+}
+// stackPlan natijasini bazaga yozish (plan_days — faqat o'z uyasiga yangi muddat yozilganda)
+export function applyStack(db, chatId, s, days, time) {
+  db.prepare("UPDATE drivers SET plan = ?, plan_until = ?, gift_plan = ?, gift_until = ?, updated_at = ? WHERE chat_id = ?").run(s.plan, s.planUntil, s.giftPlan, s.giftUntil, time, chatId);
+  if (s.slot === "own") db.prepare("UPDATE drivers SET plan_days = ? WHERE chat_id = ?").run(days, chatId);
+}
 
 export function migratePlans(db) {
   const columns = db.prepare("PRAGMA table_info(drivers)").all().map((c) => c.name);
@@ -134,6 +204,9 @@ export function migratePlans(db) {
   if (!pay.includes("sure")) db.exec("ALTER TABLE payments ADD COLUMN sure INTEGER"); // yordamchi chekni ishonchli dedimi (1 / 0; eski qatorlarda NULL)
   if (!pay.includes("stars")) db.exec("ALTER TABLE payments ADD COLUMN stars INTEGER"); // yulduz xaridi (plan = 'stars'); NULL — obuna to'lovi
   if (!pay.includes("promo_code")) db.exec("ALTER TABLE payments ADD COLUMN promo_code TEXT"); // shu kod narxi bilan to'langan
+  // held to'lov rad etilsa ikkinchi uya (gift_*) ham qaytariladi — stackPlan uni ham o'zgartiradi. prev_gift_saved = 1 — saqlangan
+  for (const [col, type] of [["prev_gift_plan", "TEXT"], ["prev_gift_until", "INTEGER"], ["prev_gift_saved", "INTEGER"]])
+    if (!pay.includes(col)) db.exec(`ALTER TABLE payments ADD COLUMN ${col} ${type}`);
   // Avvaldan berilgan muddatli obunalar (plan_days ustuni bo'lmagan): oxirgi tasdiqlangan / held to'lov kunini yozish
   db.exec(`UPDATE drivers SET plan_days = (
     SELECT p.days FROM payments p
@@ -178,6 +251,17 @@ export function createPlanQueries(db, now) {
     db
       .prepare("UPDATE drivers SET plan = ?, plan_until = ?, plan_days = ?, updated_at = ? WHERE chat_id = ?")
       .run(plan, until, plan === "free" || until == null ? null : (days ?? null), now(), chatId);
+  // To'langan obunani berish — navbat qoidasi bilan (stackPlan): mavjud obuna o'chmaydi. Muddatsiz obunasi bor — tegilmaydi
+  const grantPaid = (chatId, user, plan, days, time) => {
+    const s = stackPlan(user, plan, days, time);
+    if (!s.error) applyStack(db, chatId, s, days, time);
+    return s;
+  };
+  // held to'lov rad etildi / muddati o'tdi: to'lovdan oldingi holat qaytariladi (ikkala uya)
+  const restorePaid = (p) => {
+    setPlan(p.chat_id, p.prev_plan ?? "free", p.prev_until ?? null);
+    if (p.prev_gift_saved) db.prepare("UPDATE drivers SET gift_plan = ?, gift_until = ? WHERE chat_id = ?").run(p.prev_gift_plan ?? null, p.prev_gift_until ?? null, p.chat_id);
+  };
   // Odatdagi (egasi belgilagan) narxlar
   const base = () => {
     try {
@@ -249,7 +333,8 @@ export function createPlanQueries(db, now) {
         .lastInsertRowid;
       if (app) db.prepare("UPDATE payments SET pay_app = ? WHERE id = ?").run(String(app).slice(0, 40), Number(id));
       db.prepare("UPDATE payments SET sure = ? WHERE id = ?").run(sure ? 1 : 0, Number(id));
-      if (held) setPlan(chatId, plan, this.planEnd(user, plan, days, time), days);
+      db.prepare("UPDATE payments SET prev_gift_plan = ?, prev_gift_until = ?, prev_gift_saved = 1 WHERE id = ?").run(user.gift_plan ?? null, user.gift_until ?? null, Number(id));
+      if (held) grantPaid(chatId, user, plan, days, time);
       // Promokod: shu to'lov kodsiz narxga yetmagan-u kod narxiga yetgan bo'lsa — kod shu to'lovga «ishlatildi»
       // (to'lov rad etilsa yoki muddati o'tsa, kod yana ishlaydi — promos.js CODE_SPENT_SQL)
       const codeName = current.discount?.code ?? null;
@@ -291,9 +376,8 @@ export function createPlanQueries(db, now) {
     // Yangi muddat oxiri: shu obuna hali amalda bo'lsa — ustiga qo'shiladi. Xuddi shu obuna SOVG'A sifatida turgan bo'lsa —
     // pulli muddat sovg'a tugagandan boshlanadi (sovg'a paytida to'lagan odam sovg'a kunlarini yo'qotmasin)
     planEnd(user, plan, days, time = now()) {
-      const own = user.plan === plan && user.plan_until != null && user.plan_until > time ? user.plan_until : time;
-      const gift = activeGift(user, time);
-      return Math.max(own, gift?.plan === plan ? gift.until : time) + days * DAY;
+      const s = stackPlan(user, plan, days, time);
+      return s.error ? null : s.until;
     },
 
     // Egasining qarori. → yangilangan to'lov | null (topilmadi yoki allaqachon hal qilingan: confirmed / rejected)
@@ -320,10 +404,10 @@ export function createPlanQueries(db, now) {
         // asked / lapsed — obuna shu paytda yoqiladi; held — allaqachon yoqilgan
         if (p.status !== "held") {
           const user = db.prepare("SELECT plan, plan_until, gift_plan, gift_until FROM drivers WHERE chat_id = ?").get(p.chat_id);
-          if (user) setPlan(p.chat_id, p.plan, this.planEnd(user, p.plan, p.days, time), p.days);
+          if (user) grantPaid(p.chat_id, user, p.plan, p.days, time);
         }
       } else if (p.status === "held") {
-        setPlan(p.chat_id, p.prev_plan ?? "free", p.prev_until ?? null);
+        restorePaid(p);
       }
       db.prepare("UPDATE payments SET status = ?, decided_at = ?, reason = ? WHERE id = ?").run(ok ? "confirmed" : "rejected", time, reason ? String(reason).slice(0, 500) : null, id);
       // Bu odamni kimdir taklif qilgan bo'lsa — taklif qiluvchiga bir martalik mukofot (referrals.js)
@@ -338,7 +422,7 @@ export function createPlanQueries(db, now) {
       const time = now();
       const rows = db.prepare("SELECT * FROM payments WHERE status = 'held' AND hold_until IS NOT NULL AND hold_until <= ?").all(time);
       for (const p of rows) {
-        setPlan(p.chat_id, p.prev_plan ?? "free", p.prev_until ?? null);
+        restorePaid(p);
         db.prepare("UPDATE payments SET status = 'lapsed', decided_at = ? WHERE id = ?").run(time, p.id);
       }
       return rows.map((p) => get(p.id));

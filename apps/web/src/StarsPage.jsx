@@ -60,7 +60,7 @@ export function GiftModal({ prize, onClose }) {
         </p>
         <p className="gift-what">{isStars ? `+${prize.stars} ⭐` : `${prize.plan === "max" ? "💎 Max" : "⭐ Pro"} · ${prize.days} kun`}</p>
         <p className="hint">
-          {isStars ? `Yulduzlar hisobingizga tushdi. Balansingiz: ${prize.balance} ⭐` : until ? `Obunangiz ${until} gacha yoqildi.` : "Obunangiz yoqildi."}
+          {isStars ? `Yulduzlar hisobingizga tushdi. Balansingiz: ${prize.balance} ⭐` : prize.waits ? `Navbatga qo'shildi: hozirgi kattaroq obunangiz tugagach boshlanadi${until ? ` va ${until} gacha ishlaydi` : ""}.` : until ? `Obunangiz ${until} gacha yoqildi.` : "Obunangiz yoqildi."}
         </p>
         <button type="button" className="primary gift-ok" onClick={onClose}>
           Zo'r, rahmat!
@@ -118,7 +118,7 @@ export function StarsPage({ stars, setStars, focus, onMe }) {
   }
   async function buy(offer) {
     if (!(await confirmAction(`${offerName(offer)} — ${offer.stars} ⭐. Olasizmi?`))) return;
-    await run(() => buyWithStars(offer.plan, offer.period), (r) => `✅ ${offerName(offer)} yoqildi. Qoldi: ${r.balance} ⭐`, "obuna", `buy:${offer.plan}:${offer.period}`);
+    await run(() => buyWithStars(offer.plan, offer.period), (r) => (r.waits ? `✅ ${offerName(offer)} navbatga qo'shildi — hozirgi kattaroq obunangiz tugagach boshlanadi. Qoldi: ${r.balance} ⭐` : `✅ ${offerName(offer)} yoqildi. Qoldi: ${r.balance} ⭐`), "obuna", `buy:${offer.plan}:${offer.period}`);
   }
   // Obunani sovg'a qilish — faqat kod orqali (Azimjon, 2026-12-13: «@username va telefon joyini olib tashla, faqat kod yaratish qolsin»)
   async function sendGift() {

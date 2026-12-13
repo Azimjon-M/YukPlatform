@@ -51,11 +51,18 @@ test("yulduz: obuna sotib olish — balans, narx, muddat ustiga qo'shiladi; yetm
   assert.deepEqual([second.until, second.balance], [now() + 14 * DAY, 2], "ustiga qo'shildi");
   assert.equal(store.buyWithStars(1, "pro", "year").error, "offer", "narxi yo'q — sotilmaydi");
   assert.equal(store.getDriver(1).plan, "pro");
-  // Max'i bor odam Pro ololmaydi — yulduz yechilmaydi
+  // Max'i bor odam Pro olsa — rad etilmaydi, navbatga qo'yiladi: Max tugagach boshlanadi (2026-12-13)
   store.saveDriver(2, { plan: "max", planUntil: now() + 30 * DAY, why: "admin" });
   store.addStars(2, 10, "admin");
-  assert.equal(store.buyWithStars(2, "pro", "week").error, "higher");
-  assert.equal(store.starBalance(2), 10);
+  const queued = store.buyWithStars(2, "pro", "week");
+  assert.deepEqual([queued.ok, queued.waits, queued.startsAt, queued.until, queued.balance], [true, true, now() + 30 * DAY, now() + 37 * DAY, 5]);
+  const two = store.getDriver(2);
+  assert.deepEqual([two.plan, two.planUntil, two.next], ["max", now() + 30 * DAY, { plan: "pro", until: now() + 37 * DAY }]);
+  // Muddatsiz Max'i bor odamga Pro kerak emas — yulduz yechilmaydi
+  store.saveDriver(3, { plan: "max", planUntil: null, why: "admin" });
+  store.addStars(3, 10, "admin");
+  assert.equal(store.buyWithStars(3, "pro", "week").error, "higher");
+  assert.equal(store.starBalance(3), 10);
 });
 
 test("yulduz: sovg'a kodi — 16 belgi, bir marta, o'ziga emas; bekor qilinsa yoki muddati o'tsa yulduz qaytadi", () => {
@@ -112,7 +119,8 @@ test("yulduz: @username yoki telefon bo'yicha sovg'a; Pro'si bor odamga Max — 
   const c = store.giftStarsTo(1, "max", "week", "vali_uz");
   assert.equal(c.ok, true);
   const vali = store.getDriver(2);
-  assert.deepEqual([vali.plan, vali.paidPlan, vali.paidUntil], ["max", "pro", now() + 7 * DAY]);
+  // …va Max ishlab turgan 7 kunda Pro kunlari o'tmaydi: Pro tugashi 7 kunga suriladi (navbat qoidasi, 2026-12-13)
+  assert.deepEqual([vali.plan, vali.planUntil, vali.paidPlan, vali.paidUntil], ["max", now() + 7 * DAY, "pro", now() + 14 * DAY]);
 });
 
 test("missiyalar: o'zi tekshiriladi va bir marta beriladi; havola missiyasi — bosilganda; o'chirilgani ko'rinmaydi", () => {
@@ -362,4 +370,34 @@ test("yulduz jo'natish — kod orqali (2026-12-13): yechiladi, kodni kiritgan ol
   assert.equal(store.createStarCode(1, 10).error, "send_limit", "kuniga 5 ta");
   tick(25 * 60 * 60 * 1000);
   assert.equal(store.createStarCode(1, 10).ok, true);
+});
+
+test("obunalar navbati (2026-12-13): bir xili qo'shiladi; kattasi birinchi, kichigi kutadi va kunlari o'tmaydi; naqd to'lov ham shunday", () => {
+  let time = 1_800_000_000_000;
+  const store = openStore({ file: ":memory:", now: () => time });
+  for (const id of [1, 2, 3, 4]) store.saveDriver(id, { name: `U${id}`, phone: `+99890000000${id}` });
+  store.setPlanSettings({ prices: { pro: 49_000, max: 119_000 } });
+  // 1) Uchta 30 kunlik Max — 90 kun uzluksiz
+  for (let i = 0; i < 3; i++) store.decidePayment(store.claimPayment({ chatId: 1, plan: "max", amount: 119_000 }).payment.id, true);
+  assert.deepEqual([store.getDriver(1).plan, store.getDriver(1).planUntil], ["max", time + 90 * DAY]);
+  // 2) Pro (30 kun) bor, naqdga Max (30 kun) oldi: Pro o'chmaydi, Max tugagach to'liq 30 kuni bilan davom etadi
+  store.decidePayment(store.claimPayment({ chatId: 2, plan: "pro", amount: 49_000 }).payment.id, true);
+  store.decidePayment(store.claimPayment({ chatId: 2, plan: "max", amount: 119_000 }).payment.id, true);
+  let u = store.getDriver(2);
+  assert.deepEqual([u.plan, u.planUntil, u.next], ["max", time + 30 * DAY, { plan: "pro", until: time + 60 * DAY }]);
+  time += 31 * DAY;
+  u = store.getDriver(2);
+  assert.deepEqual([u.plan, u.planUntil, u.next], ["pro", time - DAY + 30 * DAY, null], "Max tugadi — Pro qolgan 29 kuni bilan");
+  // 3) Max bor, naqdga Pro oldi: Max o'chmaydi, Pro navbatga turadi; yana Max olsa — Pro yana suriladi
+  store.decidePayment(store.claimPayment({ chatId: 3, plan: "max", amount: 119_000 }).payment.id, true);
+  store.decidePayment(store.claimPayment({ chatId: 3, plan: "pro", amount: 49_000 }).payment.id, true);
+  u = store.getDriver(3);
+  assert.deepEqual([u.plan, u.planUntil, u.next], ["max", time + 30 * DAY, { plan: "pro", until: time + 60 * DAY }]);
+  store.decidePayment(store.claimPayment({ chatId: 3, plan: "max", amount: 119_000 }).payment.id, true);
+  u = store.getDriver(3);
+  assert.deepEqual([u.plan, u.planUntil, u.next], ["max", time + 60 * DAY, { plan: "pro", until: time + 90 * DAY }]);
+  // 4) Muddatsiz Max ustiga naqd Pro — obunaga tegilmaydi (avval Pro'ga tushirib yuborardi)
+  store.saveDriver(4, { plan: "max", planUntil: null, why: "admin" });
+  store.decidePayment(store.claimPayment({ chatId: 4, plan: "pro", amount: 49_000 }).payment.id, true);
+  assert.deepEqual([store.getDriver(4).plan, store.getDriver(4).planUntil], ["max", null]);
 });

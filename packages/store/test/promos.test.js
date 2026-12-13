@@ -98,7 +98,7 @@ test("chegirma: faqat o'z vaqtida amaldagi narxni tushiradi; chek chegirmali sum
   assert.equal(store.planSettings().prices.pro, 49_000, "tugadi");
 });
 
-test("sovg'a Max alohida turadi: Free → Max; Pro'si bor odamning Pro muddati o'zgarmaydi, sovg'a tugagach Pro davom etadi", () => {
+test("sovg'a Max alohida turadi: Free → Max; Pro'si bor odamning Pro kunlari sovg'a paytida o'tmaydi, sovg'a tugagach Pro davom etadi", () => {
   const { store, now, advance } = setup();
   store.claimPayment({ chatId: 2, plan: "pro", amount: 49_000, sure: true });
   const proUntil = store.getDriver(2).planUntil;
@@ -109,12 +109,14 @@ test("sovg'a Max alohida turadi: Free → Max; Pro'si bor odamning Pro muddati o
   assert.equal(store.getDriver(1).plan, "max");
   assert.deepEqual(store.claimPromoSend(promo.id, 2), { plan: "max", until: giftUntil, keeps: "pro" });
   const during = store.getDriver(2);
-  assert.deepEqual([during.plan, during.planUntil, during.paidPlan, during.paidUntil, during.gift], ["max", giftUntil, "pro", proUntil, { plan: "max", until: giftUntil }]);
+  // Navbat qoidasi (2026-12-13): Max ishlab turgan 3 kunda Pro kunlari o'tmaydi — Pro tugashi 3 kunga surildi
+  assert.deepEqual([during.plan, during.planUntil, during.paidPlan, during.paidUntil, during.gift], ["max", giftUntil, "pro", proUntil + 3 * DAY, { plan: "max", until: giftUntil }]);
+  assert.deepEqual(during.next, { plan: "pro", until: proUntil + 3 * DAY }, "navbatda kutayotgan obuna ko'rinadi");
   // sovg'a paytida Max sotib olsa — pulli Max sovg'a tugagandan boshlanadi
   assert.equal(store.planEnd({ plan: "free", plan_until: null, gift_plan: "max", gift_until: giftUntil }, "max", 30), giftUntil + 30 * DAY);
   advance(4 * DAY);
   const after = store.getDriver(2);
-  assert.deepEqual([after.plan, after.planUntil, after.gift], ["pro", proUntil, null], "sovg'a tugadi — o'z Pro'si o'z muddati bilan");
+  assert.deepEqual([after.plan, after.planUntil, after.gift], ["pro", proUntil + 3 * DAY, null], "sovg'a tugadi — o'z Pro'si to'liq kunlari bilan davom etadi");
   assert.equal(store.getDriver(1).plan, "free");
   assert.equal(store.savePromo(base(now() + HOUR, { kind: "gift", giftDays: 3 })).promo.giftPlan, "pro", "tanlanmasa — Pro");
 });

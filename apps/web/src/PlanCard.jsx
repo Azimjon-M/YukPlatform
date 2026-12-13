@@ -53,6 +53,13 @@ export function PlanCard({ me }) {
         </div>
         <p className="hint">{PLAN_SUMMARY[plan]}</p>
         {paid && <p className="hint">Guruh tanlash limiti: {maxSources} ta · 24/7 yordamchi.</p>}
+        {/* Navbatdagi obuna (2026-12-13): kattasi tugagach kichigi qolgan kunlari bilan davom etadi */}
+        {paid && me?.planNext && (
+          <p className="hint">
+            ⏭ Keyin: <b>{PLANS[me.planNext.plan]?.icon ?? ""} {PLANS[me.planNext.plan]?.name ?? me.planNext.plan}</b>
+            {me.planNext.until ? ` — ${formatPlanUntil(me.planNext.until) ?? ""}` : " — muddatsiz"}. Hozirgi obuna tugagach o'zi boshlanadi.
+          </p>
+        )}
       </div>
 
       {plan === "free" && (

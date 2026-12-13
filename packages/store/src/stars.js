@@ -18,7 +18,7 @@
 // KATTAROQ yoki shu obuna muddatsiz — berilmaydi (yulduz yechilmaydi, kod saqlanib qoladi).
 import { randomBytes } from "node:crypto";
 import { typedPhone } from "@yuk/shared";
-import { PAID_PLANS, PLAN_RANK, WEEK_DAYS, YEAR_DAYS, activeGift, paidPlan } from "./plans.js";
+import { PAID_PLANS, WEEK_DAYS, YEAR_DAYS, applyStack, stackPlan } from "./plans.js";
 
 const DAY = 24 * 60 * 60 * 1000;
 const SETTINGS_KEY = "star_settings";
@@ -111,7 +111,7 @@ export const STAR_GUARD = { windowMs: 60 * 60 * 1000, code: 8, lookup: 10 };
 // who: "me" (o'ziga olyapti / kod ishlatyapti) | "them" (birovga sovg'a qilyapti)
 export function starErrorText(result, who = "me") {
   if (result.error === "balance") return `Yulduz yetmaydi — yana ${result.need} ⭐ kerak. Do'stlaringizni taklif qilib yig'ing.`;
-  if (result.error === "higher") return who === "me" ? "Sizda bundan kattaroq obuna bor — bu obuna kerak emas. Yulduz yechilmadi, kod ham saqlanib qoldi." : "Bu odamda bundan kattaroq obuna bor — sovg'a berilmadi, yulduz yechilmadi.";
+  if (result.error === "higher") return who === "me" ? "Sizda bundan kattaroq obuna muddatsiz bor — bu obuna kerak emas. Yulduz yechilmadi, kod ham saqlanib qoldi." : "Bu odamda bundan kattaroq obuna muddatsiz bor — sovg'a berilmadi, yulduz yechilmadi.";
   if (result.error === "forever") return who === "me" ? "Sizda shu obuna muddatsiz bor — qo'shimcha kun kerak emas. Yulduz yechilmadi, kod ham saqlanib qoldi." : "Bu odamda shu obuna muddatsiz bor — sovg'a berilmadi, yulduz yechilmadi.";
   return ERRORS[result.error] ?? "Bajarilmadi. Birozdan keyin qayta urinib ko'ring.";
 }
@@ -246,30 +246,16 @@ export function createStarQueries(db, now) {
   const userRow = (chatId) => db.prepare("SELECT chat_id, name, username, plan, plan_until, gift_plan, gift_until, deleted_at FROM drivers WHERE chat_id = ?").get(chatId);
   const nameOf = (user) => user?.name || (user?.username ? `@${user.username}` : null);
 
-  // Obunani shu odamga berish mumkinmi va qanday. → { how: "own" | "gift", until } | { error: "higher" | "forever" }
-  function plan(user, want, days, time) {
-    const own = paidPlan(user, time);
-    const gift = activeGift(user, time);
-    if (PLAN_RANK[own] > PLAN_RANK[want]) return { error: "higher" };
-    if (own === want && user.plan_until == null) return { error: "forever" };
-    if (PLAN_RANK[want] > PLAN_RANK[own] && own !== "free") {
-      if (gift && PLAN_RANK[gift.plan] > PLAN_RANK[want]) return { error: "higher" };
-      return { how: "gift", until: (gift?.plan === want ? gift.until : time) + days * DAY };
-    }
-    // Free yoki o'sha obuna: o'z muddatiga qo'shiladi; xuddi shu obuna sovg'a bo'lib turgan bo'lsa — sovg'adan keyin boshlanadi
-    const ownEnd = own === want && user.plan_until > time ? user.plan_until : time;
-    const giftEnd = gift?.plan === want ? gift.until : time;
-    return { how: "own", until: Math.max(ownEnd, giftEnd) + days * DAY };
-  }
+  // Obunani berish — navbat qoidasi bilan (plans.js stackPlan): bir xili qo'shiladi, kattasi birinchi ishlaydi, kichigi kutadi.
+  // → { plan, days, until, startsAt, waits } | { error: "no_user" | "higher" | "forever" } (waits — kattasi tugagach boshlanadi)
   function grant(chatId, want, days, time) {
     const user = userRow(chatId);
     if (!user || user.deleted_at != null) return { error: "no_user" };
-    const made = plan(user, want, days, time);
+    const made = stackPlan(user, want, days, time);
     if (made.error) return made;
-    if (made.how === "gift") db.prepare("UPDATE drivers SET gift_plan = ?, gift_until = ?, updated_at = ? WHERE chat_id = ?").run(want, made.until, time, chatId);
-    else db.prepare("UPDATE drivers SET plan = ?, plan_until = ?, plan_days = ?, updated_at = ? WHERE chat_id = ?").run(want, made.until, days, time, chatId);
+    applyStack(db, chatId, made, days, time);
     db.prepare("INSERT INTO user_events (chat_id, type, detail, at) VALUES (?, 'stars_plan', ?, ?)").run(chatId, JSON.stringify({ plan: want, days, until: made.until }), time);
-    return { plan: want, days, until: made.until };
+    return { plan: want, days, until: made.until, startsAt: made.startsAt, waits: made.startsAt > time };
   }
 
   // Muddati o'tgan, ishlatilmagan kodlar: yulduzlar egasiga qaytadi

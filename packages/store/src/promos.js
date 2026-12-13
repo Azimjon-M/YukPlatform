@@ -287,8 +287,11 @@ export function createPromoQueries(db, now, notBanned = "1") {
     if (PLAN_RANK[want] > PLAN_RANK[active] && !(gift && PLAN_RANK[gift.plan] > PLAN_RANK[want])) {
       // Sovg'a o'z obunasidan kattaroq (Free → Pro / Max, Pro → Max): ALOHIDA turadi — o'z obunasi va muddatiga
       // tegilmaydi (plans.js activeGift). Xuddi shu sovg'asi hali tugamagan bo'lsa — ustiga qo'shiladi
+      // 2026-12-13 (navbat qoidasi, plans.js stackPlan): sovg'a ishlab turgan kunlarda o'z (kichik) obunasining kunlari
+      // O'TMAYDI — uning tugash sanasi sovg'a kunlari qadar suriladi (muddatsiz bo'lsa — tegilmaydi)
       const until = (gift?.plan === want ? gift.until : time) + days * DAY;
       db.prepare("UPDATE drivers SET gift_plan = ?, gift_until = ?, updated_at = ? WHERE chat_id = ?").run(want, until, time, chatId);
+      if (active !== "free" && user.plan_until != null) db.prepare("UPDATE drivers SET plan_until = ? WHERE chat_id = ?").run(user.plan_until + days * DAY, chatId);
       const keeps = active === "free" ? null : active;
       event({ plan: want, until, keeps });
       return { plan: want, until, keeps, applied: true };

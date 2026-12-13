@@ -188,7 +188,7 @@ test("config: bot username va doira; CORS va OPTIONS", async () => {
 test("kirish: Mini App initData → token; haydovchi bazaga yoziladi; xato imzo — 401", async () => {
   const { token, me } = await login();
   assert.ok(token);
-  assert.deepEqual(me, { chatId: 555, name: "Ali Valiyev", username: "ali_haydovchi", role: null, plan: "free", planUntil: null, maxSources: 30, maxAllSources: 3, isAdmin: false, profile: null, active: false, appActive: true, phone: null, phoneAt: null, loadPhones: [] });
+  assert.deepEqual(me, { chatId: 555, name: "Ali Valiyev", username: "ali_haydovchi", role: null, plan: "free", planUntil: null, planNext: null, maxSources: 30, maxAllSources: 3, isAdmin: false, profile: null, active: false, appActive: true, phone: null, phoneAt: null, loadPhones: [] });
   assert.equal(store.getDriver(555).name, "Ali Valiyev");
 
   const bad = await call("POST", "/pub/auth", { body: { initData: "user=%7B%22id%22%3A1%7D&auth_date=1&hash=00" } });

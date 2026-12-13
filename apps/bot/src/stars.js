@@ -92,7 +92,7 @@ export function giftCodeScreen(made, botUsername) {
   };
 }
 
-export const boughtText = (r) => `✅ <b>${planDays(r)} yoqildi!</b>\nObuna muddati: ${dateText(r.until)} gacha.\nQoldi: ${r.balance} ⭐`;
+export const boughtText = (r) => (r.waits ? `✅ <b>${planDays(r)} navbatga qo'shildi.</b>\nHozirgi kattaroq obunangiz tugagach (${dateText(r.startsAt)}) boshlanadi va ${dateText(r.until)} gacha ishlaydi.` : `✅ <b>${planDays(r)} yoqildi!</b>\nObuna muddati: ${dateText(r.until)} gacha.`) + `\nQoldi: ${r.balance} ⭐`;
 export const redeemedText = (r) => r.stars ? `🎁 <b>${r.starCode ? "Kod" : "Promokod"} qabul qilindi: +${r.stars} ⭐</b>${r.from ? `\nKimdan: ${r.from}` : ""}\nBalansingiz: ${r.balance} ⭐` : `🎁 <b>Sovg'a qabul qilindi — ${planDays(r)}!</b>${r.from ? `\nKimdan: ${r.from}` : ""}\nObuna muddati: ${dateText(r.until)} gacha.`;
 export const giftedText = (r) => `✅ <b>${r.to ?? "Do'stingiz"}ga ${planDays(r)} sovg'a qilindi!</b>\nUnga bot xabar yozadi.\nQoldi: ${r.balance} ⭐`;
 export const ASK_TARGET = "👤 Kimga sovg'a qilasiz? <b>@username</b> yoki <b>telefon raqamini</b> yozing.\n\nU botimizdan foydalanayotgan bo'lishi kerak. Bekor qilish — /yulduz";

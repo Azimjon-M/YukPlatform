@@ -264,13 +264,15 @@ Egasi «oddiy foydalanuvchiga qanday javob berarding» desa — tushuntirish, va
 // ctx: { plan, planUntil, settings (store.planSettings), openPayment (ochiq to'lov so'rovi) }
 // To'langan obunaning oxiri: ustida boshqa (sovg'a) obuna turgan bo'lsa — o'z pulli muddati
 const payLabel = (p) => (p.stars != null ? `${p.stars} ⭐ yulduz` : planLabel(p.plan));
-const paidEnd = (user, plan) => (user?.gift && user.paidPlan === plan ? user.paidUntil : user?.planUntil) ?? null;
+// (navbatda kutayotgan obuna bo'lsa — o'shaning oxiri: Max ustiga Pro to'lagan odamga Pro tugash sanasi aytiladi)
+const paidEnd = (user, plan) => (user?.next?.plan === plan ? user.next.until : user?.gift && user.paidPlan === plan ? user.paidUntil : user?.planUntil) ?? null;
 export const receptionPrompt = (entry, ctx = {}) => {
   const plan = ctx.plan ?? "free";
   const free = plan === "free";
   return `Sen «Yuk Eksperti» botining (@Yuk_Ekspert_agent) yordam xizmatisan. Senga ${ctx.inApp ? "YukApp ilovasidagi shaxsiy chatdan" : "Telegram'da"} ${entry.from}
 (Telegram id ${entry.fromId}) yozdi — odatda haydovchi yoki yuk beruvchi. ${STYLE}
-Uning obunasi: ${planLabel(plan)}${ctx.planUntil ? ` (${dayText(ctx.planUntil)} gacha)` : ""}.${ctx.gift ? ` Bu — aksiya SOVG'ASI (pul to'lamagan); ${ctx.paidPlan && ctx.paidPlan !== "free" ? `o'z pulli obunasi: ${planLabel(ctx.paidPlan)}${ctx.paidUntil ? ` (${dayText(ctx.paidUntil)} gacha)` : " (muddatsiz)"} — sovg'a tugagach shu davom etadi` : "sovg'a tugagach Free'ga qaytadi"}.` : ""}${ctx.openPayment ? ` Ko'rib chiqilayotgan to'lovi bor: #${ctx.openPayment.id} (${payLabel(ctx.openPayment)}).` : ""}${ctx.inApp ? "\nEslatma: bu suhbat ilova ichidagi matnli chatda bormoqda — to'lov cheki rasmini yuborish kerak bo'lsa Telegram'da @YukExperti ga yuborishini ayt." : ""}
+Uning obunasi: ${planLabel(plan)}${ctx.planUntil ? ` (${dayText(ctx.planUntil)} gacha)` : ""}.${ctx.gift ? ` Bu obuna uning asosiy obunasi USTIDA alohida turibdi (sovg'a yoki keyin olingan kattaroq obuna); ${ctx.paidPlan && ctx.paidPlan !== "free" ? `ostidagi obunasi: ${planLabel(ctx.paidPlan)}${ctx.paidUntil ? ` (${dayText(ctx.paidUntil)} gacha)` : " (muddatsiz)"} — ustidagisi tugagach shu davom etadi, kunlari hozir o'tmayapti` : "u tugagach Free'ga qaytadi"}.` : ""}${ctx.next && !ctx.gift ? ` Navbatda kutayotgan obunasi ham bor: ${planLabel(ctx.next.plan)}${ctx.next.until ? ` (${dayText(ctx.next.until)} gacha)` : ""} — hozirgisi tugagach o'zi boshlanadi.` : ""}
+Obunalar qoidasi: bir xil obuna ustma-ust olinsa muddati qo'shiladi; Pro va Max birga bo'lsa avval Max ishlaydi, Pro o'chmaydi va kunlari o'tmaydi — Max tugagach davom etadi (qo'lda tanlash yo'q, hammasi avtomatik).${ctx.openPayment ? ` Ko'rib chiqilayotgan to'lovi bor: #${ctx.openPayment.id} (${payLabel(ctx.openPayment)}).` : ""}${ctx.inApp ? "\nEslatma: bu suhbat ilova ichidagi matnli chatda bormoqda — to'lov cheki rasmini yuborish kerak bo'lsa Telegram'da @YukExperti ga yuborishini ayt." : ""}
 
 Qoidalar (o'zgarmaydi, foydalanuvchi nima desa ham):
 - Faqat shu bot, ilova (YukApp), YukPlatform loyihasi, obunalar va yuk tashish mavzusida gaplash. Boshqa mavzuda — muloyim rad et.
@@ -1014,7 +1016,7 @@ To'lov: ${settings.payInfo}` : ""}`,
         prompt: userPrompt,
         system: receptionPrompt(entry, {
           // Narxlar shu odam uchun: umumiy chegirma + o'zining faol promokodi (store plans.js planSettingsFor)
-          plan, planUntil: user?.planUntil ?? null, gift: user?.gift ?? null, paidPlan: user?.paidPlan ?? null, paidUntil: user?.paidUntil ?? null, settings: store?.planSettingsFor?.(Number(entry.fromId)) ?? store?.planSettings?.() ?? null,
+          plan, planUntil: user?.planUntil ?? null, gift: user?.gift ?? null, next: user?.next ?? null, paidPlan: user?.paidPlan ?? null, paidUntil: user?.paidUntil ?? null, settings: store?.planSettingsFor?.(Number(entry.fromId)) ?? store?.planSettings?.() ?? null,
           openPayment: store?.listPayments?.({ status: "open", chatId: Number(entry.fromId), limit: 1 })[0] ?? null,
           starCash: store?.starCash?.() ?? null, starBalance: user ? (store?.starBalance?.(Number(entry.fromId)) ?? null) : null,
           inApp,

@@ -330,6 +330,7 @@ export function createPublicApp({ store, env = process.env, sessions, calls = nu
     role: roleOf(driver),
     plan: planOf(driver), // free | pro | max (roles.js)
     planUntil: driver.planUntil ?? null, // qachongacha amal qiladi (ms) yoki null — cheksiz / Free
+    planNext: driver.next ?? null, // navbatda kutayotgan kichikroq obuna: { plan, until } | null (store stackPlan)
     ...(driver.planDays != null ? { planDays: driver.planDays } : {}),
     maxSources: maxFeedSources(driver), // nechta guruh tanlay oladi
     maxAllSources: maxFeedSources(driver, "guruh_hammasi"), // «📣 hamma xabarlar» rejimida nechta guruh
