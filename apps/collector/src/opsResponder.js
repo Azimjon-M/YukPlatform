@@ -846,6 +846,12 @@ export function createResponder({ client, name, ownerId, opsDir, root, audit, gr
         useless: "🎟 Sizda allaqachon muddatsiz obuna bor — bu promokod sizga kerak emas, u sarflanmadi.",
       }[result.error] ?? "🎟 Promokodni qabul qilib bo'lmadi.";
     }
+    // Yulduz promokodi: yulduz shu zahoti hisobiga tushgan
+    if (result.stars) {
+      Promise.resolve().then(() => audit(`[${name}] star promo code ${result.code.code} used by ${entry.fromId}: +${result.stars}`)).catch(() => {});
+      toOwner(`🎟 «${result.code.code}» yulduz promokodini ${entry.from} (id ${entry.fromId}) ishlatdi: +${result.stars} ⭐.`).catch(() => {});
+      return `🎁 «${result.code.code}» promokodi qabul qilindi! Hisobingizga ${result.stars} ⭐ tushdi — balansingiz: ${result.balance} ⭐. Obuna olish: @Yuk_Ekspert_agent da /yulduz.`;
+    }
     // Sovg'a promokodi: obuna shu zahoti berilgan (store activatePromoCode) — to'lov kerak emas
     if (result.gift) {
       Promise.resolve().then(() => audit(`[${name}] gift promo code ${result.code.code} used by ${entry.fromId}: ${result.gift.plan} until ${result.gift.until}`)).catch(() => {});

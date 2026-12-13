@@ -91,7 +91,7 @@ export function userCodeDiscount(db, chatId, time) {
     row = db
       .prepare(
         `SELECT c.code, c.end_at, c.prices FROM promo_code_uses u JOIN promo_codes c ON c.id = u.code_id
-         WHERE u.chat_id = ? AND c.gift_days IS NULL AND c.status = 'on' AND c.start_at <= ? AND (c.end_at IS NULL OR c.end_at > ?) AND NOT ${CODE_SPENT_SQL}
+         WHERE u.chat_id = ? AND c.gift_days IS NULL AND c.stars IS NULL AND c.status = 'on' AND c.start_at <= ? AND (c.end_at IS NULL OR c.end_at > ?) AND NOT ${CODE_SPENT_SQL}
          ORDER BY u.at DESC LIMIT 1`,
       )
       .get(chatId, time, time);
@@ -213,11 +213,17 @@ export function cleanPromoCode(input = {}, base = null, time = Date.now()) {
   const max = input.maxUses == null || input.maxUses === "" ? null : Math.round(Number(input.maxUses));
   if (max != null && (!Number.isFinite(max) || max < 1 || max > 1e6)) return { error: "Nechta odamga — 1 dan katta son yozing yoki bo'sh qoldiring" };
   const note = String(input.note ?? "").trim().slice(0, 200) || null;
+  // Yulduz promokodi: har kishiga bir marta shuncha yulduz
+  if (input.stars != null && input.stars !== "") {
+    const stars = Math.round(Number(input.stars));
+    if (!Number.isFinite(stars) || stars < 1 || stars > 100000) return { error: "Nechta yulduz berilishini yozing (1–100 000)" };
+    return { value: { code, note, prices: cleanPrices({}), startAt, endAt, maxUses: max, giftPlan: null, giftDays: null, stars } };
+  }
   // Sovg'a promokodi: narx emas, obunaning o'zi beriladi (giftDays kun giftPlan)
   if (input.giftDays != null && input.giftDays !== "") {
     const days = Math.round(Number(input.giftDays));
     if (!Number.isFinite(days) || days < 1 || days > 366) return { error: "Sovg'a necha kunligini yozing (1–366)" };
-    return { value: { code, note, prices: cleanPrices({}), startAt, endAt, maxUses: max, giftPlan: input.giftPlan === "max" ? "max" : "pro", giftDays: days } };
+    return { value: { code, note, prices: cleanPrices({}), startAt, endAt, maxUses: max, giftPlan: input.giftPlan === "max" ? "max" : "pro", giftDays: days, stars: null } };
   }
   const prices = cleanPrices(input.prices);
   const set = PRICE_KEYS.filter(([g, p]) => prices[g][p] > 0);
@@ -228,7 +234,7 @@ export function cleanPromoCode(input = {}, base = null, time = Date.now()) {
     if (!normal) return { error: `${name} obunaning odatdagi narxi belgilanmagan — avval «Obuna sozlamalari»da narx qo'ying` };
     if (prices[g][p] >= normal) return { error: `${name}: promokod narxi odatdagidan (${normal}) arzon bo'lishi kerak` };
   }
-  return { value: { code, note, prices, startAt, endAt, maxUses: max, giftPlan: null, giftDays: null } };
+  return { value: { code, note, prices, startAt, endAt, maxUses: max, giftPlan: null, giftDays: null, stars: null } };
 }
 
 const promoRow = (row) =>
@@ -267,7 +273,8 @@ export function createPromoQueries(db, now, notBanned = "1") {
   if (!db.prepare("PRAGMA table_info(promo_sends)").all().some((c) => c.name === "tries")) db.exec("ALTER TABLE promo_sends ADD COLUMN tries INTEGER NOT NULL DEFAULT 0");
   // Sovg'a promokodi (2026-12-12, Azimjon: «faqat bir kishi uchun ishlaydigan 1 oylik Max» yasamoqchi bo'ldi — promokod
   // faqat narx arzonlashtira olardi): gift_days NULL emas — kod narx emas, gift_days kunlik gift_plan obunani o'zi beradi
-  for (const [col, type] of [["gift_plan", "TEXT"], ["gift_days", "INTEGER"]])
+  // stars (2026-12-13, Azimjon: «yulduzni promokod orqali jo'natay»): NULL emas — kod shuncha yulduz beradi (har kishiga bir marta)
+  for (const [col, type] of [["gift_plan", "TEXT"], ["gift_days", "INTEGER"], ["stars", "INTEGER"]])
     if (!db.prepare("PRAGMA table_info(promo_codes)").all().some((c) => c.name === col)) db.exec(`ALTER TABLE promo_codes ADD COLUMN ${col} ${type}`);
 
   // Sovg'a obuna berish (aksiya ham, sovg'a promokodi ham shu orqali). TRANZAKSIYA ICHIDA chaqiriladi.
@@ -306,7 +313,7 @@ export function createPromoQueries(db, now, notBanned = "1") {
   const codeRow = (row, time) => {
     if (!row) return null;
     const state = row.status !== "on" ? "off" : time < row.start_at ? "wait" : row.end_at != null && time >= row.end_at ? "done" : row.max_uses != null && row.activated >= row.max_uses ? "full" : "run";
-    return { id: row.id, code: row.code, note: row.note ?? null, giftDays: row.gift_days ?? null, giftPlan: row.gift_days ? (row.gift_plan === "max" ? "max" : "pro") : null, prices: cleanPrices(parse(row.prices)), startAt: row.start_at, endAt: row.end_at ?? null, maxUses: row.max_uses ?? null, status: row.status, state, activated: row.activated ?? 0, paid: row.paid ?? 0, createdAt: row.created_at };
+    return { id: row.id, code: row.code, note: row.note ?? null, giftDays: row.gift_days ?? null, giftPlan: row.gift_days ? (row.gift_plan === "max" ? "max" : "pro") : null, stars: row.stars ?? null, prices: cleanPrices(parse(row.prices)), startAt: row.start_at, endAt: row.end_at ?? null, maxUses: row.max_uses ?? null, status: row.status, state, activated: row.activated ?? 0, paid: row.paid ?? 0, createdAt: row.created_at };
   };
   const CODE_SELECT = `SELECT c.*,
       (SELECT COUNT(*) FROM promo_code_uses u WHERE u.code_id = c.id) AS activated,
@@ -470,8 +477,8 @@ export function createPromoQueries(db, now, notBanned = "1") {
       const v = cleaned.value;
       if (db.prepare("SELECT 1 FROM promo_codes WHERE code = ?").get(v.code)) return { ok: false, error: `«${v.code}» kodi allaqachon bor` };
       const id = db
-        .prepare("INSERT INTO promo_codes (code, note, prices, start_at, end_at, max_uses, gift_plan, gift_days, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-        .run(v.code, v.note, JSON.stringify(v.prices), v.startAt, v.endAt, v.maxUses, v.giftPlan, v.giftDays, time, time).lastInsertRowid;
+        .prepare("INSERT INTO promo_codes (code, note, prices, start_at, end_at, max_uses, gift_plan, gift_days, stars, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+        .run(v.code, v.note, JSON.stringify(v.prices), v.startAt, v.endAt, v.maxUses, v.giftPlan, v.giftDays, v.stars ?? null, time, time).lastInsertRowid;
       return { ok: true, code: codeRow(db.prepare(`${CODE_SELECT} WHERE c.id = ?`).get(Number(id)), time) };
     },
     setPromoCodeStatus(id, on) {
@@ -495,6 +502,18 @@ export function createPromoQueries(db, now, notBanned = "1") {
       if (mine?.spent) return { ok: false, error: "used" };
       if (row.state === "off" || row.state === "wait" || row.state === "done") return { ok: false, error: row.state };
       if (!mine && row.state === "full") return { ok: false, error: "full" };
+      // Yulduz promokodi: har kishi bir marta; yulduz shu zahoti hisobiga tushadi (yozuv PRIMARY KEY — ikki marta berilmaydi)
+      if (row.stars) {
+        if (mine) return { ok: false, error: "used" };
+        db.prepare("INSERT INTO promo_code_uses (code_id, chat_id, at) VALUES (?, ?, ?)").run(row.id, chatId, time);
+        const balance = this.addStars?.(chatId, row.stars, "promo", row.code) ?? null;
+        if (balance == null) {
+          db.prepare("DELETE FROM promo_code_uses WHERE code_id = ? AND chat_id = ?").run(row.id, chatId);
+          return { ok: false, error: "no_user" };
+        }
+        db.prepare("UPDATE promo_codes SET updated_at = ? WHERE id = ?").run(time, row.id);
+        return { ok: true, code: row, again: false, stars: row.stars, balance };
+      }
       // Sovg'a promokodi: har kishi bir marta; obuna shu zahoti beriladi (yozuv va obuna — bitta tranzaksiyada).
       // "useless" — sovg'adan kam bo'lmagan muddatsiz obunasi bor: kod sarflanmaydi
       if (row.giftDays) {
@@ -517,7 +536,7 @@ export function createPromoQueries(db, now, notBanned = "1") {
         }
       }
       // (sovg'a kodlarining yozuvi o'chirilmaydi — aks holda boshqa kod yozib, sovg'ani qayta olish mumkin bo'lardi)
-      db.prepare(`DELETE FROM promo_code_uses AS u WHERE u.chat_id = ? AND u.code_id <> ? AND u.code_id NOT IN (SELECT id FROM promo_codes WHERE gift_days IS NOT NULL) AND NOT ${CODE_SPENT_SQL}`).run(chatId, row.id);
+      db.prepare(`DELETE FROM promo_code_uses AS u WHERE u.chat_id = ? AND u.code_id <> ? AND u.code_id NOT IN (SELECT id FROM promo_codes WHERE gift_days IS NOT NULL OR stars IS NOT NULL) AND NOT ${CODE_SPENT_SQL}`).run(chatId, row.id);
       if (!mine) db.prepare("INSERT INTO promo_code_uses (code_id, chat_id, at) VALUES (?, ?, ?)").run(row.id, chatId, time);
       else db.prepare("UPDATE promo_code_uses SET at = ?, payment_id = NULL WHERE code_id = ? AND chat_id = ?").run(time, row.id, chatId);
       db.prepare("UPDATE promo_codes SET updated_at = ? WHERE id = ?").run(time, row.id);

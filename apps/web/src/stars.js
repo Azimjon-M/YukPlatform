@@ -7,7 +7,7 @@ export const offerName = (o) => `${PLAN[o.plan] ?? o.plan} — ${PERIOD[o.period
 const KIND = {
   invite_join: "Do'stingiz a'zo bo'ldi", invite_buy: "Do'stingiz obuna sotib oldi", mission: "Missiya bajarildi",
   buy: "Obuna olindi", gift_code: "Sovg'a kodi yaratildi", gift_direct: "Obuna sovg'a qilindi", send: "Yulduz jo'natildi", receive: "Yulduz keldi", refund: "Sovg'a kodi qaytarildi",
-  cash: "Sotib olindi", cash_back: "To'lov bekor qilindi",
+  cash: "Sotib olindi", promo: "Promokod", cash_back: "To'lov bekor qilindi",
 };
 const PERIOD_OF = { week: "1 hafta", month: "1 oy", year: "1 yil" };
 export function historyLine(h) {

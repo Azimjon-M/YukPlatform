@@ -1284,7 +1284,8 @@ export function createBot({
     if (text.startsWith("/")) return false; // buyruq — savol bekor
     rememberUser(ctx);
     if (ask.kind === "code") {
-      if (!normalizeStarCode(text)) return false; // kod emas (menyu tugmasi, boshqa gap) — odatdagi yo'ldan
+      // kod emas (menyu tugmasi, boshqa gap) — odatdagi yo'ldan. Yulduz promokodi — bitta so'z (YANGI2027)
+      if (!normalizeStarCode(text) && !/^[A-Za-z0-9_-]{3,24}$/.test(text.trim())) return false;
       await redeemCode(ctx, text);
       return true;
     }

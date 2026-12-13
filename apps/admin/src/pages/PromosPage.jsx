@@ -281,10 +281,11 @@ function PromoForm({ editing, base, onDone, onCancel }) {
 const CODE_STATES = { ...STATES, full: { tone: "neutral", icon: "✓", label: "Soni to'lgan" } };
 
 // Promokod: foydalanuvchi kodni yordamchi akkauntga (@YukExperti) yozadi — faqat unga, bitta to'lovga narx arzonlashadi
-function CodeForm({ base, onDone }) {
+// starsOnly — «Yulduzlar» sahifasidagi shakl: tur tanlovi yo'q, kod faqat yulduz beradi (2026-12-13)
+export function CodeForm({ base, onDone, starsOnly = false }) {
   const notify = useToast();
   // kind: price — narxni arzonlashtiradi; gift — obunaning o'zini bepul beradi (masalan «1 kishiga 30 kun Max»)
-  const empty = { kind: "price", giftPlan: "pro", giftDays: 30, code: "", note: "", startAt: "", endAt: "", maxUses: "", pro: "", weekPro: "", yearPro: "", max: "", weekMax: "" };
+  const empty = { kind: starsOnly ? "stars" : "price", stars: 10, giftPlan: "pro", giftDays: 30, code: "", note: "", startAt: "", endAt: "", maxUses: "", pro: "", weekPro: "", yearPro: "", max: "", weekMax: "" };
   const [form, setForm] = useState(empty);
   const [pickerKey, setPickerKey] = useState(0); // saqlangach tanlovlar ham tozalanadi
   const [busy, setBusy] = useState(false);
@@ -299,9 +300,9 @@ function CodeForm({ base, onDone }) {
         startAt: fromInput(form.startAt),
         endAt: fromInput(form.endAt),
         maxUses: form.maxUses === "" ? null : Number(form.maxUses),
-        ...(form.kind === "gift" ? { giftPlan: form.giftPlan, giftDays: Number(form.giftDays) } : { prices: pricesBody(form) }),
+        ...(form.kind === "stars" ? { stars: Number(form.stars) } : form.kind === "gift" ? { giftPlan: form.giftPlan, giftDays: Number(form.giftDays) } : { prices: pricesBody(form) }),
       });
-      notify("Promokod yaratildi — yordamchi akkaunt uni darhol qabul qiladi", "good");
+      notify(form.kind === "stars" ? "Promokod yaratildi — foydalanuvchi uni Mini App'dagi «Yulduzlarim» sahifasida yoki yordamchi akkauntga yozadi" : "Promokod yaratildi — yordamchi akkaunt uni darhol qabul qiladi", "good");
       setForm(empty);
       setPickerKey((k) => k + 1);
       onDone();
@@ -313,15 +314,19 @@ function CodeForm({ base, onDone }) {
   }
   return (
     <form className="promo-form" onSubmit={save}>
-      <div className="chips" role="radiogroup" aria-label="Promokod turi">
-        {[["price", "💸 Chegirma narxi"], ["gift", "🎁 Sovg'a obuna (bepul)"]].map(([kind, label]) => (
-          <button key={kind} type="button" role="radio" aria-checked={form.kind === kind} className={`chip ${form.kind === kind ? "is-active" : ""}`} onClick={() => setForm((f) => ({ ...f, kind }))}>
-            {label}
-          </button>
-        ))}
-      </div>
+      {!starsOnly && (
+        <div className="chips" role="radiogroup" aria-label="Promokod turi">
+          {[["price", "💸 Chegirma narxi"], ["gift", "🎁 Sovg'a obuna (bepul)"]].map(([kind, label]) => (
+            <button key={kind} type="button" role="radio" aria-checked={form.kind === kind} className={`chip ${form.kind === kind ? "is-active" : ""}`} onClick={() => setForm((f) => ({ ...f, kind }))}>
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
       <p className="muted small">
-        {form.kind === "gift"
+        {form.kind === "stars"
+          ? "Foydalanuvchi kodni Mini App'dagi «Yulduzlarim» sahifasiga (yoki botda /kod, yoki yordamchi akkauntga) yozadi — yulduz shu zahoti hisobiga tushadi. Har kishi bir marta ishlata oladi. Bitta odamga bermoqchi bo'lsangiz «Nechta odamga» ga 1 yozing."
+          : form.kind === "gift"
           ? "Foydalanuvchi kodni yordamchi akkauntga yozadi — obuna unga shu zahoti bepul beriladi, to'lov kerak emas. Har kishi bir marta ishlata oladi. Bitta odamga bermoqchi bo'lsangiz «Nechta odamga» ga 1 yozing."
           : "Foydalanuvchi kodni yordamchi akkauntga yozadi — narx faqat unga va bitta to'lovga arzonlashadi. Har kishi bir kodni bir marta ishlata oladi; to'lovi rad etilsa, kod yana ishlaydi."}
       </p>
@@ -341,7 +346,14 @@ function CodeForm({ base, onDone }) {
         <Field label="Tugash (bo'sh — muddatsiz)">
           <input type="datetime-local" value={form.endAt} min={form.startAt} onChange={set("endAt")} />
         </Field>
-        {form.kind === "gift" ? (
+        {form.kind === "stars" ? (
+          <Field label="Nechta yulduz (har kishiga)">
+            <span className="with-unit">
+              <input type="number" min="1" max="100000" required inputMode="numeric" value={form.stars} onChange={set("stars")} />
+              <span className="unit">⭐</span>
+            </span>
+          </Field>
+        ) : form.kind === "gift" ? (
           <>
             <Field label="Qaysi obuna">
               <div className="chips" role="radiogroup" aria-label="Sovg'a obunasi">
@@ -369,12 +381,14 @@ function CodeForm({ base, onDone }) {
   );
 }
 
-function CodeRow({ code, onChanged }) {
+export function CodeRow({ code, onChanged }) {
   const notify = useToast();
   const [busy, setBusy] = useState(null);
   const [asking, setAsking] = useState(false);
   const state = CODE_STATES[code.state] ?? STATES.done;
-  const cut = code.giftDays
+  const cut = code.stars
+    ? [`⭐ ${formatNumber(code.stars)} yulduz (har kishiga)`]
+    : code.giftDays
     ? [`🎁 Sovg'a: ${code.giftDays} kun ${PLAN_LABEL[code.giftPlan] ?? PLAN_LABEL.pro}`]
     : PRICE_FIELDS.filter((p) => code.prices[p.group][p.plan] > 0).map((p) => `${p.label}: ${formatNumber(code.prices[p.group][p.plan])} so'm`);
   const when = [code.startAt > Date.now() ? `${formatDateTime(code.startAt)} dan` : null, code.endAt ? `${formatDateTime(code.endAt)} gacha` : "muddatsiz"].filter(Boolean).join(" ");
@@ -408,12 +422,12 @@ function CodeRow({ code, onChanged }) {
           </p>
         )}
         <p>
-          <b>{code.giftDays ? "Beradi" : "Narx"}:</b> {cut.join(" · ")}
+          <b>{code.giftDays || code.stars ? "Beradi" : "Narx"}:</b> {cut.join(" · ")}
         </p>
         <p>
           <b>Faollashtirdi:</b> {formatNumber(code.activated)}
           {code.maxUses ? ` / ${formatNumber(code.maxUses)}` : ""} kishi
-          {code.giftDays ? null : (
+          {code.giftDays || code.stars ? null : (
             <>
               {" "}· <b>shu kod bilan to'ladi:</b> {formatNumber(code.paid)} kishi
             </>
@@ -580,11 +594,12 @@ export function PromosPage() {
             <Card title={editing ? `✏️ Tahrirlash: ${editing.title}` : "➕ Yangi aksiya"}>
               <PromoForm key={`${formKey}:${editing?.id ?? "new"}`} editing={editing} base={data.base} onDone={finish} onCancel={finish} />
             </Card>
-            <Card title={`🎟 Promokodlar (${data.codes?.length ?? 0})`}>
+            <Card title={`🎟 Promokodlar (${(data.codes ?? []).filter((c) => !c.stars).length})`}>
               <CodeForm base={data.base} onDone={state.reload} />
-              {data.codes?.length > 0 && (
+              <p className="muted small">Yulduz beradigan promokodlar — «Yulduzlar» sahifasida.</p>
+              {(data.codes ?? []).filter((c) => !c.stars).length > 0 && (
                 <ul className="rows">
-                  {data.codes.map((code) => (
+                  {(data.codes ?? []).filter((c) => !c.stars).map((code) => (
                     <CodeRow key={code.id} code={code} onChanged={state.reload} />
                   ))}
                 </ul>

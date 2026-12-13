@@ -203,3 +203,8 @@ Language: JavaScript (ES modules) by default since he knows JS; revisit TypeScri
 - Foydalanuvchiga ogohlantirish: `PAY_WARN` (opsResponder.js) karta aytilgan har javobda; bot `/yulduz` va Mini App sotib olish bo'limida ham.
 - Chek 3 daqiqada bank bilan o'zi tasdiqlanmasa, foydalanuvchiga yumshoq xabar («avtomatik tasdiqlanmadi, adminga yuborildi») — «soxta» deyilmaydi.
 
+## Yulduz promokodlari (2026-12-13, Azimjon)
+- Boshqaruv markazidagi «to'g'ridan-to'g'ri yulduz sovg'a qilish» (`/api/stars/grant`, `Grant` formasi) OLIB TASHLANDI. O'rniga `promo_codes.stars` — kod yozgan har kishiga bir marta N yulduz (`star_tx.kind = 'promo'`). Shakl — `PromosPage.jsx` `CodeForm starsOnly` («Yulduzlar» sahifasida); boshlanish/tugash/nechta odamga — chegirma promokodlari bilan bir xil.
+- Ishlatish: Sarvarga yozish (`activatePromoCode`), Mini App «Yulduzlarim» → «Promokod» maydoni yoki botda `/kod` (`redeemStarGift` avval yulduz promokodini tekshiradi).
+- So'z: hamma joyda «yulduz» («yulduzcha» emas); Mini App bo'limi «Yulduzlarim»; bot menyusida «➕ Guruh qo'shish» o'rnida «⭐ Yulduzlarim» (Mini App'ni ochadi).
+

@@ -585,17 +585,7 @@ export function createApp({
     if (!store.deleteMission(Number(req.params.id))) throw httpError(404, "Missiya topilmadi");
     res.json(starsView());
   });
-  // Yulduz sovg'a qilish / ayirish: to — id, @username yoki telefon
-  api.post("/stars/grant", (req, res) => {
-    const chatId = store.findStarUser(req.body?.to);
-    if (!chatId) throw httpError(404, "Bunday foydalanuvchi topilmadi (id, @username yoki telefon raqami)");
-    const amount = Math.round(Number(req.body?.amount));
-    if (!Number.isFinite(amount) || amount === 0 || Math.abs(amount) > 100000) throw httpError(400, "Yulduz soni noto'g'ri");
-    if (amount < 0 && store.starBalance(chatId) + amount < 0) throw httpError(400, "Hisobida buncha yulduz yo'q");
-    const note = String(req.body?.note ?? "").trim().slice(0, 200) || null;
-    const balance = store.addStars(chatId, amount, "admin", null, { type: "earn", why: "admin", note });
-    res.json({ ...starsView(), granted: { chatId, amount, balance } });
-  });
+  // «/stars/grant» (bitta odamga to'g'ridan-to'g'ri yulduz berish) 2026-12-13 da olib tashlandi — o'rniga yulduz promokodi (promos.js)
   api.post("/drivers/:chatId/stars", (req, res) => {
     const chatId = Number(req.params.chatId);
     const amount = Math.round(Number(req.body?.amount));

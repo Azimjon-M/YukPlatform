@@ -93,10 +93,10 @@ export function giftCodeScreen(made, botUsername) {
 }
 
 export const boughtText = (r) => `✅ <b>${planDays(r)} yoqildi!</b>\nObuna muddati: ${dateText(r.until)} gacha.\nQoldi: ${r.balance} ⭐`;
-export const redeemedText = (r) => `🎁 <b>Sovg'a qabul qilindi — ${planDays(r)}!</b>${r.from ? `\nKimdan: ${r.from}` : ""}\nObuna muddati: ${dateText(r.until)} gacha.`;
+export const redeemedText = (r) => r.stars ? `🎁 <b>Promokod qabul qilindi: +${r.stars} ⭐</b>\nBalansingiz: ${r.balance} ⭐` : `🎁 <b>Sovg'a qabul qilindi — ${planDays(r)}!</b>${r.from ? `\nKimdan: ${r.from}` : ""}\nObuna muddati: ${dateText(r.until)} gacha.`;
 export const giftedText = (r) => `✅ <b>${r.to ?? "Do'stingiz"}ga ${planDays(r)} sovg'a qilindi!</b>\nUnga bot xabar yozadi.\nQoldi: ${r.balance} ⭐`;
 export const ASK_TARGET = "👤 Kimga sovg'a qilasiz? <b>@username</b> yoki <b>telefon raqamini</b> yozing.\n\nU botimizdan foydalanayotgan bo'lishi kerak. Bekor qilish — /yulduz";
-export const ASK_CODE = "🔑 Sovg'a kodini yozing (16 belgi, masalan: <code>ABCD-EFGH-JKLM-NPQR</code>).\n\nBekor qilish — /yulduz";
+export const ASK_CODE = "🔑 Promokodni yozing (sovg'a kodi — 16 belgi, masalan: <code>ABCD-EFGH-JKLM-NPQR</code>).\n\nBekor qilish — /yulduz";
 
 // Yangiliklar (store.takeStarNews) → matn | null
 export function starNewsText(news) {

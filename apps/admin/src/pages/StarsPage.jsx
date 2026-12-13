@@ -1,7 +1,7 @@
 // «⭐ Yulduzlar» sahifasi (2026-12-12, Azimjon: «Dashboard sidebariga Yulduz sahifasini qo'sh … yulduz sovg'a
 // qilinadigan va yulduz yig'ish uchun missiyalar kiritadigan bo'lsin»). Hisob-kitob — @yuk/store stars.js.
 //   🎯 Missiyalar — foydalanuvchi bajarsa yulduz oladi (har missiya har odamga bir marta; tizim o'zi tekshiradi)
-//   🎁 Yulduz sovg'a qilish — bitta odamga (id / @username / telefon), izoh bilan; manfiy son — ayirish
+//   🎟 Yulduz promokodlari — kod yozgan har kishiga N yulduz (to'g'ridan-to'g'ri sovg'a qilish 2026-12-13 da olib tashlandi)
 //   ⭐ Narxlar — necha yulduzga qaysi obuna (InviteCard.jsx StarsCard)
 //   Kimda nechta va oxirgi harakatlar
 import { useState } from "react";
@@ -10,11 +10,12 @@ import { formatNumber } from "../format.js";
 import { useApi } from "../hooks.js";
 import { Async, Button, Card, ConfirmDialog, Field, PageHeader, TimeAgo, Toggle, useToast } from "../ui.jsx";
 import { InviteCard, StarsCard } from "./InviteCard.jsx";
+import { CodeForm, CodeRow } from "./PromosPage.jsx";
 
 const who = (p) => [p.name, p.username ? `@${p.username}` : null].filter(Boolean).join(" ") || `id ${p.chatId}`;
 const KIND_TEXT = {
   invite_join: "do'sti a'zo bo'ldi", invite_buy: "do'sti obuna oldi", mission: "missiya", buy: "obuna oldi",
-  gift_code: "sovg'a kodi yaratdi", gift_direct: "obuna sovg'a qildi", send: "boshqa foydalanuvchiga jo'natdi", receive: "boshqa foydalanuvchidan oldi", refund: "kod qaytarildi", admin: "boshqaruv markazidan", cash: "pulga sotib oldi", cash_back: "to'lov bekor — qaytarib olindi",
+  gift_code: "sovg'a kodi yaratdi", gift_direct: "obuna sovg'a qildi", send: "boshqa foydalanuvchiga jo'natdi", receive: "boshqa foydalanuvchidan oldi", refund: "kod qaytarildi", admin: "boshqaruv markazidan", promo: "promokod bilan oldi", cash: "pulga sotib oldi", cash_back: "to'lov bekor — qaytarib olindi",
 };
 const EMPTY = { id: null, kind: "phone", title: "", text: "", stars: 1, target: 3, url: "" };
 
@@ -155,47 +156,21 @@ function Missions({ data, onData }) {
   );
 }
 
-function Grant({ onData }) {
-  const notify = useToast();
-  const [form, setForm] = useState({ to: "", amount: 5, note: "" });
-  const [busy, setBusy] = useState(false);
-  const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
-  async function send(event) {
-    event.preventDefault();
-    setBusy(true);
-    try {
-      const fresh = await post("/api/stars/grant", { to: form.to, amount: Number(form.amount), note: form.note });
-      onData(fresh);
-      notify(`${fresh.granted.amount > 0 ? "Berildi" : "Ayirildi"}: ${Math.abs(fresh.granted.amount)} ⭐ — endi hisobida ${fresh.granted.balance} ⭐. Bot unga xabar yozadi.`, "good");
-      setForm((f) => ({ ...f, to: "", note: "" }));
-    } catch (e) {
-      notify(e.message, "critical");
-    } finally {
-      setBusy(false);
-    }
-  }
+// 🎟 Yulduz promokodlari (2026-12-13, Azimjon: «to'g'ridan-to'g'ri yulduz sovg'a qilish bo'lmasin, o'rniga promokod orqali —
+// Chegirmalar sahifasidagi promokod formasi kabi»): shakl va qator — PromosPage.jsx dagi bilan bir xil
+function StarCodes() {
+  const state = useApi(() => get("/api/promos"), [], { live: ["promos"], liveGapMs: 2000 });
+  const codes = (state.data?.codes ?? []).filter((c) => c.stars);
   return (
-    <Card title="🎁 Yulduz sovg'a qilish">
-      <p className="muted small">Bitta foydalanuvchiga yulduz berasiz — bot unga «🎁 Sizga +N ⭐ sovg'a qilindi» deb yozadi (izohingiz bilan). Manfiy son yozsangiz — ayiriladi.</p>
-      <form className="plan-settings" onSubmit={send}>
-        <Field label="Kimga">
-          <input value={form.to} onChange={set("to")} placeholder="@username, telefon yoki Telegram id" required />
-        </Field>
-        <Field label="Nechta">
-          <span className="with-unit">
-            <input type="number" step="1" inputMode="numeric" value={form.amount} onChange={set("amount")} required />
-            <span className="unit">⭐</span>
-          </span>
-        </Field>
-        <Field label="Izoh (ixtiyoriy, foydalanuvchi ko'radi)" className="field-wide">
-          <input value={form.note} onChange={set("note")} maxLength={200} placeholder="Masalan: konkurs g'olibi" />
-        </Field>
-        <div className="field-wide">
-          <Button type="submit" variant="primary" disabled={busy}>
-            Yuborish
-          </Button>
-        </div>
-      </form>
+    <Card title={`🎟 Yulduz promokodlari (${codes.length})`}>
+      <CodeForm base={state.data?.base} onDone={state.reload} starsOnly />
+      {codes.length > 0 && (
+        <ul className="rows">
+          {codes.map((code) => (
+            <CodeRow key={code.id} code={code} onChanged={state.reload} />
+          ))}
+        </ul>
+      )}
     </Card>
   );
 }
@@ -214,7 +189,7 @@ export function StarsPage() {
         {(data) => (
           <div className="stack">
             <Missions data={data} onData={onData} />
-            <Grant onData={onData} />
+            <StarCodes />
             <StarsCard />
             <InviteCard />
             <Card title="Kimda nechta" collapsible hint={`${data.holders.length} kishi`}>

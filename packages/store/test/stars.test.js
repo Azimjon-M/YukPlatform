@@ -289,3 +289,32 @@ test("yulduz jo'natish (2026-12-12): kamida 10, faqat bizning foydalanuvchiga (@
   assert.equal(store.sendStars(1, "@vali_uz", 10).error, "send_limit", "kuniga 5 marta");
   assert.equal(store.starBalance(1) + store.starBalance(2), 700, "yulduz yo'qolmaydi va ko'paymaydi");
 });
+
+test("yulduz promokodi (2026-12-13): har kishiga bir marta N yulduz; son chegarasi, muddat, to'xtatish; Mini App maydonidan ham ishlaydi", () => {
+  const { store, now, tick } = setup();
+  assert.equal(store.savePromoCode({ code: "yulduz10", stars: 0 }).ok, false);
+  const made = store.savePromoCode({ code: "yulduz10", stars: 10, maxUses: 2, endAt: now() + DAY });
+  assert.deepEqual([made.ok, made.code.code, made.code.stars, made.code.giftDays, made.code.state], [true, "YULDUZ10", 10, null, "run"]);
+  // Yordamchi akkaunt orqali (activatePromoCode)
+  const first = store.activatePromoCode(1, "yulduz10");
+  assert.deepEqual([first.ok, first.stars, first.balance, store.starBalance(1)], [true, 10, 10, 10]);
+  assert.equal(store.activatePromoCode(1, "YULDUZ10").error, "used");
+  assert.equal(store.starBalance(1), 10, "ikkinchi marta berilmaydi");
+  // Mini App / botdagi «Promokod» maydoni orqali (redeemStarGift)
+  assert.deepEqual(store.redeemStarGift(2, " Yulduz10 "), { ok: true, stars: 10, balance: 10, promo: "YULDUZ10" });
+  assert.equal(store.redeemStarGift(2, "YULDUZ10").error, "promo_used");
+  assert.equal(store.redeemStarGift(3, "YULDUZ10").error, "promo_full", "2 kishilik kod to'ldi");
+  assert.equal(store.starBalance(3), 0);
+  assert.equal(store.starInfo(1).history[0].kind, "promo");
+  // Yulduz kodi narxga ta'sir qilmaydi (chegirma kodi emas)
+  assert.equal(store.planSettingsFor(1).discount?.code ?? null, null);
+  // Muddati o'tgan va to'xtatilgan kod
+  const late = store.savePromoCode({ code: "KECH", stars: 5, endAt: now() + DAY }).code;
+  const off = store.savePromoCode({ code: "TOXTA", stars: 5 }).code;
+  store.setPromoCodeStatus(off.id, false);
+  tick(2 * DAY);
+  assert.equal(store.redeemStarGift(3, "KECH").error, "expired");
+  assert.equal(store.activatePromoCode(3, "TOXTA").error, "off");
+  assert.equal(store.redeemStarGift(3, "YOQKOD").error, "code");
+  assert.equal(late.stars, 5);
+});

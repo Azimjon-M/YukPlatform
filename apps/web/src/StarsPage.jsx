@@ -86,7 +86,7 @@ export function StarsPage({ stars, setStars, focus, onMe }) {
   async function redeem(event) {
     event.preventDefault();
     if (!code.trim()) return;
-    const got = await run(() => redeemStarCode(code), (r) => `🎁 Sovg'a qabul qilindi — ${r.plan === "max" ? "Max" : "Pro"} (${r.days} kun)${r.from ? `, ${r.from} dan` : ""}.`);
+    const got = await run(() => redeemStarCode(code), (r) => r.stars ? `🎁 Promokod qabul qilindi: +${r.stars} ⭐` : `🎁 Sovg'a qabul qilindi — ${r.plan === "max" ? "Max" : "Pro"} (${r.days} kun)${r.from ? `, ${r.from} dan` : ""}.`);
     if (got) setCode("");
   }
   async function cancel(g) {
@@ -210,7 +210,7 @@ export function StarsPage({ stars, setStars, focus, onMe }) {
           </div>
         ))}
         <form onSubmit={redeem}>
-          <p className="hint">Sizga sovg'a kodi yuborishganmi? Shu yerga kiriting:</p>
+          <p className="hint">Sizga promokod yoki sovg'a kodi berishganmi? Shu yerga kiriting:</p>
           <label className="ctrl star-ctrl">
             <span className="ctrl-label">Promokod</span>
             <input value={code} onChange={(e) => setCode(e.target.value)} placeholder="ABCD-EFGH-JKLM-NPQR" autoCapitalize="characters" autoCorrect="off" />

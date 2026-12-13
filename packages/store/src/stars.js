@@ -75,7 +75,11 @@ export const formatStarCode = (code) => String(code ?? "").replace(/(.{4})(?=.)/
 // Xato matnlari (bot va Mini App bir xil yozadi). who: "me" — o'ziga / kod ishlatyapti, "them" — birovga sovg'a
 const ERRORS = {
   offer: "Bu obuna yulduzga hozir sotilmayapti. Sahifani yangilab, qayta urinib ko'ring.",
-  code: "Bunday promokod topilmadi. 16 belgini tekshirib, qayta yozing.",
+  code: "Bunday promokod topilmadi. Tekshirib, qayta yozing.",
+  promo_off: "Bu promokod hozir ishlamaydi.",
+  promo_wait: "Bu promokod hali boshlanmagan.",
+  promo_full: "Bu promokoddan foydalanuvchilar soni to'lgan.",
+  promo_used: "Siz bu promokoddan allaqachon foydalangansiz — u bir kishiga bir marta beriladi.",
   used: "Bu promokod allaqachon ishlatilgan.",
   expired: "Bu promokodning muddati tugagan yoki egasi bekor qilgan.",
   own: "O'zingizga sovg'a qila olmaysiz — bu obunani o'zingizga «Obuna olish» orqali oling.",
@@ -524,7 +528,23 @@ export function createStarQueries(db, now) {
     redeemStarGift(chatId, text) {
       const code = normalizeStarCode(text);
       if (blocked(chatId, "code")) return { ok: false, error: "wait" };
-      if (!code) return { ok: false, error: "code" };
+      // Yulduz promokodi (boshqaruv markazida yaratilgan; promos.js): shu maydonga yozilsa ham ishlaydi → { ok, stars, balance, promo }
+      const word = String(text ?? "").replace(/\s+/g, "").toUpperCase();
+      let starPromo = null;
+      try {
+        starPromo = /^[A-Z0-9_-]{3,24}$/.test(word) ? db.prepare("SELECT code FROM promo_codes WHERE code = ? AND stars IS NOT NULL").get(word) : null;
+      } catch {
+        starPromo = null; // promo_codes jadvali yo'q (eski baza)
+      }
+      if (starPromo && this.activatePromoCode) {
+        const r = this.activatePromoCode(chatId, starPromo.code);
+        if (r.ok) return { ok: true, stars: r.stars, balance: r.balance, promo: r.code.code };
+        return { ok: false, error: { off: "promo_off", wait: "promo_wait", done: "expired", full: "promo_full", used: "promo_used", no_user: "no_user" }[r.error] ?? "code" };
+      }
+      if (!code) {
+        strike(chatId, "code");
+        return { ok: false, error: "code" };
+      }
       return atomic(() => {
         const time = now();
         const g = db.prepare("SELECT * FROM star_gifts WHERE code = ?").get(code);
