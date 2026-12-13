@@ -318,3 +318,20 @@ test("yulduz promokodi (2026-12-13): har kishiga bir marta N yulduz; son chegara
   assert.equal(store.redeemStarGift(3, "YOQKOD").error, "code");
   assert.equal(late.stars, 5);
 });
+
+test("yulduz promokodi: yozilishdagi mayda farqlar kechiriladi (2026-12-13: «FOR-ME-ONCE» topilmadi)", () => {
+  for (const typed of ["FOR-ME-ONCE", "for me once", "FOR–ME–ONCE", "«For_Me_Once»", "formeonce", "FОR-MЕ-ОNСЕ"]) {
+    const { store } = setup();
+    assert.equal(store.savePromoCode({ code: "FOR-ME-ONCE", stars: 1000, maxUses: 1 }).ok, true);
+    const got = store.redeemStarGift(1, typed);
+    assert.deepEqual([got.ok, got.stars, got.promo], [true, 1000, "FOR-ME-ONCE"], typed);
+  }
+  // Ikki kod belgilarsiz bir xil bo'lsa — faqat aynan yozilgani ishlaydi
+  const { store } = setup();
+  store.savePromoCode({ code: "AB-CD", stars: 5 });
+  store.savePromoCode({ code: "ABCD", stars: 7 });
+  assert.equal(store.redeemStarGift(1, "ab_cd").error, "code");
+  assert.equal(store.redeemStarGift(1, "ab-cd").stars, 5);
+  assert.equal(store.redeemStarGift(2, "abcd").stars, 7);
+  assert.equal(store.redeemStarGift(3, "boshqa-kod").error, "code");
+});

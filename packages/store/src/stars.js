@@ -69,6 +69,10 @@ export function normalizeStarCode(text) {
   const code = String(text ?? "").replace(new RegExp(`^${STAR_GIFT_PREFIX}`, "i"), "").replace(/[^a-z0-9]/gi, "").toUpperCase();
   return code.length === STAR_CODE_LENGTH && [...code].every((c) => CODE_ALPHABET.includes(c)) ? code : null;
 }
+// Yulduz promokodini solishtirish kaliti: faqat harf va raqam, KATTA; kirill o'xshashlari lotinga ("for – me_once" → "FORMEONCE")
+const CYR_LOOKALIKE = { А: "A", В: "B", Е: "E", К: "K", М: "M", Н: "H", О: "O", Р: "P", С: "C", Т: "T", Х: "X", У: "Y" };
+export const starPromoKey = (text) =>
+  String(text ?? "").normalize("NFKC").toUpperCase().replace(/[АВЕКМНОРСТХУ]/g, (c) => CYR_LOOKALIKE[c]).replace(/[^A-Z0-9]/g, "");
 // Ko'rsatish uchun: ABCD-EFGH-JKLM-NPQR
 export const formatStarCode = (code) => String(code ?? "").replace(/(.{4})(?=.)/g, "$1-");
 
@@ -529,10 +533,18 @@ export function createStarQueries(db, now) {
       const code = normalizeStarCode(text);
       if (blocked(chatId, "code")) return { ok: false, error: "wait" };
       // Yulduz promokodi (boshqaruv markazida yaratilgan; promos.js): shu maydonga yozilsa ham ishlaydi → { ok, stars, balance, promo }
+      // Yozilishdagi mayda farqlar kechiriladi (Azimjon, 2026-12-13: «FOR-ME-ONCE» ni kiritdi — «topilmadi»): bo'sh joy,
+      // har xil chiziqcha (– — ‑), qo'shtirnoq, pastki chiziq va kirill o'xshash harflari (О, Е, М, С…) farq qilmaydi.
+      // Avval aynan o'zi; bo'lmasa — belgilarsiz solishtirganda YAGONA mos kelgan kod (ikkitasi mos kelsa — hech biri)
       const word = String(text ?? "").replace(/\s+/g, "").toUpperCase();
+      const key = starPromoKey(text);
       let starPromo = null;
       try {
-        starPromo = /^[A-Z0-9_-]{3,24}$/.test(word) ? db.prepare("SELECT code FROM promo_codes WHERE code = ? AND stars IS NOT NULL").get(word) : null;
+        if (key.length >= 3 && key.length <= 24) {
+          const rows = db.prepare("SELECT code FROM promo_codes WHERE stars IS NOT NULL").all();
+          const loose = rows.filter((r) => starPromoKey(r.code) === key);
+          starPromo = rows.find((r) => r.code === word) ?? (loose.length === 1 ? loose[0] : null);
+        }
       } catch {
         starPromo = null; // promo_codes jadvali yo'q (eski baza)
       }

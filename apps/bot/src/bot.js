@@ -1285,7 +1285,8 @@ export function createBot({
     rememberUser(ctx);
     if (ask.kind === "code") {
       // kod emas (menyu tugmasi, boshqa gap) — odatdagi yo'ldan. Yulduz promokodi — bitta so'z (YANGI2027)
-      if (!normalizeStarCode(text) && !/^[A-Za-z0-9_-]{3,24}$/.test(text.trim())) return false;
+      // (bo'sh joy / boshqa chiziqcha bilan yozilgani ham: «for me once», «FOR–ME–ONCE» — store o'zi solishtiradi)
+      if (!normalizeStarCode(text) && !(text.trim().length <= 40 && /^[\p{L}\p{N}\s"'«»“”_\-‐-―]{3,40}$/u.test(text.trim()))) return false;
       await redeemCode(ctx, text);
       return true;
     }
