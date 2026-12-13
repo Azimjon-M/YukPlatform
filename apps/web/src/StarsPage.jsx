@@ -229,9 +229,11 @@ export function StarsPage({ stars, setStars, focus, onMe }) {
           const lack = stars.balance < o.stars;
           return (
             <div className="star-offer" key={`${o.plan}:${o.period}`}>
-              <span>
-                <b>{offerName(o)}</b> · {o.stars} ⭐{lack && <small className="hint"> — yana {o.stars - stars.balance} ⭐ kerak</small>}
+              <span className="star-offer-head">
+                <b>{offerName(o)}</b>
+                <span className="star-offer-price">{o.stars} ⭐</span>
               </span>
+              {lack && <small className="hint star-offer-lack">Yana {o.stars - stars.balance} ⭐ kerak</small>}
               <span className="star-offer-actions">
                 <button type="button" className="secondary plan-action" disabled={busy || lack} onClick={() => buy(o)}>
                   {busy === `buy:${o.plan}:${o.period}` ? <Wait text="Olinyapti…" /> : "Olish"}
