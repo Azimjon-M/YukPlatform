@@ -78,6 +78,9 @@ export function App() {
   const [session, setSession] = useState({ status: "loading", me: null, error: null }); // loading | in | out | offline | signedOut | deleted | blocked
   const [config, setConfig] = useState(null);
   const [tab, setTab] = useState(requestedTab);
+  // Yulduz ma'lumoti so'ralib bo'ldimi: ungacha «⭐ Yulduzlarim» menyuda turadi va ochilsa — yuklanish belgisi chiqadi
+  // (Azimjon, 2026-12-13: botdagi «Yulduzlarim» bosilganda bir lahza «Filtr» ko'rinib, keyin almashardi)
+  const [starsTried, setStarsTried] = useState(false);
   const [tabPicked, setTabPicked] = useState(false); // pastki menyudan bo'lim tanlandi
   // ⭐ Yulduzlar: stars — /pub/me/stars (server eski bo'lsa null — bo'lim ham, tepadagi tugma ham ko'rinmaydi);
   // starsFocus — sahifa qayerga suriladi ("top" | "earn": Account tepasidagi «+» bosilganda)
@@ -102,7 +105,8 @@ export function App() {
     let alive = true;
     getStars()
       .then((data) => alive && setStars(data))
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => alive && setStarsTried(true));
     return () => {
       alive = false;
     };
@@ -389,7 +393,7 @@ export function App() {
   // Haydovchida oflayn faqat «🎛 Filtr» (raqam, akkaunt, hisob — server bilan)
   // Yuk beruvchida oflayn faqat «📦 Yuk berish» (Sozlamalardagi hamma narsa server bilan)
   const offlineTabs = role === "yuk_beruvchi" ? [LOAD_TAB] : role === "haydovchi" ? [FILTER_TAB] : [SETTINGS_TAB];
-  const tabs = online ? [...(ROLE_TABS[role] ?? []).filter((t) => t.id !== STARS_TAB.id || stars), ...(me.isAdmin ? [ADMIN_TAB] : [])] : offlineTabs;
+  const tabs = online ? [...(ROLE_TABS[role] ?? []).filter((t) => t.id !== STARS_TAB.id || stars || !starsTried), ...(me.isAdmin ? [ADMIN_TAB] : [])] : offlineTabs;
   // ?p= dagi profil faqat o'sha rolniki bo'lsa (rol keyin almashtirilgan bo'lishi mumkin)
   const initialProfile = role === profileRole ? decodeProfile(params.get("p"), { scope, role }) : null;
   // Ro'yxatdan o'tmagan haydovchi (botdagi «🚚 Ro'yxatdan o'tish» ?v=sozlamalar bilan ochadi) — «🎛 Filtr» dagi qadamlarga
@@ -468,7 +472,9 @@ export function App() {
         <SettingsPage key={`${me?.chatId ?? "offline"}-${role}`} me={me} initialProfile={initialProfile} scope={scope} onSaved={onSaved} roleLine={roleLine} onConnectTg={openTgAccounts} />
       </>
     );
-  } else if (current === STARS_TAB.id && stars) {
+  } else if (current === STARS_TAB.id && !stars) {
+    page = <Spinner />;
+  } else if (current === STARS_TAB.id) {
     // «⭐ Yulduz» bo'limi (StarsPage.jsx): balans, obuna olish / sovg'a, missiyalar, do'stlarni taklif qilish, tarix
     page = <StarsPage stars={stars} setStars={setStars} focus={starsFocus} onMe={(updated) => setSession((s) => ({ ...s, me: updated }))} />;
   } else if (current === "sozlamalar") {
