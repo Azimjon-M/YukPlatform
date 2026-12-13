@@ -132,7 +132,7 @@ export function migratePlans(db) {
   if (!pay.includes("txn")) db.exec("ALTER TABLE payments ADD COLUMN txn TEXT");
   if (!pay.includes("paid_at")) db.exec("ALTER TABLE payments ADD COLUMN paid_at TEXT");
   if (!pay.includes("sure")) db.exec("ALTER TABLE payments ADD COLUMN sure INTEGER"); // yordamchi chekni ishonchli dedimi (1 / 0; eski qatorlarda NULL)
-  if (!pay.includes("stars")) db.exec("ALTER TABLE payments ADD COLUMN stars INTEGER"); // yulduzcha xaridi (plan = 'stars'); NULL — obuna to'lovi
+  if (!pay.includes("stars")) db.exec("ALTER TABLE payments ADD COLUMN stars INTEGER"); // yulduz xaridi (plan = 'stars'); NULL — obuna to'lovi
   if (!pay.includes("promo_code")) db.exec("ALTER TABLE payments ADD COLUMN promo_code TEXT"); // shu kod narxi bilan to'langan
   // Avvaldan berilgan muddatli obunalar (plan_days ustuni bo'lmagan): oxirgi tasdiqlangan / held to'lov kunini yozish
   db.exec(`UPDATE drivers SET plan_days = (
@@ -159,7 +159,7 @@ const paymentRow = (row) =>
     reason: row.reason ?? null,
     txn: row.txn ?? null,
     paidAt: row.paid_at ?? null,
-    stars: row.stars ?? null, // yulduzcha xaridi: nechta (obuna to'lovida null)
+    stars: row.stars ?? null, // yulduz xaridi: nechta (obuna to'lovida null)
     promoCode: row.promo_code ?? null,
     bankIncome: row.bank_income ?? null, // shu bank kirimi bilan o'zi tasdiqlangan (bank.js)
     payApp: row.pay_app ?? null, // chekdagi to'lov ilovasi (Sarvar o'qigan)
@@ -264,7 +264,7 @@ export function createPlanQueries(db, now) {
       return { ok: true, payment: { ...get(Number(id)), dupOf: dup?.id ?? null } };
     },
 
-    // Yulduzcha xaridi (stars.js; 2026-12-12). Obunadan farqi: yulduzcha HECH QACHON oldindan berilmaydi (held yo'q) —
+    // Yulduz xaridi (stars.js; 2026-12-12). Obunadan farqi: yulduz HECH QACHON oldindan berilmaydi (held yo'q) —
     // u darhol sarflanishi yoki sovg'a qilinishi mumkin, qaytarib bo'lmaydi; faqat to'lov tasdiqlanganda (egasi yoki bank
     // kirimi — bank.js) tushadi. Faqat paketlar sotiladi (10 / 30 / 100): summa yetadigan eng katta paket (starsForCash); eng kichigiga yetmasa ham so'rov
     // yoziladi (egasi hal qiladi), lekin bank uni o'zi tasdiqlamaydi (price > amount).
@@ -302,7 +302,7 @@ export function createPlanQueries(db, now) {
       if (!p || ["confirmed", "rejected"].includes(p.status)) return null;
       const time = now();
       if (p.stars != null) {
-        // Yulduzcha xaridi: holat va yulduzcha bitta tranzaksiyada (yarmida uzilsa — ikkalasi ham yo'q, qayta tasdiqlanadi)
+        // Yulduz xaridi: holat va yulduz bitta tranzaksiyada (yarmida uzilsa — ikkalasi ham yo'q, qayta tasdiqlanadi)
         const own = !db.isTransaction;
         if (own) db.exec("BEGIN IMMEDIATE");
         try {

@@ -1,4 +1,4 @@
-// «⭐ Yulduzchalar» matn va tugmalari (2026-12-12; hisob-kitob — @yuk/store stars.js). Bu fayl faqat matn va tugma
+// «⭐ Yulduzlar» matn va tugmalari (2026-12-12; hisob-kitob — @yuk/store stars.js). Bu fayl faqat matn va tugma
 // yasaydi — Telegram'ga bog'liq emas (testda oson).
 //   /yulduz → balans, qanday yig'iladi, [🛒 Obuna olish] [🎁 Sovg'a qilish] [🔑 Kodni kiritish]
 //   Sovg'a: obuna tanlanadi → [🔑 Kod olish] (16 belgili, do'stiga yuboradi) yoki [👤 @username / telefon] (darhol)
@@ -26,7 +26,7 @@ const STAR_SUPPORT = (process.env.SUPPORT_USERNAME ?? "YukExperti").replace(/^@/
 const sumText = (n) => `${String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, " ")} so'm`;
 
 export function starScreen(info, invite) {
-  const lines = [`⭐ <b>Yulduzchalaringiz: ${info.balance}</b>`, ""];
+  const lines = [`⭐ <b>Yulduzlaringiz: ${info.balance}</b>`, ""];
   if (invite?.enabled && invite.mode === "stars") {
     lines.push("<b>Qanday yig'iladi:</b>");
     if (invite.joinStars > 0) lines.push(`• Do'stingiz havolangiz bilan botga kirib, kanal va guruhimizga a'zo bo'lsa${invite.needPhone ? " va telefon raqamini ulashsa" : ""} — <b>+${invite.joinStars} ⭐</b>`);
@@ -36,8 +36,8 @@ export function starScreen(info, invite) {
   }
   if (info.offers.length) {
     lines.push("<b>Nimaga almashtiriladi:</b>", ...info.offers.map((o) => `• ${offerName(o)} — <b>${o.stars} ⭐</b>`), "", "Obunani o'zingizga olasiz yoki do'stingizga sovg'a qilasiz.");
-  } else lines.push("Yulduzchaga obuna almashtirish hozircha yoqilmagan — yig'ib turing.");
-  if (info.cash?.price > 0) lines.push("", `<b>Sotib olish:</b> ${(info.cash.packs ?? []).map((n) => `${n} ⭐ — ${sumText(n * info.cash.price)}`).join(" · ")}${STAR_SUPPORT ? ` — @${STAR_SUPPORT} ga yozing: to'lab, chekni yuborasiz, tasdiqlangach yulduzchalar hisobingizga tushadi.` : "."}`, "⚠️ <b>Aynan paket summasini to'lang.</b> Boshqa summa tushsa, farqi qaytariladi, lekin bu vaqt oladi.");
+  } else lines.push("Yulduzga obuna almashtirish hozircha yoqilmagan — yig'ib turing.");
+  if (info.cash?.price > 0) lines.push("", `<b>Sotib olish:</b> ${(info.cash.packs ?? []).map((n) => `${n} ⭐ — ${sumText(n * info.cash.price)}`).join(" · ")}${STAR_SUPPORT ? ` — @${STAR_SUPPORT} ga yozing: to'lab, chekni yuborasiz, tasdiqlangach yulduzlar hisobingizga tushadi.` : "."}`, "⚠️ <b>Aynan paket summasini to'lang.</b> Boshqa summa tushsa, farqi qaytariladi, lekin bu vaqt oladi.");
   const todo = (info.missions ?? []).filter((m) => !m.done);
   if (info.earned?.length) lines.push("", ...info.earned.map((e) => `🎉 Missiya bajarildi: ${esc(e.title)} — <b>+${e.stars} ⭐</b>`));
   if (todo.length) lines.push("", "<b>🎯 Missiyalar:</b>", ...todo.map((m) => `• ${esc(m.title)} — <b>+${m.stars} ⭐</b>${m.need ? ` (${m.have}/${m.need})` : ""}`));
@@ -46,7 +46,7 @@ export function starScreen(info, invite) {
   const keyboard = new InlineKeyboard();
   if (info.offers.length) keyboard.text("🛒 Obuna olish", "st:buy").text("🎁 Sovg'a qilish", "st:gift").row();
   keyboard.text("🔑 Sovg'a kodini kiritish", "st:code");
-  if (info.cash?.price > 0 && STAR_SUPPORT) keyboard.row().url("💳 Yulduzcha sotib olish", `https://t.me/${STAR_SUPPORT}?text=${encodeURIComponent("Assalomu alaykum! Yulduzcha sotib olmoqchiman.")}`);
+  if (info.cash?.price > 0 && STAR_SUPPORT) keyboard.row().url("💳 Yulduz sotib olish", `https://t.me/${STAR_SUPPORT}?text=${encodeURIComponent("Assalomu alaykum! Yulduz sotib olmoqchiman.")}`);
   return { text: lines.join("\n"), keyboard };
 }
 
@@ -87,7 +87,7 @@ export function giftCodeScreen(made, botUsername) {
     text:
       `🎁 <b>Sovg'a kodi tayyor</b> — ${planDays(made)}\n\n<code>${formatStarCode(made.code)}</code>\n\n` +
       `Do'stingizga yuboring: u havolani bosadi yoki botga <code>/kod ${formatStarCode(made.code)}</code> deb yozadi.\n` +
-      `Kod <b>bir marta</b> ishlaydi, ${dateText(made.expiresAt)} gacha. Ishlatilmasa — yulduzchalar o'zi qaytadi; bekor qilish: /yulduz.\n\nQoldi: ${made.balance} ⭐`,
+      `Kod <b>bir marta</b> ishlaydi, ${dateText(made.expiresAt)} gacha. Ishlatilmasa — yulduzlar o'zi qaytadi; bekor qilish: /yulduz.\n\nQoldi: ${made.balance} ⭐`,
     keyboard: new InlineKeyboard().url("📤 Do'stimga yuborish", share).row().text("↩️ Kodni bekor qilish", `st:x:${made.code}`),
   };
 }

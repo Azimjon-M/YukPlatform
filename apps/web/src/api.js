@@ -179,7 +179,7 @@ export function reportClientError({ text, stack = "", where = null }) {
   const body = JSON.stringify({ text: String(text).slice(0, 500), stack: String(stack).slice(0, 4000), where, url: window.location.pathname + window.location.search.replace(/([?&](?:t|p)=)[^&]*/g, "$1…"), ua: navigator.userAgent });
   fetch(`${API_URL}/pub/client-error`, { method: "POST", headers: { "content-type": "application/json" }, body, keepalive: true }).catch(() => {});
 }
-// ⭐ Yulduzchalar (StarsCard.jsx): balans, obuna olish, sovg'a (to — @username / telefon; bo'sh — kod), kodni ishlatish
+// ⭐ Yulduzlar (StarsCard.jsx): balans, obuna olish, sovg'a (to — @username / telefon; bo'sh — kod), kodni ishlatish
 export const getStars = () => request("GET", "/pub/me/stars");
 export const buyWithStars = (plan, period) => request("POST", "/pub/me/stars/buy", { plan, period });
 export const giftWithStars = (plan, period, to = "") => request("POST", "/pub/me/stars/gift", { plan, period, to });

@@ -21,16 +21,16 @@ export function inviteScreen(stats, botUsername) {
   const link = inviteLink(botUsername, stats.code);
   const stars = stats.mode === "stars";
   const lines = stars
-    ? ["🎁 <b>Do'stlarni taklif qiling — yulduzcha yig'ing</b>", ""]
+    ? ["🎁 <b>Do'stlarni taklif qiling — yulduz yig'ing</b>", ""]
     : ["🎁 <b>Do'stlarni taklif qiling — Pro bepul</b>", "", `• Har <b>${stats.per} ta</b> do'stingiz botga kirib, kanal va guruhimizga a'zo bo'lsa — sizga <b>${stats.days} kun Pro</b>.`];
   if (stars) {
     if (stats.joinStars > 0) lines.push(`• Do'stingiz botga kirib, kanal va guruhimizga a'zo bo'lsa${stats.needPhone ? " va telefon raqamini ulashsa" : ""} — sizga <b>+${stats.joinStars} ⭐</b>.`);
     if (stats.joinStars > 0 && stats.needPhone) lines.push("⚠️ Do'stingiz <b>kontaktini ulashishi shart</b>.");
     if (stats.buyStars > 0) lines.push(`• Do'stingiz obuna sotib olsa — yana <b>+${stats.buyStars} ⭐</b> (har do'st uchun bir marta).`);
-    lines.push("• Yulduzchaga Pro yoki Max obuna olasiz — o'zingizga yoki do'stingizga sovg'a: /yulduz");
+    lines.push("• Yulduzga Pro yoki Max obuna olasiz — o'zingizga yoki do'stingizga sovg'a: /yulduz");
   } else if (stats.buyDays > 0) lines.push(`• Do'stingiz obuna sotib olsa — yana <b>${stats.buyDays} kun Pro</b> (har do'st uchun bir marta).`);
   lines.push("", "🔗 Sizning havolangiz (bosib nusxa oling):", `<code>${link}</code>`, "", `👥 Havola bilan kirganlar: <b>${stats.invited}</b> · a'zo bo'lganlar: <b>${stats.joined}</b>`);
-  if (stars) lines.push(`⭐ Yulduzchalaringiz: <b>${stats.stars ?? 0}</b>${stats.ready > 0 ? " · ⏳ oylik chegara to'ldi — qolgani keyinroq qo'shiladi" : ""}`);
+  if (stars) lines.push(`⭐ Yulduzlaringiz: <b>${stats.stars ?? 0}</b>${stats.ready > 0 ? " · ⏳ oylik chegara to'ldi — qolgani keyinroq qo'shiladi" : ""}`);
   else lines.push(stats.waiting ? "⏳ Mukofotingiz navbatda — oylik chegara ochilishi bilan beriladi." : `🎯 Keyingi mukofotgacha: yana <b>${stats.left} ta</b> do'st`);
   if (!stars && stats.earnedDays > 0) lines.push(`🏆 Shu paytgacha olganingiz: <b>${stats.earnedDays} kun</b>`);
   lines.push("", "Faqat botga <b>birinchi marta</b> kirgan odam hisoblanadi.");

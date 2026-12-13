@@ -1494,7 +1494,7 @@ path.route-dot.start {
   margin-top: 8px;
 }
 
-/* Account → «⭐ Yulduzchalar» (StarsCard.jsx) */
+/* Account → «⭐ Yulduzlar» (StarsCard.jsx) */
 .star-offer {
   display: flex;
   flex-wrap: wrap;
@@ -1526,7 +1526,7 @@ path.route-dot.start {
   color: var(--error);
 }
 
-/* Account tepasidagi «⭐ N +» va «⭐ Yulduzchalarim» sahifasi (StarsPage.jsx) */
+/* Account tepasidagi «⭐ N +» va «⭐ Yulduzlarim» sahifasi (StarsPage.jsx) */
 .star-pill {
   display: inline-flex;
   align-items: stretch;
@@ -1619,7 +1619,7 @@ a.star-mission-side {
   margin-top: 8px;
 }
 
-/* Yulduzcha ko'paytirish bo'limi ichidagi kichik sarlavha (taklif / missiyalar) */
+/* Yulduz ko'paytirish bo'limi ichidagi kichik sarlavha (taklif / missiyalar) */
 .star-sub {
   margin: 12px 0 6px;
   font-weight: 700;
@@ -1669,7 +1669,7 @@ a.star-mission-side {
   background: rgba(255, 170, 0, 0.14);
 }
 
-/* Yulduzcha jo'natish formasi: tayyor .ctrl maydonlari (yorliq tepada), tugma maydondan ajratilgan (Azimjon, 2026-12-12) */
+/* Yulduz jo'natish formasi: tayyor .ctrl maydonlari (yorliq tepada), tugma maydondan ajratilgan (Azimjon, 2026-12-12) */
 .star-send {
   margin-bottom: 12px;
 }
@@ -1691,7 +1691,7 @@ a.star-mission-side {
   margin-top: 12px;
 }
 
-/* Yulduzcha sahifasidagi kiritish maydonlari (jo'natish, promokod, sovg'a «Kimga»): kulrang fon «o'chirilgan»dek
+/* Yulduz sahifasidagi kiritish maydonlari (jo'natish, promokod, sovg'a «Kimga»): kulrang fon «o'chirilgan»dek
    ko'rinardi — oq fon, aniq ramka, tashqi quti yo'q (Azimjon, 2026-12-12: «inputligi bilinib tursin») */
 .ctrl.star-ctrl,
 .star-send .ctrl {

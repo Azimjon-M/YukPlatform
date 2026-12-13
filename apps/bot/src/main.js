@@ -313,7 +313,7 @@ async function main() {
   sources.start();
   // chat_member — kanal/guruhga kimdir qo'shilsa yoki chiqsa (bot u yerda admin bo'lsa keladi; a'zolik uchun)
   // A'zolik ro'yxati boshqaruv markazidan o'zgaradi («🔒 A'zolik») — har 20 s da bazadan
-  // Ishlatilmagan sovg'a kodlari (stars.js): muddati o'tsa, yulduzchalar egasiga qaytadi
+  // Ishlatilmagan sovg'a kodlari (stars.js): muddati o'tsa, yulduzlar egasiga qaytadi
   setInterval(() => {
     try {
       store.expireStarGifts?.();

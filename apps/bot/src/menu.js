@@ -28,6 +28,7 @@ export const MENU = {
   feed: "🎛 Filtr", // haydovchi: qaysi yuklar kelsin (feed.js; 2026-11-19 gacha «🎛 Rejim» — eski menyuda bosilsa ham ishlaydi, OLD_MENU) — /rejim
   fastOff: "⚡ Tezkorni o'chirish", // tezkor rejimda birinchi tugma → saralanganga qaytadi (Azimjon, 2026-11-18: «bir marta yoqsa, keyin o'chmaydigan bo'libdi»)
   groups: "📌 Guruhlarim", // eski menyu tugmasi — endi ilovadagi «🎛 Filtr» ni ochadi
+  stars: "⭐ Yulduzlarim", // haydovchi menyusida «➕ Guruh qo'shish» o'rnida (Azimjon, 2026-12-13); bosilsa /yulduz
   help: "❓ Yordam",
   admin: "🛠 Boshqaruv",
 };
@@ -158,7 +159,8 @@ export function mainMenu(driver, miniappUrl, scope = null, { admin = false, toke
   // Raqam: avval bot afzalliklarni tushuntiradi, keyin Telegram «Raqamingizni ulashasizmi?» deb so'raydi (2026-11-13). Raqami borda shu joyda
   // «➕ Guruh qo'shish» (Azimjon, 2026-11-10: raqam ulashgandan keyin paydo bo'lsin — ishonchlilik uchun, yangi tugmaga
   // joy ochmasdan). Raqamni almashtirish — /raqam
-  if (driver.phone) keyboard.text(MENU.addGroup).row();
+  // 2026-12-13 (Azimjon): «➕ Guruh qo'shish» menyudan olindi (/guruh_qoshish va eski menyu tugmasi ishlayveradi) — o'rnida «⭐ Yulduzlarim»
+  if (driver.phone) keyboard.text(MENU.stars).row();
   else keyboard.text(MENU.phone).row();
   settingsButton(keyboard.text(MENU.help));
   // Rejim tugmalari: birinchi qatorda bo'lmaganlari — shu yerda, ikkitadan

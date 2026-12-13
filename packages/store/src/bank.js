@@ -138,7 +138,7 @@ export function createBankQueries(db, now) {
       for (const p of open) {
         // Takror yuborilgan chek (tranzaksiya raqami avval ishlatilgan) hech qachon o'zi tasdiqlanmaydi — egasi hal qiladi
         if (reusedReceipt(p)) continue;
-        // Yulduzcha — qaytarib bo'lmaydigan «pul»: yordamchi shubhali degan chek faqat egasi orqali (2026-12-12)
+        // Yulduz — qaytarib bo'lmaydigan «pul»: yordamchi shubhali degan chek faqat egasi orqali (2026-12-12)
         if (p.stars != null && p.sure === 0) continue;
         // Oxirgi 30 kunda to'lovi rad etilgan odam (soxta chek yuborgan bo'lishi mumkin) — hech qachon o'zi tasdiqlanmaydi
         if (db.prepare("SELECT 1 FROM payments WHERE chat_id = ? AND status = 'rejected' AND created_at > ?").get(p.chat_id, now() - 30 * 24 * HOUR)) continue;

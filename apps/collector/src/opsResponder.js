@@ -86,7 +86,7 @@ const sum = (n) => `${String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, " "
 const dayText = (ms) => new Date(ms).toLocaleDateString("ru-RU", { timeZone: "Asia/Tashkent", day: "2-digit", month: "2-digit", year: "numeric" });
 const planLabel = (plan) => [PLANS[plan]?.icon, PLANS[plan]?.name ?? plan].filter(Boolean).join(" ");
 
-// Kanal va guruhga a'zolikni HOZIR tekshirish (yulduzcha sotib olishdan oldin): bot (Bot API getChatMember) orqali.
+// Kanal va guruhga a'zolikni HOZIR tekshirish (yulduz sotib olishdan oldin): bot (Bot API getChatMember) orqali.
 // refs — majburiy chatlar (@nom yoki -100…). → { member: true | false | null (tekshirib bo'lmadi), missing: [ref, …] }
 export async function checkMembership({ token, refs, chatId, fetchImpl = fetch }) {
   if (!token || !refs?.length) return { member: null, missing: [] };
@@ -109,16 +109,16 @@ export async function checkMembership({ token, refs, chatId, fetchImpl = fetch }
   return { member: missing.length === 0, missing };
 }
 
-// Yulduzcha sotib olish haqida qabulxona biladigan faktlar (narx — boshqaruv markazidan)
+// Yulduz sotib olish haqida qabulxona biladigan faktlar (narx — boshqaruv markazidan)
 export function starsText(cash) {
-  if (!(cash?.price > 0)) return "Yulduzchalar (⭐): hozir pulga SOTILMAYDI — faqat do'st taklif qilib va missiyalarni bajarib yig'iladi (botda /yulduz).";
+  if (!(cash?.price > 0)) return "Yulduzlar (⭐): hozir pulga SOTILMAYDI — faqat do'st taklif qilib va missiyalarni bajarib yig'iladi (botda /yulduz).";
   const packs = (cash.packs ?? []).map((n) => `${n} ⭐ = ${sum(n * cash.price)}`).join(", ");
   return [
-    `Yulduzchalar (⭐): botda /yulduz. Yig'ish — do'st taklif qilish va missiyalar; yoki pulga sotib olish. FAQAT shu paketlar sotiladi: ${packs}.`,
+    `Yulduzlar (⭐): botda /yulduz. Yig'ish — do'st taklif qilish va missiyalar; yoki pulga sotib olish. FAQAT shu paketlar sotiladi: ${packs}.`,
     "Boshqa miqdor (masalan 5 yoki 20 ta) SOTILMAYDI — so'rasa, shu paketlardan birini taklif qil. Chegirma yoki bonus yo'q.",
-    "Yulduzchaga obuna olinadi yoki do'stga sovg'a qilinadi (narxlari botda /yulduz → «Obuna olish»).",
+    "Yulduzga obuna olinadi yoki do'stga sovg'a qilinadi (narxlari botda /yulduz → «Obuna olish»).",
     "Sotib olish SHARTI: telefon raqamini botga ulashgan (/raqam) va kanal hamda guruhimizga a'zo bo'lishi kerak — buni tizim o'zi tekshiradi.",
-    "TO'LOV SUMMASI (obuna ham, yulduzcha ham): foydalanuvchi AYNAN narxni to'lasin. Ko'p to'lasa — so'ragani beriladi, ortiqchasini egasi qaytarib beradi (vaqt oladi). Kam to'lasa — hech narsa berilmaydi, egasi ko'rib chiqadi (yetmaganini to'laydi yoki puli qaytariladi). Bunday to'lovni faqat egasi tasdiqlaydi. Qaytarish muddatini va'da QILMA.",
+    "TO'LOV SUMMASI (obuna ham, yulduz ham): foydalanuvchi AYNAN narxni to'lasin. Ko'p to'lasa — so'ragani beriladi, ortiqchasini egasi qaytarib beradi (vaqt oladi). Kam to'lasa — hech narsa berilmaydi, egasi ko'rib chiqadi (yetmaganini to'laydi yoki puli qaytariladi). Bunday to'lovni faqat egasi tasdiqlaydi. Qaytarish muddatini va'da QILMA.",
   ].join("\n");
 }
 
@@ -130,7 +130,7 @@ export const listsPlans = (text) => {
   const t = String(text ?? "");
   return /\bFree\b/i.test(t) && /\bPro\b/.test(t) && /\bMax\b/.test(t) && (t.match(/\d[\d\s]*so'm/g) ?? []).length >= 2;
 };
-// Hozir sotiladigan hamma narxlar: obunalar (hafta/oy/yil) va yulduzcha paketlari
+// Hozir sotiladigan hamma narxlar: obunalar (hafta/oy/yil) va yulduz paketlari
 export function knownPrices(settings, cash) {
   const plans = ["week", "prices", "year"].flatMap((period) => ["pro", "max"].map((plan) => Number(settings?.[period]?.[plan]) || 0));
   const stars = cash?.price > 0 ? (cash.packs ?? []).map((n) => n * cash.price) : [];
@@ -146,7 +146,7 @@ export function wrongCard(to, payInfo) {
 // Javobda narx (so'm) aytilgan bo'lsa — to'lov kartasi ham boradi (Azimjon, 2026-12-12: «narxlar + kartani ham tashlasin»).
 // Karta raqami ALOHIDA xabarda, faqat raqamning o'zi — nusxalash oson bo'lsin («alohida pastda yozsak … nusxalash oson
 // bo'lishi uchun»). → { text, card }: card — ikkinchi xabar (raqam) yoki null.
-// prices — hozir sotiladigan narxlar ro'yxati (obuna + yulduzcha paketlari): berilsa, karta faqat javobda shulardan biri
+// prices — hozir sotiladigan narxlar ro'yxati (obuna + yulduz paketlari): berilsa, karta faqat javobda shulardan biri
 // aytilganda qo'shiladi («50 so'm nima uchun?» kabi javobga karta qo'shilmasin — Azimjon, 2026-12-12)
 // Nostandart summa haqida qat'iy ogohlantirish — karta aytilgan har bir javobda (2026-12-13, Azimjon)
 export const PAY_WARN = "⚠️ Aynan shu summani to'lang. Boshqa summa tushsa, farqi qaytariladi, lekin bu vaqt oladi.";
@@ -263,7 +263,7 @@ Egasi «oddiy foydalanuvchiga qanday javob berarding» desa — tushuntirish, va
 
 // ctx: { plan, planUntil, settings (store.planSettings), openPayment (ochiq to'lov so'rovi) }
 // To'langan obunaning oxiri: ustida boshqa (sovg'a) obuna turgan bo'lsa — o'z pulli muddati
-const payLabel = (p) => (p.stars != null ? `${p.stars} ⭐ yulduzcha` : planLabel(p.plan));
+const payLabel = (p) => (p.stars != null ? `${p.stars} ⭐ yulduz` : planLabel(p.plan));
 const paidEnd = (user, plan) => (user?.gift && user.paidPlan === plan ? user.paidUntil : user?.planUntil) ?? null;
 export const receptionPrompt = (entry, ctx = {}) => {
   const plan = ctx.plan ?? "free";
@@ -302,7 +302,7 @@ Obuna sotib olish (foydalanuvchi so'rasa yoki chek yuborsa):
    to'lov cheki (Click, Payme, bank ilovasi)mi; holati «muvaffaqiyatli»mi; summa; sana (3 kundan eski emas); qabul qiluvchi
    yuqoridagi rekvizitga mosmi (ko'rinsa). Chek bo'lmasa (boshqa rasm) — oddiy javob ber, blok qo'shma.
 3. Chek bo'lsa, javobing OXIRIGA alohida qatorda (foydalanuvchi ko'rmaydi):
-   <<TOLOV>>{"plan":"pro|max|stars (stars — yulduzcha sotib olish)","period":"week|month|year|null (foydalanuvchi aytgan muddat: haftalik, oylik yoki yillik)","app":"<chek qaysi to'lov ilovasidan: Click, Payme, Zoomrad, Uzum va h.k., ko'rinmasa null>","amount":<chekdagi summa, so'mda, raqam yoki null>,"time":"<chekdagi sana va vaqt, ko'ringanidek, yoki null>","txn":"<tranzaksiya / chek raqami yoki null>","to":"<chekdagi QABUL QILUVCHI kartaning ko'ringan raqamlari, masalan «4065» yoki «9860 **** **** 6705»; ko'rinmasa null>","sure":true|false,"why":"egasi uchun 1 jumla: nimani ko'rding (to'lov tizimi, holati, qabul qiluvchi)"}<</TOLOV>>
+   <<TOLOV>>{"plan":"pro|max|stars (stars — yulduz sotib olish)","period":"week|month|year|null (foydalanuvchi aytgan muddat: haftalik, oylik yoki yillik)","app":"<chek qaysi to'lov ilovasidan: Click, Payme, Zoomrad, Uzum va h.k., ko'rinmasa null>","amount":<chekdagi summa, so'mda, raqam yoki null>,"time":"<chekdagi sana va vaqt, ko'ringanidek, yoki null>","txn":"<tranzaksiya / chek raqami yoki null>","to":"<chekdagi QABUL QILUVCHI kartaning ko'ringan raqamlari, masalan «4065» yoki «9860 **** **** 6705»; ko'rinmasa null>","sure":true|false,"why":"egasi uchun 1 jumla: nimani ko'rding (to'lov tizimi, holati, qabul qiluvchi)"}<</TOLOV>>
    «to» ni chekdan aynan ko'chir: tizim uni bizning karta bilan solishtiradi va boshqa kartaga o'tkazilgan chekni O'ZI rad etadi.
    Qabul qiluvchi karta bizniki bo'lmasa ham blokni qo'sh (sure:false) — «bu bizning karta emas» degan javobni tizim yozadi, sen yozma.
    Chek yuborilgan javobda narxlar yoki to'lov rekvizitini qayta yozma.
@@ -313,13 +313,13 @@ Obuna sotib olish (foydalanuvchi so'rasa yoki chek yuborsa):
    DIQQAT: bir xil summa ikki xil obunaga to'g'ri kelishi mumkin (masalan, Pro oylik va Max haftalik narxi teng bo'lsa) —
    bunda foydalanuvchi aniq aytmagan bo'lsa, taxmin qilma: «Pro oylikmi yoki Max haftalikmi?» deb so'ra, blok qo'shma.
    Muddatni tizim summaga qarab o'zi belgilaydi (yillik narx to'langan bo'lsa — yil, oylik narx — oy, haftalik narx — hafta).
-   YULDUZCHA sotib olish: foydalanuvchi yulduzcha olmoqchi bo'lsa — yuqoridagi paketlarni (soni va narxi) va rekvizitni ayt,
+   YULDUZ sotib olish: foydalanuvchi yulduz olmoqchi bo'lsa — yuqoridagi paketlarni (soni va narxi) va rekvizitni ayt,
    qaysi paketni olishini so'ra; chek kelgach xuddi shu blokni "plan":"stars" bilan qo'sh ("period": null).
-   Nechta yulduzcha berilishini tizim summaga qarab O'ZI hisoblaydi; yulduzcha faqat to'lov tasdiqlangach hisobiga tushadi —
-   «tushdi» dema. Chek nima uchun ekani (obunami, yulduzchami) aniq bo'lmasa — taxmin qilma, so'ra, blok qo'shma.
+   Nechta yulduz berilishini tizim summaga qarab O'ZI hisoblaydi; yulduz faqat to'lov tasdiqlangach hisobiga tushadi —
+   «tushdi» dema. Chek nima uchun ekani (obunami, yulduzmi) aniq bo'lmasa — taxmin qilma, so'ra, blok qo'shma.
    Tizim «avval raqam ulashing / a'zo bo'ling» deb javob qaytarishi mumkin (cheki saqlanib turadi): foydalanuvchi keyin
    «tayyor», «ulashdim», «a'zo bo'ldim» desa — yangi chek so'rama, o'sha blokni (o'sha ma'lumotlar bilan) qayta qo'sh.
-   Yulduzchani birovga pulga o'tkazish, qaytarib pulga almashtirish yo'q.
+   Yulduzni birovga pulga o'tkazish, qaytarib pulga almashtirish yo'q.
 4. Blok qo'shgan javobingda natijani O'ZING e'lon qilma («obuna yoqildi» dema) — «chekni qabul qildim» de, natijani tizim keyingi
    xabarda o'zi yozadi.
 
@@ -727,7 +727,7 @@ export function createResponder({ client, name, ownerId, opsDir, root, audit, gr
       if (ban) {
         await toOwner(await banPayer(p, reason, Boolean(done)));
       } else {
-        await toOwner(yes ? `✅ #${id} tasdiqlandi — ${who(done)}: ${payLabel(done)}.${done.over > 0 ? ` ⚠️ Ortiqcha ${sum(done.over)} ni qaytarib berishni unutmang.` : ""}` : `❌ #${id} rad etildi — ${who(done)} ${p.stars != null ? "ga yulduzcha berilmadi" : `ning obunasi ${p.status === "held" ? "bekor qilindi" : "berilmadi"}`}.`);
+        await toOwner(yes ? `✅ #${id} tasdiqlandi — ${who(done)}: ${payLabel(done)}.${done.over > 0 ? ` ⚠️ Ortiqcha ${sum(done.over)} ni qaytarib berishni unutmang.` : ""}` : `❌ #${id} rad etildi — ${who(done)} ${p.stars != null ? "ga yulduz berilmadi" : `ning obunasi ${p.status === "held" ? "bekor qilindi" : "berilmadi"}`}.`);
       }
       await notices(); // foydalanuvchiga darhol yoziladi
       return true;
@@ -810,7 +810,7 @@ export function createResponder({ client, name, ownerId, opsDir, root, audit, gr
     for (const other of store.listPayments({ status: "open", chatId: p.chatId })) store.decidePayment(other.id, false, reason);
     // Tasdiqlangan to'lovdan keyin bloklansa — berilgan obuna ham olinadi
     if (user && user.plan !== "free") store.saveDriver(p.chatId, { plan: "free", why: "admin" });
-    // Yulduzcha xaridi tasdiqlangan bo'lsa — balansda qolgan o'sha yulduzchalar ham olinadi
+    // Yulduz xaridi tasdiqlangan bo'lsa — balansda qolgan o'sha yulduzlar ham olinadi
     if (p.stars != null) store.revokeStarPayment?.(p.id, p.chatId);
     if (!user) return `#${p.id}: foydalanuvchi bazada yo'q — bloklab bo'lmadi.`;
     if (isAdmin(user)) return `❌ #${p.id} rad etildi, lekin ${who(p)} — admin: bloklanmadi (avval boshqaruv markazida admin huquqini oling).`;
@@ -915,8 +915,8 @@ To'lov: ${settings.payInfo}` : ""}`,
     await notices(); // egasiga darhol
   }
 
-  // Yulduzcha sotib olish cheki (store plans.js claimStarPayment): avval shartlar — kontakt ulashgan va kanal/guruhga a'zo
-  // (a'zolik shu paytning o'zida bot orqali tekshiriladi). Yulduzcha bu yerda BERILMAYDI — faqat to'lov tasdiqlanganda
+  // Yulduz sotib olish cheki (store plans.js claimStarPayment): avval shartlar — kontakt ulashgan va kanal/guruhga a'zo
+  // (a'zolik shu paytning o'zida bot orqali tekshiriladi). Yulduz bu yerda BERILMAYDI — faqat to'lov tasdiqlanganda
   async function claimStars(entry, data, receipt) {
     const chatId = Number(entry.fromId);
     const membership = await checkMember(chatId);
@@ -928,18 +928,18 @@ To'lov: ${settings.payInfo}` : ""}`,
       const keep = "Chekingiz saqlanib turibdi — shartni bajarib, shu yerga «tayyor» deb yozing.";
       if (result.error === "open") return sendTo(entry.fromId, `⏳ Oldingi to'lovingiz (#${result.payment.id}) hali ko'rib chiqilyapti — natijasini yozaman.`);
       if (result.error === "no_user") return sendTo(entry.fromId, `Avval botga kirib /start bosing: @${botName()} — keyin shu yerga «tayyor» deb yozing.`);
-      if (result.error === "phone") return sendTo(entry.fromId, `📱 Yulduzcha sotib olish uchun avval telefon raqamingizni botga ulashing: @${botName()} da /raqam ni bosing.\n${keep}`);
-      if (result.error === "sub") return sendTo(entry.fromId, `🔒 Yulduzcha sotib olish uchun kanal va guruhimizga a'zo bo'lishingiz kerak${result.missing?.length ? `: ${result.missing.filter((r) => r.startsWith("@")).join(", ")}` : ""}. A'zo bo'lib, @${botName()} da /start ni bosing.\n${keep}`);
+      if (result.error === "phone") return sendTo(entry.fromId, `📱 Yulduz sotib olish uchun avval telefon raqamingizni botga ulashing: @${botName()} da /raqam ni bosing.\n${keep}`);
+      if (result.error === "sub") return sendTo(entry.fromId, `🔒 Yulduz sotib olish uchun kanal va guruhimizga a'zo bo'lishingiz kerak${result.missing?.length ? `: ${result.missing.filter((r) => r.startsWith("@")).join(", ")}` : ""}. A'zo bo'lib, @${botName()} da /start ni bosing.\n${keep}`);
       lastReceipt.delete(entry.fromId);
-      return sendTo(entry.fromId, "Yulduzchalar hozircha pulga sotilmayapti. Savolingiz bo'lsa — yozing.");
+      return sendTo(entry.fromId, "Yulduzlar hozircha pulga sotilmayapti. Savolingiz bo'lsa — yozing.");
     }
     lastReceipt.delete(entry.fromId);
     const p = result.payment;
-    if (p.dupOf) await toOwner(`⚠️ To'lov #${p.id}: bu chekning tranzaksiya raqami (${p.txn}) avval #${p.dupOf} to'lovda ishlatilgan — yulduzcha berilmadi.`);
+    if (p.dupOf) await toOwner(`⚠️ To'lov #${p.id}: bu chekning tranzaksiya raqami (${p.txn}) avval #${p.dupOf} to'lovda ishlatilgan — yulduz berilmadi.`);
     await audit(`[${name}] star payment #${p.id} from ${entry.fromId}: ${p.stars} stars, ${p.amount ?? "?"} → ${p.status}`);
     const enough = p.amount != null && p.amount >= p.price;
     await sendTo(entry.fromId, enough
-      ? `🧾 Chekingiz qabul qilindi: ${p.stars} ⭐ (${sum(p.price)}). To'lov tasdiqlanishi bilan yulduzchalar hisobingizga tushadi — xabar beraman.${oddNote(p)}`
+      ? `🧾 Chekingiz qabul qilindi: ${p.stars} ⭐ (${sum(p.price)}). To'lov tasdiqlanishi bilan yulduzlar hisobingizga tushadi — xabar beraman.${oddNote(p)}`
       : `🧾 Chekingiz adminga yuborildi. Ko'rib chiqib, natijasini yozaman.${oddNote(p)}`);
     await notices(); // egasiga darhol
   }
@@ -1088,7 +1088,7 @@ To'lov: ${settings.payInfo}` : ""}`,
         // Bank kuzatuvi ishlayotgan bo'lsa, yangi chek haqida egasiga 3 daqiqa kutib yoziladi: kirim xabari kelib,
         // to'lov o'zi tasdiqlanishi mumkin — unda «tasdiqlang» degan xabar umuman kerak bo'lmaydi
         if (bankOn && (p.status === "held" || p.status === "asked") && now() - p.createdAt < 3 * 60_000) continue;
-        const label = p.stars != null ? `${p.stars} ⭐ yulduzcha` : planLabel(p.plan);
+        const label = p.stars != null ? `${p.stars} ⭐ yulduz` : planLabel(p.plan);
         const paid = p.amount != null ? sum(p.amount) : "summa o'qilmadi";
         const price = p.price ? ` (narx ${sum(p.price)})` : " (narx belgilanmagan)";
         const how = `Tasdiqlash: /tolov ${p.id} ha\nRad etish: /tolov ${p.id} yoq [sabab]`;
@@ -1096,7 +1096,7 @@ To'lov: ${settings.payInfo}` : ""}`,
           const head = `💳 To'lov #${p.id} — ${who(p)} (id ${p.chatId}): ${p.stars != null ? label : `${label} ${p.days} kunga`}, ${paid}${price}.${p.promoCode ? ` 🎟 Promokod: ${p.promoCode}.` : ""}`;
           const state = p.status === "held"
             ? `Obuna DARHOL yoqildi. ${dayText(p.holdUntil)} gacha tasdiqlamasangiz — bekor bo'ladi.`
-            : p.stars != null ? "Yulduzcha hali BERILMADI — siz tasdiqlasangiz (yoki bank kirimi mos kelsa) hisobiga tushadi."
+            : p.stars != null ? "Yulduz hali BERILMADI — siz tasdiqlasangiz (yoki bank kirimi mos kelsa) hisobiga tushadi."
             : "Obuna hali BERILMADI — faqat siz tasdiqlasangiz yoqiladi.";
           const facts = [p.paidAt ? `Chekdagi vaqt: ${p.paidAt}` : null, p.txn ? `Tranzaksiya: ${p.txn}` : null].filter(Boolean).join(" · ");
           const told = await toOwner([
@@ -1108,7 +1108,7 @@ To'lov: ${settings.payInfo}` : ""}`,
             "",
             "Bank hisobingizda shu vaqtda shu summa tushganini tekshiring.",
             how,
-            `Pul tushmagan (aldov) bo'lsa: /tolov ${p.id} ban — ${p.stars != null ? "yulduzcha berilmaydi" : "obuna bekor"}, akkaunt bloklanadi`,
+            `Pul tushmagan (aldov) bo'lsa: /tolov ${p.id} ban — ${p.stars != null ? "yulduz berilmaydi" : "obuna bekor"}, akkaunt bloklanadi`,
             "",
             `Boshqaruv markazida: ${SITE}/admin/obuna`,
             p.receipt ? "Chek rasmi — pastda 👇" : null,
@@ -1124,7 +1124,7 @@ To'lov: ${settings.payInfo}` : ""}`,
         } else if (p.status === "confirmed") {
           if (p.bankIncome) {
             const income = store.bankIncome?.(p.bankIncome);
-            await toOwner(`🏦 To'lov #${p.id} — ${who(p)} (id ${p.chatId}): ${p.stars != null ? label : `${label} ${p.days} kunga`}, ${paid}. Kartangizga shu pul tushgani bank xabari bilan tasdiqlandi${income ? ` (${sum(income.amount)}, ${new Date(income.paidAt).toLocaleString("ru-RU", { timeZone: "Asia/Tashkent", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}${income.via ? `, ${income.via}` : ""})` : ""} — ${p.stars != null ? "yulduzchalar hisobiga tushdi" : "obuna yoqildi"}, sizdan hech narsa kerak emas.`);
+            await toOwner(`🏦 To'lov #${p.id} — ${who(p)} (id ${p.chatId}): ${p.stars != null ? label : `${label} ${p.days} kunga`}, ${paid}. Kartangizga shu pul tushgani bank xabari bilan tasdiqlandi${income ? ` (${sum(income.amount)}, ${new Date(income.paidAt).toLocaleString("ru-RU", { timeZone: "Asia/Tashkent", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}${income.via ? `, ${income.via}` : ""})` : ""} — ${p.stars != null ? "yulduzlar hisobiga tushdi" : "obuna yoqildi"}, sizdan hech narsa kerak emas.`);
           }
           if (p.stars != null) {
             await sendTo(p.chatId, `✅ To'lovingiz tasdiqlandi. ${p.stars} ⭐ hisobingizga tushdi — balansingiz: ${store.starBalance?.(p.chatId) ?? p.stars} ⭐. Obuna olish yoki sovg'a qilish: @${botName()} da /yulduz. Rahmat!${p.over > 0 ? `\nOrtiqcha to'langan ${sum(p.over)} qaytarib beriladi — biroz vaqt oladi.` : ""}`);
@@ -1137,7 +1137,7 @@ To'lov: ${settings.payInfo}` : ""}`,
           const banned = Boolean(store.banOf?.(userOf(p.chatId) ?? { chatId: p.chatId }));
           await sendTo(p.chatId, banned
             ? `❌ To'lovingiz tasdiqlanmadi${p.reason ? `: ${p.reason}` : ""}. Hisobingiz bloklandi. E'tirozingiz bo'lsa — @${OWNER_USERNAME} ga yozing.`
-            : `❌ To'lovingiz tasdiqlanmadi${p.reason ? `: ${p.reason}` : ""}. ${p.stars != null ? "Yulduzcha berilmadi" : `${label} obunasi berilmadi`}. Savolingiz bo'lsa — shu yerga yoki @${OWNER_USERNAME} ga yozing.`);
+            : `❌ To'lovingiz tasdiqlanmadi${p.reason ? `: ${p.reason}` : ""}. ${p.stars != null ? "Yulduz berilmadi" : `${label} obunasi berilmadi`}. Savolingiz bo'lsa — shu yerga yoki @${OWNER_USERNAME} ga yozing.`);
         } else if (p.status === "lapsed") {
           await sendTo(p.chatId, `⏳ To'lovingiz hali tasdiqlanmadi, shuning uchun ${label} obunangiz vaqtincha to'xtatildi. Admin tasdiqlashi bilan qayta yoqiladi — sizga yozaman.`);
           await toOwner(`⚠️ To'lov #${p.id} (${who(p)}, ${label}) muddatida tasdiqlanmadi — obuna qaytarib olindi.\nTo'lov haqiqiy bo'lsa: /tolov ${p.id} ha`);
@@ -1149,7 +1149,7 @@ To'lov: ${settings.payInfo}` : ""}`,
         const key = `${a.chatId}:${new Date(now()).toLocaleDateString("en-CA", { timeZone: "Asia/Tashkent" })}`;
         if (starWarned.has(key)) continue;
         starWarned.add(key);
-        await toOwner(`🚨 Yulduzcha: ${who(a)} (id ${a.chatId}) oxirgi 24 soatda do'st taklif qilib ${a.stars} ⭐ yig'di. Soxta akkauntlar bo'lishi mumkin — boshqaruv markazi → Foydalanuvchilar / Yulduzchalar'da tekshiring.`);
+        await toOwner(`🚨 Yulduz: ${who(a)} (id ${a.chatId}) oxirgi 24 soatda do'st taklif qilib ${a.stars} ⭐ yig'di. Soxta akkauntlar bo'lishi mumkin — boshqaruv markazi → Foydalanuvchilar / Yulduzlar'da tekshiring.`);
       }
       // Tasdiq muddati tugashiga 12 soatdan kam qolgan bo'lsa — egasiga bir marta eslatma
       for (const p of store.listPayments({ status: "held" })) {

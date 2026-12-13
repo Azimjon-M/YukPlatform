@@ -23,8 +23,8 @@ export const COMMANDS = [
   // Sozlamalardagi «📡 Telegram akkauntlarim» — Mini App'ni shu bo'limga ochadi (Azimjon, 2026-11-13)
   { command: "account_qosh", description: "Telegram akkauntimni ulash (yopiq guruhlar uchun)" },
   // Do'stlarni taklif qilish: havola va Pro mukofoti (2026-12-03; invite.js)
-  { command: "taklif", description: "Do'stlarni taklif qiling — yulduzcha yig'ing" },
-  { command: "yulduz", description: "⭐ Yulduzchalar: obuna olish va sovg'a qilish" },
+  { command: "taklif", description: "Do'stlarni taklif qiling — yulduz yig'ing" },
+  { command: "yulduz", description: "⭐ Yulduzlar: obuna olish va sovg'a qilish" },
   { command: "ilovalar", description: "Telefon ilovalari" },
   { command: "ochirish", description: "Ma'lumotlarimni o'chirish" },
   { command: "yordam", description: "Yordam" },

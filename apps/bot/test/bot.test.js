@@ -382,7 +382,8 @@ test("«⏸ Pauza / ▶️ Davom ettirish» va «➕ Guruh qo'shish» FAQAT hayd
   await message(PRIVATE, MENU.help);
   let texts_ = buttons(lastMarkup(calls)).map((b) => b.text);
   assert.ok(texts_.includes(MENU.pause), "haydovchida «⏸ Pauza» bor");
-  assert.ok(texts_.includes(MENU.addGroup), "haydovchida raqam bor — «➕ Guruh qo'shish» bor");
+  // 2026-12-13 (Azimjon): «➕ Guruh qo'shish» menyudan olindi — o'rnida «⭐ Yulduzlarim»
+  assert.ok(texts_.includes(MENU.stars) && !texts_.includes(MENU.addGroup), "haydovchida raqam bor — «⭐ Yulduzlarim» bor, «➕ Guruh qo'shish» yo'q");
   // Pauzaga tushdi — tugma «▶️ Davom ettirish» bo'lib qoladi (faqat haydovchida)
   await message(PRIVATE, MENU.pause);
   assert.equal(store.getDriver(42).active, false);
@@ -892,7 +893,7 @@ test("/start matni: bot haqida Azimjon matni, keyin menyu; menyuda «Ilovalar» 
       "<b>Pastdagi tugmalar</b> (siz: 🚚 Haydovchi):\n" +
       "🚚 Ro'yxatdan o'tish — sizga qanday e'lonlar yo'naltirishimiz haqida\n" +
       "🔄 Rolni almashtirish — haydovchi yoki yuk egasi\n\n" +
-      "🎁 Do'stlarni taklif qiling, yulduzcha yig'ib obuna oling: /taklif · /yulduz\n" +
+      "🎁 Do'stlarni taklif qiling, yulduz yig'ib obuna oling: /taklif · /yulduz\n" +
       "Tugmalar yo'qolsa — /start ni bosing.\n" +
       "❓ Tushunmasangiz — @YukExperti ga yozing, yordam beradi. Javob bo'lmasa — @GT_RUSHSHER.",
   );
@@ -925,7 +926,7 @@ test("/start matni: bot haqida Azimjon matni, keyin menyu; menyuda «Ilovalar» 
 
   // Raqam bor — o'sha joyda «➕ Guruh qo'shish» (Azimjon, 2026-11-10); raqamni almashtirish — /raqam.
   // Eski menyudagi «📱 Raqamim» ham /raqam
-  assert.deepEqual(lastMarkup(calls).keyboard[1].map((b) => b.text), [MENU.role, MENU.addGroup]);
+  assert.deepEqual(lastMarkup(calls).keyboard[1].map((b) => b.text), [MENU.role, MENU.stars]);
   assert.ok(!buttons(lastMarkup(calls)).some((b) => b.text === MENU.phone || b.text === MENU.myPhone));
   calls.length = 0;
   await command("/start");
@@ -1361,7 +1362,7 @@ test("guruh qo'shish uchun raqam ulashsa — yo'nalish savoli emas, guruh qo'shi
   await message(PRIVATE, undefined, contact({ user_id: 42 }));
   assert.equal(store.getDriver(42).phone, "+998901234567");
   assert.match(texts(calls).at(-1), /^Raqamingiz saqlandi! ✅\n\n<b>➕ Guruh qo'shish<\/b> — o'z yuk guruhingiz yoki kanalingizni qo'shing/);
-  assert.ok(buttons(lastMarkup(calls)).some((b) => b.text === MENU.addGroup), "menyuda endi «➕ Guruh qo'shish»");
+  assert.ok(buttons(lastMarkup(calls)).some((b) => b.text === MENU.stars), "menyuda endi «⭐ Yulduzlarim»");
   assert.equal(route(), 0);
 
   // 2) Havola yuborgan edi → raqamdan keyin o'sha havola darhol tekshiriladi

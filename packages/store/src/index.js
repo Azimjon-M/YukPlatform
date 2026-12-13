@@ -657,7 +657,7 @@ export function openStore({ file = DEFAULT_DB_FILE, now = () => Date.now() } = {
     loadCounts: db.prepare("SELECT kind, COUNT(*) AS total, SUM(sent_to) AS sent FROM loads WHERE created_at > ? GROUP BY kind"),
   };
 
-  const stars = createStarQueries(db, now); // yulduzchalar (stars.js) — taklif mukofoti ham shu orqali
+  const stars = createStarQueries(db, now); // yulduzlar (stars.js) — taklif mukofoti ham shu orqali
   return {
     db,
     // Boshqaruv markazi uchun: listLoads, listPosts, listDrivers, sources, metrics (admin.js)

@@ -563,10 +563,10 @@ export function createApp({
   // Do'stlarni taklif qilish (referrals.js): shartlar (nechta do'stga necha kun Pro) va eng ko'p taklif qilganlar
   api.get("/invite-settings", (req, res) => res.json(store.inviteSettings()));
   api.put("/invite-settings", (req, res) => res.json(store.setInviteSettings(req.body ?? {})));
-  // ⭐ Yulduzchalar: narxlar (necha yulduzchaga qaysi obuna) va jami; qo'lda berish / ayirish
+  // ⭐ Yulduzlar: narxlar (necha yulduzga qaysi obuna) va jami; qo'lda berish / ayirish
   api.get("/star-settings", (req, res) => res.json({ ...store.starSettings(), totals: store.starTotals() }));
   api.put("/star-settings", (req, res) => res.json({ ...store.setStarSettings(req.body ?? {}), totals: store.starTotals() }));
-  // «Yulduzchalar» sahifasi: sozlamalar, missiyalar, kimda nechta, oxirgi harakatlar
+  // «Yulduzlar» sahifasi: sozlamalar, missiyalar, kimda nechta, oxirgi harakatlar
   const starsView = () => ({
     settings: store.starSettings(), totals: store.starTotals(), kinds: MISSION_KINDS,
     missions: store.listMissions(), holders: store.starHolders(), log: store.starLog(),
@@ -585,13 +585,13 @@ export function createApp({
     if (!store.deleteMission(Number(req.params.id))) throw httpError(404, "Missiya topilmadi");
     res.json(starsView());
   });
-  // Yulduzcha sovg'a qilish / ayirish: to — id, @username yoki telefon
+  // Yulduz sovg'a qilish / ayirish: to — id, @username yoki telefon
   api.post("/stars/grant", (req, res) => {
     const chatId = store.findStarUser(req.body?.to);
     if (!chatId) throw httpError(404, "Bunday foydalanuvchi topilmadi (id, @username yoki telefon raqami)");
     const amount = Math.round(Number(req.body?.amount));
-    if (!Number.isFinite(amount) || amount === 0 || Math.abs(amount) > 100000) throw httpError(400, "Yulduzcha soni noto'g'ri");
-    if (amount < 0 && store.starBalance(chatId) + amount < 0) throw httpError(400, "Hisobida buncha yulduzcha yo'q");
+    if (!Number.isFinite(amount) || amount === 0 || Math.abs(amount) > 100000) throw httpError(400, "Yulduz soni noto'g'ri");
+    if (amount < 0 && store.starBalance(chatId) + amount < 0) throw httpError(400, "Hisobida buncha yulduz yo'q");
     const note = String(req.body?.note ?? "").trim().slice(0, 200) || null;
     const balance = store.addStars(chatId, amount, "admin", null, { type: "earn", why: "admin", note });
     res.json({ ...starsView(), granted: { chatId, amount, balance } });
@@ -599,8 +599,8 @@ export function createApp({
   api.post("/drivers/:chatId/stars", (req, res) => {
     const chatId = Number(req.params.chatId);
     const amount = Math.round(Number(req.body?.amount));
-    if (!Number.isFinite(amount) || amount === 0 || Math.abs(amount) > 100000) throw httpError(400, "Yulduzcha soni noto'g'ri");
-    if (amount < 0 && store.starBalance(chatId) + amount < 0) throw httpError(400, "Hisobida buncha yulduzcha yo'q");
+    if (!Number.isFinite(amount) || amount === 0 || Math.abs(amount) > 100000) throw httpError(400, "Yulduz soni noto'g'ri");
+    if (amount < 0 && store.starBalance(chatId) + amount < 0) throw httpError(400, "Hisobida buncha yulduz yo'q");
     const balance = store.addStars(chatId, amount, "admin", null, { type: "earn", why: "admin" });
     if (balance == null) throw httpError(404, "Foydalanuvchi topilmadi");
     res.json({ ok: true, balance });
@@ -766,7 +766,7 @@ export function createApp({
       const user = store.getDriver(before.chatId);
       for (const other of store.listPayments({ status: "open", chatId: before.chatId })) store.decidePayment(other.id, false, reason);
       if (user && user.plan !== "free") store.saveDriver(before.chatId, { plan: "free", why: "admin" });
-      // Yulduzcha xaridi tasdiqlangan bo'lsa — balansda qolgan o'sha yulduzchalar ham qaytarib olinadi
+      // Yulduz xaridi tasdiqlangan bo'lsa — balansda qolgan o'sha yulduzlar ham qaytarib olinadi
       if (before.stars != null) store.revokeStarPayment?.(id, before.chatId);
       if (user && !isAdmin(user, parseAdminIds(env.ADMIN_IDS))) {
         store.banDriver(before.chatId, { reason });

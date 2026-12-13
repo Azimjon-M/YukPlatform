@@ -856,7 +856,7 @@ export function createPublicApp({ store, env = process.env, sessions, calls = nu
     res.json({ ...stats, link: bot && stats.enabled ? `https://t.me/${bot}?start=${stats.code}` : null });
   });
 
-  // ⭐ Yulduzchalar (@yuk/store stars.js): balans, yulduzchaga obuna, sovg'a kodi, kodni ishlatish («Promokod»)
+  // ⭐ Yulduzlar (@yuk/store stars.js): balans, yulduzga obuna, sovg'a kodi, kodni ishlatish («Promokod»)
   const starView = (chatId) => {
     const info = store.starInfo(chatId);
     const invite = store.inviteStats(chatId);
@@ -882,13 +882,13 @@ export function createPublicApp({ store, env = process.env, sessions, calls = nu
     const to = String(req.body?.to ?? "").trim();
     starAnswer(req, res, to ? store.giftStarsTo(chatId, ...starOffer(req.body), to) : store.createStarGift(chatId, ...starOffer(req.body)), "them");
   });
-  // Yulduzchaning o'zini boshqa foydalanuvchiga jo'natish: { to: "@username" | telefon, amount ≥ 10 }
+  // Yulduzning o'zini boshqa foydalanuvchiga jo'natish: { to: "@username" | telefon, amount ≥ 10 }
   pub.post("/me/stars/send", (req, res) => starAnswer(req, res, store.sendStars(req.botDriver.chatId, req.body?.to, Number(req.body?.amount)), "them"));
   pub.post("/me/stars/redeem", (req, res) => starAnswer(req, res, store.redeemStarGift(req.botDriver.chatId, req.body?.code)));
-  // Missiya (boshqaruv markazi → «Yulduzchalar»): «havolani ochish» turi bosilganda beriladi; qolganlari o'zi (starInfo)
+  // Missiya (boshqaruv markazi → «Yulduzlar»): «havolani ochish» turi bosilganda beriladi; qolganlari o'zi (starInfo)
   pub.post("/me/stars/missions/:id/claim", (req, res) => {
     const result = store.claimMission(req.botDriver.chatId, Number(req.params.id));
-    if (!result.ok) return res.status(400).json({ error: result.error === "done" ? "Bu missiya uchun yulduzcha olgansiz." : result.error === "not_done" ? "Missiya hali bajarilmagan." : "Missiya topilmadi.", code: "stars" });
+    if (!result.ok) return res.status(400).json({ error: result.error === "done" ? "Bu missiya uchun yulduz olgansiz." : result.error === "not_done" ? "Missiya hali bajarilmagan." : "Missiya topilmadi.", code: "stars" });
     res.json({ ok: true, result, stars: starView(req.botDriver.chatId) });
   });
   pub.delete("/me/stars/gift/:code", (req, res) => starAnswer(req, res, store.cancelStarGift(req.botDriver.chatId, req.params.code)));

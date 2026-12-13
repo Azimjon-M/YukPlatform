@@ -226,7 +226,7 @@ function helpText(driver) {
     ...loadLine,
     ...menuLines,
     "",
-    "🎁 Do'stlarni taklif qiling, yulduzcha yig'ib obuna oling: /taklif · /yulduz",
+    "🎁 Do'stlarni taklif qiling, yulduz yig'ib obuna oling: /taklif · /yulduz",
     "Tugmalar yo'qolsa — /start ni bosing.",
     ...(SUPPORT_LINE ? [SUPPORT_LINE] : []),
   ].join("\n");
@@ -1042,7 +1042,7 @@ export function createBot({
     const text = news ? inviteNewsText(news, store.inviteStats(chatId)) : null;
     if (text) await bot.api.sendMessage(chatId, text, { parse_mode: "HTML" }).catch(() => {});
   }
-  // Yulduzcha yangiligi (store stars.js → bot_notices "stars"): yulduzcha qo'shildi / sovg'a keldi / kod ishlatildi
+  // Yulduz yangiligi (store stars.js → bot_notices "stars"): yulduz qo'shildi / sovg'a keldi / kod ishlatildi
   async function starNews(chatId) {
     const news = store.takeStarNews?.(chatId) ?? [];
     const text = news.length ? starNewsText(news) : null;
@@ -1199,7 +1199,7 @@ export function createBot({
     return showStart(ctx);
   });
 
-  // --- ⭐ Yulduzchalar (stars.js): /yulduz, obuna olish, sovg'a kodi, kodni ishlatish ---
+  // --- ⭐ Yulduzlar (stars.js): /yulduz, obuna olish, sovg'a kodi, kodni ishlatish ---
   const HTML_PLAIN = { parse_mode: "HTML", link_preview_options: { is_disabled: true } };
   const starAsk = new Map(); // chatId → { kind: "code" | "target", plan, period, at } — keyingi matn shu savolga javob
   const STAR_ASK_MS = 10 * 60_000;
@@ -1218,6 +1218,10 @@ export function createBot({
     if (edit) await ctx.editMessageText(screen.text, options).catch(() => ctx.reply(screen.text, options));
     else await ctx.reply(screen.text, options);
   }
+  privateChat.hears(MENU.stars, (ctx) => {
+    rememberUser(ctx);
+    return showStars(ctx);
+  });
   privateChat.command(["yulduz", "yulduzcha"], (ctx) => {
     rememberUser(ctx);
     return showStars(ctx);

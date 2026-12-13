@@ -1,8 +1,8 @@
-// «⭐ Yulduzchalar» sahifasi (2026-12-12, Azimjon: «Dashboard sidebariga Yulduzcha sahifasini qo'sh … yulduzcha sovg'a
-// qilinadigan va yulduzcha yig'ish uchun missiyalar kiritadigan bo'lsin»). Hisob-kitob — @yuk/store stars.js.
-//   🎯 Missiyalar — foydalanuvchi bajarsa yulduzcha oladi (har missiya har odamga bir marta; tizim o'zi tekshiradi)
-//   🎁 Yulduzcha sovg'a qilish — bitta odamga (id / @username / telefon), izoh bilan; manfiy son — ayirish
-//   ⭐ Narxlar — necha yulduzchaga qaysi obuna (InviteCard.jsx StarsCard)
+// «⭐ Yulduzlar» sahifasi (2026-12-12, Azimjon: «Dashboard sidebariga Yulduz sahifasini qo'sh … yulduz sovg'a
+// qilinadigan va yulduz yig'ish uchun missiyalar kiritadigan bo'lsin»). Hisob-kitob — @yuk/store stars.js.
+//   🎯 Missiyalar — foydalanuvchi bajarsa yulduz oladi (har missiya har odamga bir marta; tizim o'zi tekshiradi)
+//   🎁 Yulduz sovg'a qilish — bitta odamga (id / @username / telefon), izoh bilan; manfiy son — ayirish
+//   ⭐ Narxlar — necha yulduzga qaysi obuna (InviteCard.jsx StarsCard)
 //   Kimda nechta va oxirgi harakatlar
 import { useState } from "react";
 import { del, get, patch, post } from "../api.js";
@@ -106,8 +106,8 @@ function Missions({ data, onData }) {
   return (
     <Card title="🎯 Missiyalar" actions={<span className="muted small">{data.missions.length} ta</span>}>
       <p className="muted small">
-        Foydalanuvchi missiyani bajarsa, yulduzcha oladi — har missiya har odamga <b>bir marta</b>. Mini App'dagi «⭐ Yulduzchalarim» sahifasida va botda
-        /yulduz da ko'rinadi. Shartni avvaldan bajarib qo'ygan odam ham (masalan, raqamini allaqachon ulashgan) yulduzchani oladi.
+        Foydalanuvchi missiyani bajarsa, yulduz oladi — har missiya har odamga <b>bir marta</b>. Mini App'dagi «⭐ Yulduzlarim» sahifasida va botda
+        /yulduz da ko'rinadi. Shartni avvaldan bajarib qo'ygan odam ham (masalan, raqamini allaqachon ulashgan) yulduzni oladi.
       </p>
       {data.missions.length > 0 ? (
         <ul className="payments">
@@ -149,7 +149,7 @@ function Missions({ data, onData }) {
         onCancel={() => setRemoving(null)}
         onConfirm={() => act(() => del(`/api/star-missions/${removing.id}`), "Missiya o'chirildi").then(() => setRemoving(null))}
       >
-        «{removing?.title}» foydalanuvchilarga ko'rinmay qoladi. Shu paytgacha berilgan yulduzchalar qaytarib olinmaydi.
+        «{removing?.title}» foydalanuvchilarga ko'rinmay qoladi. Shu paytgacha berilgan yulduzlar qaytarib olinmaydi.
       </ConfirmDialog>
     </Card>
   );
@@ -175,8 +175,8 @@ function Grant({ onData }) {
     }
   }
   return (
-    <Card title="🎁 Yulduzcha sovg'a qilish">
-      <p className="muted small">Bitta foydalanuvchiga yulduzcha berasiz — bot unga «🎁 Sizga +N ⭐ sovg'a qilindi» deb yozadi (izohingiz bilan). Manfiy son yozsangiz — ayiriladi.</p>
+    <Card title="🎁 Yulduz sovg'a qilish">
+      <p className="muted small">Bitta foydalanuvchiga yulduz berasiz — bot unga «🎁 Sizga +N ⭐ sovg'a qilindi» deb yozadi (izohingiz bilan). Manfiy son yozsangiz — ayiriladi.</p>
       <form className="plan-settings" onSubmit={send}>
         <Field label="Kimga">
           <input value={form.to} onChange={set("to")} placeholder="@username, telefon yoki Telegram id" required />
@@ -207,7 +207,7 @@ export function StarsPage() {
   return (
     <>
       <PageHeader
-        title="Yulduzchalar"
+        title="Yulduzlar"
         subtitle={t ? `${formatNumber(t.held)} ⭐ foydalanuvchilarda · jami ${formatNumber(t.earned)} ⭐ berilgan · ${formatNumber(t.codes)} ta sovg'a kodi` : "Missiyalar, sovg'a va narxlar"}
       />
       <Async state={state}>
@@ -227,7 +227,7 @@ export function StarsPage() {
                   ))}
                 </ul>
               ) : (
-                <p className="muted small">Hali hech kimda yulduzcha yo'q.</p>
+                <p className="muted small">Hali hech kimda yulduz yo'q.</p>
               )}
             </Card>
             <Card title="Oxirgi harakatlar" collapsible hint={`${data.log.length} ta`}>

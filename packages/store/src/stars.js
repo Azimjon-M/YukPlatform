@@ -1,21 +1,21 @@
-// Yulduzchalar (2026-12-12, Azimjon: «Account egasi ishlar bajarib yulduzcha yig'ib, unda obuna sotib olish yoki
-// shunchaki yig'ish … ma'lum yulduzchaga obuna sotib olish yoki sovg'a qilish … sovg'aga 16 talik takrorlanmas kalit …
+// Yulduzlar (2026-12-12, Azimjon: «Account egasi ishlar bajarib yulduz yig'ib, unda obuna sotib olish yoki
+// shunchaki yig'ish … ma'lum yulduzga obuna sotib olish yoki sovg'a qilish … sovg'aga 16 talik takrorlanmas kalit …
 // yoki @username / telefon raqamini kiritsin»).
 //
 //   Yig'ish:  do'st taklif qilish (referrals.js, mode "stars"): do'st kanal va guruhga a'zo bo'ldi → +joinStars;
 //             do'stning to'lovi tasdiqlandi → +buyStars. (Boshqa «ishlar» keyin shu yerga qo'shiladi: addStars.)
-//   Sarflash: buyWithStars — o'ziga obuna; createStarGift — 16 belgili sovg'a kodi (yulduzcha kod yaratilganda yechiladi;
+//   Sarflash: buyWithStars — o'ziga obuna; createStarGift — 16 belgili sovg'a kodi (yulduz kod yaratilganda yechiladi;
 //             ishlatilmasa giftDays kundan keyin yoki bekor qilinganda QAYTADI); giftStarsTo — @username yoki telefon
 //             bo'yicha darhol (odam botda bo'lishi kerak).
 //   Narxlar:  boshqaruv markazi (star_settings.prices; 0 — sotilmaydi). Muddatlar obuna sozlamasidagidek (7 / oy / 365 kun).
 //
 // Hisob — star_tx jadvali (har o'zgarish bir qator; balans = yig'indi): hech narsa «ustidan yozilmaydi», shuning uchun
-// har bir yulduzcha qayerdan kelib, qayerga ketgani ko'rinadi. Hamma o'zgarish bitta tranzaksiyada (bot va API — alohida
+// har bir yulduz qayerdan kelib, qayerga ketgani ko'rinadi. Hamma o'zgarish bitta tranzaksiyada (bot va API — alohida
 // jarayonlar: ikki marta sarflab bo'lmaydi).
 //
 // Obuna berish qoidasi (grant): Free yoki o'sha obuna (muddatli) — o'z obunasiga qo'shiladi; o'z obunasidan KATTASI
 // (Pro'si bor odamga Max) — alohida sovg'a ustuniga (o'z Pro kunlari yo'qolmaydi, plans.js activeGift); o'z obunasi
-// KATTAROQ yoki shu obuna muddatsiz — berilmaydi (yulduzcha yechilmaydi, kod saqlanib qoladi).
+// KATTAROQ yoki shu obuna muddatsiz — berilmaydi (yulduz yechilmaydi, kod saqlanib qoladi).
 import { randomBytes } from "node:crypto";
 import { typedPhone } from "@yuk/shared";
 import { PAID_PLANS, PLAN_RANK, WEEK_DAYS, YEAR_DAYS, activeGift, paidPlan } from "./plans.js";
@@ -28,14 +28,14 @@ export const STAR_GIFT_PREFIX = "gift_"; // t.me/<bot>?start=gift_<KOD>
 // Standart: 5 do'st = 1 hafta Pro (avvalgi taklif mukofoti bilan bir xil qiymat)
 export const DEFAULT_STAR_SETTINGS = {
   prices: { pro: { week: 5, month: 15, year: 0 }, max: { week: 15, month: 45, year: 0 } },
-  giftDays: 30, // ishlatilmagan sovg'a kodi shuncha kundan keyin bekor bo'ladi (yulduzchalar qaytadi)
-  // Naqd pulga sotish (2026-12-12, Azimjon: «Yulduzchalarni alohida sotib oladigan qilishni istayman … naqdga ham»;
-  // «1 ta yulduzcha = 1 500 so'm»; «10 ta, 30 ta va 100 ta sotib oladigan qilmoqchiman, mayda-chuyda bo'lmasin»):
-  // price — bitta yulduzcha narxi (so'm; 0 — sotilmaydi), packs — faqat shu miqdorlar sotiladi; min — eng kichik paket
+  giftDays: 30, // ishlatilmagan sovg'a kodi shuncha kundan keyin bekor bo'ladi (yulduzlar qaytadi)
+  // Naqd pulga sotish (2026-12-12, Azimjon: «Yulduzlarni alohida sotib oladigan qilishni istayman … naqdga ham»;
+  // «1 ta yulduz = 1 500 so'm»; «10 ta, 30 ta va 100 ta sotib oladigan qilmoqchiman, mayda-chuyda bo'lmasin»):
+  // price — bitta yulduz narxi (so'm; 0 — sotilmaydi), packs — faqat shu miqdorlar sotiladi; min — eng kichik paket
   cash: { price: 0, packs: [10, 30, 100], min: 10 },
 };
 export const STAR_PACKS_MAX = 6;
-// To'langan summaga qaysi paket: summa yetadigan eng kattasi (ortiqchasi hisobga olinmaydi). → yulduzcha soni (0 — eng
+// To'langan summaga qaysi paket: summa yetadigan eng kattasi (ortiqchasi hisobga olinmaydi). → yulduz soni (0 — eng
 // kichik paketga ham yetmaydi yoki sotilmaydi)
 export const starsForCash = (cash, amount) =>
   cash?.price > 0 && Number(amount) > 0 ? ((cash.packs ?? []).filter((n) => n * cash.price <= Number(amount)).at(-1) ?? 0) : 0;
@@ -50,7 +50,7 @@ export function cleanStarSettings(input = {}) {
     prices[plan] = {};
     for (const period of STAR_PERIODS) prices[plan][period] = num(input.prices?.[plan]?.[period], DEFAULT_STAR_SETTINGS.prices[plan][period], 0, 1e6);
   }
-  prices.max.year = 0; // Max yillik sotilmaydi — pulga ham, yulduzchaga ham (2026-12-12, Azimjon: «katta minusga kirayapmiz»)
+  prices.max.year = 0; // Max yillik sotilmaydi — pulga ham, yulduzga ham (2026-12-12, Azimjon: «katta minusga kirayapmiz»)
   const list = Array.isArray(input.cash?.packs) ? input.cash.packs : String(input.cash?.packs ?? "").split(/[^\d]+/);
   const packs = [...new Set(list.map((n) => Math.round(Number(n))).filter((n) => Number.isFinite(n) && n >= 1 && n <= 100000))].sort((a, b) => a - b).slice(0, STAR_PACKS_MAX);
   const sold = packs.length ? packs : [...DEFAULT_STAR_SETTINGS.cash.packs];
@@ -74,7 +74,7 @@ export const formatStarCode = (code) => String(code ?? "").replace(/(.{4})(?=.)/
 
 // Xato matnlari (bot va Mini App bir xil yozadi). who: "me" — o'ziga / kod ishlatyapti, "them" — birovga sovg'a
 const ERRORS = {
-  offer: "Bu obuna yulduzchaga hozir sotilmayapti. Sahifani yangilab, qayta urinib ko'ring.",
+  offer: "Bu obuna yulduzga hozir sotilmayapti. Sahifani yangilab, qayta urinib ko'ring.",
   code: "Bunday promokod topilmadi. 16 belgini tekshirib, qayta yozing.",
   used: "Bu promokod allaqachon ishlatilgan.",
   expired: "Bu promokodning muddati tugagan yoki egasi bekor qilgan.",
@@ -83,30 +83,30 @@ const ERRORS = {
   not_found: "Bu odam botimizda topilmadi. U avval botga kirishi kerak — yoki «🔑 Kod olish» orqali kod yuboring.",
   no_user: "Avval botda /start ni bosing.",
   amount: `Eng kami ${10} ⭐ jo'natiladi — butun son yozing.`,
-  phone: "Yulduzcha jo'natish uchun avval telefon raqamingizni ulashing (botda /raqam).",
+  phone: "Yulduz jo'natish uchun avval telefon raqamingizni ulashing (botda /raqam).",
   send_own: "O'zingizga jo'nata olmaysiz.",
   send_limit: "Bugungi jo'natish chegarasi tugadi (kuniga 5 marta va jami 500 ⭐ gacha). Ertaga davom etasiz.",
   send_not_found: "Bu odam bizning foydalanuvchimiz emas. @username yoki raqamni tekshiring — u avval botga kirgan bo'lishi kerak.",
   wait: "Juda ko'p noto'g'ri urinish. Xavfsizlik uchun bir soatdan keyin qayta urinib ko'ring.",
 };
-// Xavfsizlik chegaralari (2026-12-12, Azimjon: «Yulduzcha pulga teng bo'lmoqda … xavfsizlikni juda kuchli qil»):
+// Xavfsizlik chegaralari (2026-12-12, Azimjon: «Yulduz pulga teng bo'lmoqda … xavfsizlikni juda kuchli qil»):
 // bir soatda nechta NOTO'G'RI urinishdan keyin to'xtatiladi — kodni taxminlab topish va «bu raqam botda bormi» deb
 // tekshirib chiqishga qarshi
-// Yulduzchani bir-biriga jo'natish (2026-12-12, Azimjon: «foydalanuvchilar bir-biriga jo'natadigan qilish kerak, faqat
+// Yulduzni bir-biriga jo'natish (2026-12-12, Azimjon: «foydalanuvchilar bir-biriga jo'natadigan qilish kerak, faqat
 // 10 tadan ko'p; @username / telefon bizning foydalanuvchimiz ekaniga ishonch hosil qil»). Kunlik chegaralar — Claude
-// qo'shgan: yulduzcha pulga teng, soxta akkauntlardan yig'ilganini bitta hisobga tez to'plab bo'lmasin
+// qo'shgan: yulduz pulga teng, soxta akkauntlardan yig'ilganini bitta hisobga tez to'plab bo'lmasin
 export const STAR_SEND = { min: 10, max: 10_000, perDay: 5, starsPerDay: 500 };
 export const STAR_GUARD = { windowMs: 60 * 60 * 1000, code: 8, lookup: 10 };
 // who: "me" (o'ziga olyapti / kod ishlatyapti) | "them" (birovga sovg'a qilyapti)
 export function starErrorText(result, who = "me") {
-  if (result.error === "balance") return `Yulduzcha yetmaydi — yana ${result.need} ⭐ kerak. Do'stlaringizni taklif qilib yig'ing.`;
-  if (result.error === "higher") return who === "me" ? "Sizda bundan kattaroq obuna bor — bu obuna kerak emas. Yulduzcha yechilmadi, kod ham saqlanib qoldi." : "Bu odamda bundan kattaroq obuna bor — sovg'a berilmadi, yulduzcha yechilmadi.";
-  if (result.error === "forever") return who === "me" ? "Sizda shu obuna muddatsiz bor — qo'shimcha kun kerak emas. Yulduzcha yechilmadi, kod ham saqlanib qoldi." : "Bu odamda shu obuna muddatsiz bor — sovg'a berilmadi, yulduzcha yechilmadi.";
+  if (result.error === "balance") return `Yulduz yetmaydi — yana ${result.need} ⭐ kerak. Do'stlaringizni taklif qilib yig'ing.`;
+  if (result.error === "higher") return who === "me" ? "Sizda bundan kattaroq obuna bor — bu obuna kerak emas. Yulduz yechilmadi, kod ham saqlanib qoldi." : "Bu odamda bundan kattaroq obuna bor — sovg'a berilmadi, yulduz yechilmadi.";
+  if (result.error === "forever") return who === "me" ? "Sizda shu obuna muddatsiz bor — qo'shimcha kun kerak emas. Yulduz yechilmadi, kod ham saqlanib qoldi." : "Bu odamda shu obuna muddatsiz bor — sovg'a berilmadi, yulduz yechilmadi.";
   return ERRORS[result.error] ?? "Bajarilmadi. Birozdan keyin qayta urinib ko'ring.";
 }
 
-// Missiyalar (2026-12-12, Azimjon: «Dashboardda … yulduzcha yig'ish uchun missiyalar kiritadigan bo'lsin»): egasi
-// boshqaruv markazida yozadi; har missiya har odamga BIR marta yulduzcha beradi. Bajarilganini tizim o'zi tekshiradi
+// Missiyalar (2026-12-12, Azimjon: «Dashboardda … yulduz yig'ish uchun missiyalar kiritadigan bo'lsin»): egasi
+// boshqaruv markazida yozadi; har missiya har odamga BIR marta yulduz beradi. Bajarilganini tizim o'zi tekshiradi
 // (link — tekshirib bo'lmaydi: havolani ochganda beriladi).
 export const MISSION_KINDS = {
   phone: { title: "Telefon raqamini ulashish", auto: true },
@@ -133,12 +133,12 @@ CREATE TABLE IF NOT EXISTS star_gifts (
   from_id INTEGER NOT NULL,
   plan TEXT NOT NULL,
   days INTEGER NOT NULL,
-  stars INTEGER NOT NULL,            -- kod uchun yechilgan yulduzcha (qaytarilganda shuncha qaytadi)
+  stars INTEGER NOT NULL,            -- kod uchun yechilgan yulduz (qaytarilganda shuncha qaytadi)
   created_at INTEGER NOT NULL,
   expires_at INTEGER NOT NULL,
   to_id INTEGER,                     -- kim oldi
   used_at INTEGER,
-  refunded_at INTEGER                -- bekor qilindi / muddati o'tdi — yulduzchalar qaytarildi
+  refunded_at INTEGER                -- bekor qilindi / muddati o'tdi — yulduzlar qaytarildi
 );
 CREATE INDEX IF NOT EXISTS star_gifts_from ON star_gifts (from_id, created_at);
 CREATE TABLE IF NOT EXISTS star_missions (
@@ -261,7 +261,7 @@ export function createStarQueries(db, now) {
     return { plan: want, days, until: made.until };
   }
 
-  // Muddati o'tgan, ishlatilmagan kodlar: yulduzchalar egasiga qaytadi
+  // Muddati o'tgan, ishlatilmagan kodlar: yulduzlar egasiga qaytadi
   function expire(chatId = null) {
     const time = now();
     const rows = chatId == null
@@ -291,7 +291,7 @@ export function createStarQueries(db, now) {
     if (m.kind === "profile") return { ok: one("SELECT 1 FROM drivers WHERE chat_id = ? AND profile IS NOT NULL", chatId) };
     if (m.kind === "tg_account") return { ok: one("SELECT 1 FROM tg_accounts WHERE (added_by = ? OR user_id = ?) AND COALESCE(status, 'ok') NOT IN ('logged_out', 'duplicate')", chatId, String(chatId)) };
     if (m.kind === "app") return { ok: one("SELECT 1 FROM app_devices WHERE chat_id = ?", chatId) };
-    if (m.kind === "buy") return { ok: one("SELECT 1 FROM payments WHERE chat_id = ? AND status = 'confirmed' AND stars IS NULL", chatId) }; // yulduzcha xaridi — obuna emas
+    if (m.kind === "buy") return { ok: one("SELECT 1 FROM payments WHERE chat_id = ? AND status = 'confirmed' AND stars IS NULL", chatId) }; // yulduz xaridi — obuna emas
     if (m.kind === "invites") {
       const need = m.target ?? 1;
       const have = Math.min(invitedCount(chatId), need);
@@ -326,7 +326,7 @@ export function createStarQueries(db, now) {
       const stars = Math.round(Number(input.stars));
       if (!kind) return { error: "Missiya turini tanlang" };
       if (!title) return { error: "Missiya nomini yozing" };
-      if (!Number.isFinite(stars) || stars < 1 || stars > 100000) return { error: "Yulduzcha soni 1 dan katta bo'lsin" };
+      if (!Number.isFinite(stars) || stars < 1 || stars > 100000) return { error: "Yulduz soni 1 dan katta bo'lsin" };
       const target = MISSION_KINDS[kind].target ? Math.round(Number(input.target)) : null;
       if (MISSION_KINDS[kind].target && !(target >= 1 && target <= 10000)) return { error: "Nechta do'st kerakligini yozing" };
       const url = MISSION_KINDS[kind].url ? String(input.url ?? "").trim() : null;
@@ -343,7 +343,7 @@ export function createStarQueries(db, now) {
     setMissionOn(id, on) {
       return db.prepare("UPDATE star_missions SET enabled = ?, updated_at = ? WHERE id = ?").run(on ? 1 : 0, now(), id).changes > 0;
     },
-    // Missiya o'chadi; berilgan yulduzchalar va «kim bajargan» yozuvi qoladi (id qayta ishlatilmaydi — AUTOINCREMENT)
+    // Missiya o'chadi; berilgan yulduzlar va «kim bajargan» yozuvi qoladi (id qayta ishlatilmaydi — AUTOINCREMENT)
     deleteMission(id) {
       return db.prepare("DELETE FROM star_missions WHERE id = ?").run(id).changes > 0;
     },
@@ -355,7 +355,7 @@ export function createStarQueries(db, now) {
         return { id: m.id, kind: m.kind, title: m.title, text: m.text ?? "", stars: m.stars, url: m.url ?? null, done: done.has(m.id), have: state.have ?? null, need: state.need ?? null };
       });
     },
-    // O'zi tekshiriladigan missiyalar: bajarilganlari uchun yulduzcha (sahifa / /yulduz ochilganda). → [{ id, title, stars }]
+    // O'zi tekshiriladigan missiyalar: bajarilganlari uchun yulduz (sahifa / /yulduz ochilganda). → [{ id, title, stars }]
     settleMissions(chatId) {
       if (!userRow(chatId)) return [];
       return atomic(() => {
@@ -398,7 +398,7 @@ export function createStarQueries(db, now) {
     starBalance: balance,
     // Naqdga sotish sozlamasi: { price, packs, min } (price 0 — sotilmaydi)
     starCash: () => settings().cash,
-    // Shu odam yulduzcha sotib ola oladimi (2026-12-12, Azimjon: «sotib olishi uchun ham guruh/kanallarga a'zo va kontakt
+    // Shu odam yulduz sotib ola oladimi (2026-12-12, Azimjon: «sotib olishi uchun ham guruh/kanallarga a'zo va kontakt
     // ulashgan bo'lishi kerak»). member — hozirgina tekshirilgan a'zolik (true | false | null = tekshirib bo'lmadi: unda
     // botning oxirgi yozgani — drivers.sub_ok — ishlatiladi; u ham yo'q bo'lsa to'silmaydi).
     // → { ok: true } | { ok: false, error: "off" | "no_user" | "phone" | "sub", missing }
@@ -415,7 +415,7 @@ export function createStarQueries(db, now) {
       }
       return { ok: true };
     },
-    // Tasdiqlangan naqd to'lov uchun yulduzcha (plans.js decidePayment chaqiradi). Bir to'lov — bir marta. → balans | null
+    // Tasdiqlangan naqd to'lov uchun yulduz (plans.js decidePayment chaqiradi). Bir to'lov — bir marta. → balans | null
     creditStarPayment(paymentId, chatId, stars) {
       return atomic(() => {
         if (db.prepare("SELECT 1 FROM star_tx WHERE kind = 'cash' AND ref = ?").get(String(paymentId))) return null;
@@ -424,12 +424,12 @@ export function createStarQueries(db, now) {
         return balance(chatId);
       });
     },
-    // Aldov aniqlandi (to'lov tasdiqlangandan keyin pul tushmagani bilindi): shu to'lov bergan yulduzchalardan balansda
+    // Aldov aniqlandi (to'lov tasdiqlangandan keyin pul tushmagani bilindi): shu to'lov bergan yulduzlardan balansda
     // qolgani qaytarib olinadi (sarflab bo'lingani — yo'q). → olingan son
     revokeStarPayment(paymentId, chatId) {
       return atomic(() => {
-        // Avval ishlatilmagan sovg'a kodlari bekor qilinadi (yulduzchasi balansga qaytadi) — aks holda aldoqchi
-        // yulduzchani kodga «yashirib», keyin kodni ishlatishi yoki sotishi mumkin edi
+        // Avval ishlatilmagan sovg'a kodlari bekor qilinadi (yulduzi balansga qaytadi) — aks holda aldoqchi
+        // yulduzni kodga «yashirib», keyin kodni ishlatishi yoki sotishi mumkin edi
         const time = now();
         for (const g of db.prepare("SELECT * FROM star_gifts WHERE from_id = ? AND used_at IS NULL AND refunded_at IS NULL").all(chatId)) {
           db.prepare("UPDATE star_gifts SET refunded_at = ? WHERE code = ?").run(time, g.code);
@@ -442,7 +442,7 @@ export function createStarQueries(db, now) {
       });
     },
 
-    // Yulduzcha qo'shish / ayirish (taklif mukofoti, boshqaruv markazi). told — odamga yoziladigan yangilik (bo'lsa)
+    // Yulduz qo'shish / ayirish (taklif mukofoti, boshqaruv markazi). told — odamga yoziladigan yangilik (bo'lsa)
     addStars(chatId, amount, kind, ref = null, told = null) {
       const n = Math.round(Number(amount));
       if (!Number.isFinite(n) || n === 0 || !userRow(chatId)) return null;
@@ -452,7 +452,7 @@ export function createStarQueries(db, now) {
         return balance(chatId);
       });
     },
-    // Shu turdagi yulduzchalar shu vaqtdan beri (oylik chegara uchun)
+    // Shu turdagi yulduzlar shu vaqtdan beri (oylik chegara uchun)
     starsEarnedSince(chatId, kind, since) {
       return db.prepare("SELECT COALESCE(SUM(amount), 0) AS n FROM star_tx WHERE chat_id = ? AND kind = ? AND amount > 0 AND created_at > ?").get(chatId, kind, since).n;
     },
@@ -463,7 +463,7 @@ export function createStarQueries(db, now) {
       const earned = this.settleMissions(chatId);
       return {
         send: STAR_SEND, // bir-biriga jo'natish qoidalari (sahifa uchun)
-        earned, // hozirgina berilgan missiya yulduzchalari (sahifa «🎉 +N ⭐» deb ko'rsatadi)
+        earned, // hozirgina berilgan missiya yulduzlari (sahifa «🎉 +N ⭐» deb ko'rsatadi)
         missions: this.missionsFor(chatId),
         balance: balance(chatId),
         offers: offers(),
@@ -506,7 +506,7 @@ export function createStarQueries(db, now) {
       });
     },
 
-    // O'zi yaratgan, hali ishlatilmagan kodni bekor qilish — yulduzchalar qaytadi. → { ok, balance } | { ok: false }
+    // O'zi yaratgan, hali ishlatilmagan kodni bekor qilish — yulduzlar qaytadi. → { ok, balance } | { ok: false }
     cancelStarGift(chatId, text) {
       const code = normalizeStarCode(text);
       if (!code) return { ok: false, error: "code" };
@@ -543,7 +543,7 @@ export function createStarQueries(db, now) {
       });
     },
 
-    // Yulduzchaning o'zini boshqa foydalanuvchiga jo'natish (@username yoki telefon; u bizda ro'yxatda bo'lishi shart).
+    // Yulduzning o'zini boshqa foydalanuvchiga jo'natish (@username yoki telefon; u bizda ro'yxatda bo'lishi shart).
     // → { ok, to, stars, balance } | { ok: false, error: "amount" | "phone" | "target" | "balance" | "send_limit" | "wait"
     //   | "send_not_found" | "send_own" | "no_user" }
     sendStars(chatId, target, amount) {
@@ -557,7 +557,7 @@ export function createStarQueries(db, now) {
         const me = db.prepare("SELECT chat_id, phone FROM drivers WHERE chat_id = ? AND deleted_at IS NULL").get(chatId);
         if (!me) return { ok: false, error: "no_user" };
         if (!me.phone) return { ok: false, error: "phone" };
-        // Avval balans (yulduzchasi yo'q odam «bu raqam botda bormi» ni bilib ololmaydi), keyin kunlik chegara
+        // Avval balans (yulduzi yo'q odam «bu raqam botda bormi» ni bilib ololmaydi), keyin kunlik chegara
         const have = balance(chatId);
         if (have < n) return { ok: false, error: "balance", need: n - have };
         const day = db.prepare("SELECT COUNT(*) AS times, COALESCE(-SUM(amount), 0) AS stars FROM star_tx WHERE chat_id = ? AND kind = 'send' AND created_at > ?").get(chatId, now() - DAY);
@@ -592,7 +592,7 @@ export function createStarQueries(db, now) {
       return atomic(() => {
         const offer = offerOf(wantPlan, period);
         if (!offer) return { ok: false, error: "offer" };
-        // Avval balans: yulduzchasi yetmaydigan odam «bu raqam / username botda bormi» degan javobni ololmaydi
+        // Avval balans: yulduzi yetmaydigan odam «bu raqam / username botda bormi» degan javobni ololmaydi
         const have = balance(chatId);
         if (have < offer.stars) return { ok: false, error: "balance", need: offer.stars - have };
         if (blocked(chatId, "lookup")) return { ok: false, error: "wait" };
@@ -624,7 +624,7 @@ export function createStarQueries(db, now) {
       return rows.map((r) => ({ ...JSON.parse(r.data), balance: balance(chatId) }));
     },
 
-    // Shubhali tez yig'ish: oxirgi 24 soatda taklif (a'zolik) uchun `min` va undan ko'p yulduzcha olganlar — yordamchi
+    // Shubhali tez yig'ish: oxirgi 24 soatda taklif (a'zolik) uchun `min` va undan ko'p yulduz olganlar — yordamchi
     // egasiga xabar beradi (soxta akkauntlar bilan yig'ish belgisi). → [{ chatId, name, username, stars }]
     starAlerts({ min = 30, sinceMs = 24 * 60 * 60 * 1000 } = {}) {
       return db.prepare(

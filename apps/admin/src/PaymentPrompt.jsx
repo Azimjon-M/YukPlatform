@@ -99,7 +99,7 @@ export function PaymentPrompt() {
               </dd>
               <dt>Nima uchun</dt>
               <dd>
-                <b>{payment.stars != null ? `⭐ ${payment.stars} yulduzcha` : `${planName(payment.plan)} — ${payment.days} kun`}</b>
+                <b>{payment.stars != null ? `⭐ ${payment.stars} yulduz` : `${planName(payment.plan)} — ${payment.days} kun`}</b>
               </dd>
               <dt>To'lagan</dt>
               <dd>
@@ -145,7 +145,7 @@ export function PaymentPrompt() {
             {payment.status === "held"
               ? `Obuna allaqachon yoqilgan. ${payment.holdUntil ? `${formatDateTime(payment.holdUntil)} gacha tasdiqlamasangiz — bekor bo'ladi.` : ""}`
               : payment.stars != null
-                ? "Yulduzcha hali berilmagan — tasdiqlasangiz hisobiga tushadi."
+                ? "Yulduz hali berilmagan — tasdiqlasangiz hisobiga tushadi."
                 : "Obuna hali berilmagan — tasdiqlasangiz yoqiladi."}{" "}
             Bank ilovangizda shu vaqtda shu summa tushganini tekshiring.
           </p>

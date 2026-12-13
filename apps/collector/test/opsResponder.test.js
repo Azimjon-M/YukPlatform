@@ -320,14 +320,14 @@ test("promokod: tizim tekshiradi va narxni o'zi yozadi; keyingi suhbatda narxlar
   assert.equal(store.planSettingsFor(7).prices.pro, 50_000, "kod ishlatildi — keyingi to'lov odatdagi narxda");
 });
 
-test("yulduzcha sotib olish (2026-12-12): raqam va a'zolik sharti; yulduzcha faqat tasdiqdan keyin; ban — qaytarib olinadi", async () => {
+test("yulduz sotib olish (2026-12-12): raqam va a'zolik sharti; yulduz faqat tasdiqdan keyin; ban — qaytarib olinadi", async () => {
   const block = 'Chekni qabul qildim.\n<<TOLOV>>{"plan":"stars","period":null,"app":"Click","amount":45000,"time":"12:10 12.12.2026","txn":"X1","sure":true,"why":"Click, muvaffaqiyatli"}<</TOLOV>>';
   let member = false;
   const { store, say, settle, to, prompts } = setup({ replies: [block, block, block, "Ha."], memberCheck: async () => ({ member, missing: member ? [] : ["@Yuk_Ekspert"] }) });
   store.setStarSettings({ cash: { price: 1500 } });
   store.saveDriver(7, { name: "Ali", role: "haydovchi" });
   // 1) raqam ulashmagan
-  await say(7, "yulduzcha oldim", { receipt: "receipts/7/1.jpg" });
+  await say(7, "yulduz oldim", { receipt: "receipts/7/1.jpg" });
   await settle();
   assert.match(to(7).at(-1), /telefon raqamingizni botga ulashing/);
   assert.equal(store.listPayments().length, 0);
@@ -338,13 +338,13 @@ test("yulduzcha sotib olish (2026-12-12): raqam va a'zolik sharti; yulduzcha faq
   await settle();
   assert.match(to(7).at(-1), /a'zo bo'lishingiz kerak: @Yuk_Ekspert/);
   assert.equal(store.listPayments().length, 0);
-  // 3) a'zo bo'ldi — so'rov yoziladi, yulduzcha hali yo'q
+  // 3) a'zo bo'ldi — so'rov yoziladi, yulduz hali yo'q
   member = true;
   await say(7, "a'zo bo'ldim");
   await settle();
   assert.match(to(7).at(-1), /Chekingiz qabul qilindi: 30 ⭐/);
   assert.equal(store.starBalance(7), 0);
-  assert.match(to(OWNER).join("\n"), /To'lov #1 — .*30 ⭐ yulduzcha, 45 000 so'm[\s\S]*Yulduzcha hali BERILMADI/);
+  assert.match(to(OWNER).join("\n"), /To'lov #1 — .*30 ⭐ yulduz, 45 000 so'm[\s\S]*Yulduz hali BERILMADI/);
   // Egasi tasdiqladi — tushdi
   await say(OWNER, "/tolov 1 ha");
   await settle();

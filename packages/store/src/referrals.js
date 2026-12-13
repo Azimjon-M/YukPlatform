@@ -19,7 +19,7 @@ import { effectivePlan } from "./plans.js";
 const DAY = 24 * 60 * 60 * 1000;
 const SETTINGS_KEY = "invite_settings";
 export const INVITE_PREFIX = "ref_";
-// mode (2026-12-12): "stars" — mukofot yulduzcha bilan (stars.js: har a'zo bo'lgan do'st uchun joinStars, do'st obuna
+// mode (2026-12-12): "stars" — mukofot yulduz bilan (stars.js: har a'zo bo'lgan do'st uchun joinStars, do'st obuna
 // olsa buyStars; 30 kunda a'zolik uchun ko'pi bilan monthStars, 0 — cheklovsiz); "days" — avvalgidek Pro kunlari
 export const DEFAULT_INVITE_SETTINGS = { enabled: true, mode: "stars", joinStars: 1, buyStars: 5, monthStars: 50, needPhone: true, per: 5, days: 7, buyDays: 7, monthLimit: 28 };
 
@@ -46,7 +46,7 @@ export function cleanInviteSettings(input = {}) {
     buyStars: num(input.buyStars, d.buyStars, 0, 10000),
     monthStars: num(input.monthStars, d.monthStars, 0, 100000),
     // Do'st telefon raqamini ulashgan bo'lsagina hisobga olinadi va bitta raqam faqat bir marta sanaladi (2026-12-12:
-    // yulduzcha pulga teng — soxta / qayta ochilgan akkauntlar bilan yig'ishga qarshi)
+    // yulduz pulga teng — soxta / qayta ochilgan akkauntlar bilan yig'ishga qarshi)
     needPhone: input.needPhone !== false,
     per: num(input.per, d.per, 1, 1000),
     days: num(input.days, d.days, 1, 366),
@@ -146,7 +146,7 @@ export function createReferralQueries(db, now, starApi = null) {
       throw error;
     }
   }
-  // Yulduzcha rejimi: hisobdagi har do'st uchun darhol joinStars (oylik chegara to'lsa — navbatda qoladi)
+  // Yulduz rejimi: hisobdagi har do'st uchun darhol joinStars (oylik chegara to'lsa — navbatda qoladi)
   function settleStars(inviterId, { joinStars, monthStars }, stars) {
     const given = [];
     if (!joinStars || !stars?.addStars) return given;
@@ -207,7 +207,7 @@ export function createReferralQueries(db, now, starApi = null) {
       if (row.joined_at != null && row.left_at == null) return settle(row.inviter_id);
       if (row.joined_at == null) {
         db.prepare("UPDATE referrals SET joined_at = ?, left_at = NULL WHERE invitee_id = ?").run(now(), inviteeId);
-        // Yulduzcha rejimida xabarni stars.js yozadi («⭐ +1 …») — ikki marta yozilmasin
+        // Yulduz rejimida xabarni stars.js yozadi («⭐ +1 …») — ikki marta yozilmasin
         if (settings().mode !== "stars" || !settings().joinStars) notify(row.inviter_id);
       } else db.prepare("UPDATE referrals SET left_at = NULL WHERE invitee_id = ?").run(inviteeId);
       return settle(row.inviter_id);

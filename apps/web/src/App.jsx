@@ -35,9 +35,9 @@ const SETTINGS_TAB = { id: "sozlamalar", icon: "👤", label: "Hisobim" };
 // akkount ulashish, ilova va hisob qolishi kifoya»): haydovchining ro'yxatdan o'tishi ham shu yerda (profil hali yo'q)
 const FILTER_TAB = { id: "filtr", icon: "🎛", label: "Filtr" };
 const LOAD_TAB = { id: "yuk", icon: "📦", label: "Yuk berish" };
-// «⭐ Yulduzcha» — pastki menyuda alohida bo'lim (Azimjon, 2026-12-12: «Yulduzcha ni MiniApp pastki menyuga qo'sh»);
+// «⭐ Yulduz» — pastki menyuda alohida bo'lim (Azimjon, 2026-12-12: «Yulduz ni MiniApp pastki menyuga qo'sh»);
 // faqat server /pub/me/stars ni bersa ko'rinadi (stars holati)
-const STARS_TAB = { id: "yulduz", icon: "⭐", label: "Yulduzcha" };
+const STARS_TAB = { id: "yulduz", icon: "⭐", label: "Yulduzlarim" }; // 2026-12-13, Azimjon: «yulduzcha emas yulduz», sahifa — «Yulduzlarim»
 const ROLE_TABS = {
   haydovchi: [FILTER_TAB, STARS_TAB, SETTINGS_TAB],
   yuk_beruvchi: [LOAD_TAB, STARS_TAB, SETTINGS_TAB],
@@ -79,7 +79,7 @@ export function App() {
   const [config, setConfig] = useState(null);
   const [tab, setTab] = useState(requestedTab);
   const [tabPicked, setTabPicked] = useState(false); // pastki menyudan bo'lim tanlandi
-  // ⭐ Yulduzchalar: stars — /pub/me/stars (server eski bo'lsa null — bo'lim ham, tepadagi tugma ham ko'rinmaydi);
+  // ⭐ Yulduzlar: stars — /pub/me/stars (server eski bo'lsa null — bo'lim ham, tepadagi tugma ham ko'rinmaydi);
   // starsFocus — sahifa qayerga suriladi ("top" | "earn": Account tepasidagi «+» bosilganda)
   const [stars, setStars] = useState(null);
   const [starsFocus, setStarsFocus] = useState({ to: "top", n: 0 }); // n — har bosishda oshadi: «+» qayta bosilsa ham suradi
@@ -96,7 +96,7 @@ export function App() {
   const scope = validRouteScope(params.get("s") ?? config?.scope);
   const me = session.me;
   const online = session.status === "in";
-  // Yulduzcha soni (Account tepasidagi «⭐ N +») — kirilgach bir marta; sahifa ochilganda yangilanadi (openStars)
+  // Yulduz soni (Account tepasidagi «⭐ N +») — kirilgach bir marta; sahifa ochilganda yangilanadi (openStars)
   useEffect(() => {
     if (!online) return;
     let alive = true;
@@ -469,7 +469,7 @@ export function App() {
       </>
     );
   } else if (current === STARS_TAB.id && stars) {
-    // «⭐ Yulduzcha» bo'limi (StarsPage.jsx): balans, obuna olish / sovg'a, missiyalar, do'stlarni taklif qilish, tarix
+    // «⭐ Yulduz» bo'limi (StarsPage.jsx): balans, obuna olish / sovg'a, missiyalar, do'stlarni taklif qilish, tarix
     page = <StarsPage stars={stars} setStars={setStars} focus={starsFocus} onMe={(updated) => setSession((s) => ({ ...s, me: updated }))} />;
   } else if (current === "sozlamalar") {
     page = (
@@ -552,14 +552,14 @@ export function App() {
           {/* «Chiqish» FAQAT pastki menyu yo'q bo'lgan holatlarda: rol tanlanmagan yoki ro'yxatdan o'tish bosqichida.
               Rol tanlangan odamda (almashtirish oynasi dahil) pastki menyu bor — u yerdan bo'limga o'tadi
               (Azimjon, 2026-11-12: «rol tanlansa pastgi menu va btn bor bo'lsin») */}
-          {/* «Hisobim» va «Yulduzcha»ning o'ng tepasi: yulduzcha soni (sahifani ochadi) va «+» («Yulduzcha ko'paytirish»
-              bo'limiga suradi). Yulduzcha bo'limida «⏸ Pauza / ▶️ Yoqish» o'rnida (Azimjon, 2026-12-12) */}
+          {/* «Hisobim» va «Yulduz»ning o'ng tepasi: yulduz soni (sahifani ochadi) va «+» («Yulduz ko'paytirish»
+              bo'limiga suradi). Yulduz bo'limida «⏸ Pauza / ▶️ Yoqish» o'rnida (Azimjon, 2026-12-12) */}
           {online && stars && (current === "sozlamalar" || current === STARS_TAB.id) && !registering && !changingRole && (
             <span className="star-pill">
-              <button type="button" onClick={() => openStars("top")} aria-label="Yulduzchalarim">
+              <button type="button" onClick={() => openStars("top")} aria-label="Yulduzlarim">
                 ⭐ {stars.balance}
               </button>
-              <button type="button" className="star-plus" onClick={() => openStars("earn")} aria-label="Yulduzcha ko'paytirish">
+              <button type="button" className="star-plus" onClick={() => openStars("earn")} aria-label="Yulduz ko'paytirish">
                 +
               </button>
             </span>

@@ -1343,7 +1343,7 @@ test("qidiruv tizimlari uchun sahifalar (2026-12-10): robots, sitemap, yuk e'lon
   for (const url of ["/yuk-elonlari", "/yuk-berish", "/logistika"]) assert.equal((await fetch(base + url)).status, 200, url);
 });
 
-test("yulduzchalar: balans, obuna olish, sovg'a kodi → boshqa odam ishlatadi; yetmasa — 409", async () => {
+test("yulduzlar: balans, obuna olish, sovg'a kodi → boshqa odam ishlatadi; yetmasa — 409", async () => {
   store.saveDriver(USER.id, { name: "Ali" });
   const headers = { "cf-connecting-ip": "10.9.9.55" }; // boshqa testlarning daqiqalik chegarasini yemasin
   const token = sessions.issue(USER.id); // login() emas: fayl oxirida /pub/auth daqiqalik chegarasi to'lgan bo'ladi
@@ -1367,10 +1367,10 @@ test("yulduzchalar: balans, obuna olish, sovg'a kodi → boshqa odam ishlatadi; 
   assert.equal(store.redeemStarGift(888, gift.text).ok, true);
   res = await call("DELETE", `/pub/me/stars/gift/${gift.code}`, { token, headers });
   assert.equal(res.status, 400, "ishlatilgan kod bekor qilinmaydi");
-  // Yulduzchasi yetmaydigan odamga «bu odam botda bormi» aytilmaydi — avval balans tekshiriladi (409)
+  // Yulduzi yetmaydigan odamga «bu odam botda bormi» aytilmaydi — avval balans tekshiriladi (409)
   res = await call("POST", "/pub/me/stars/gift", { token, headers, body: { plan: "pro", period: "week", to: "@yoq_odam" } });
   assert.equal(res.status, 409);
   store.addStars(USER.id, 20, "admin");
   res = await call("POST", "/pub/me/stars/gift", { token, headers, body: { plan: "pro", period: "week", to: "@yoq_odam" } });
-  assert.equal(res.status, 400, "yulduzchasi yetadi — endi «topilmadi» deyiladi");
+  assert.equal(res.status, 400, "yulduzi yetadi — endi «topilmadi» deyiladi");
 });

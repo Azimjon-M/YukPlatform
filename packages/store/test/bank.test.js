@@ -118,7 +118,7 @@ test("bank + ishonchli chek: avto-yoqilgan (held) to'lov bank bilan tasdiqlansa 
   assert.equal(store.getDriver(8).plan, "free");
 });
 
-test("bank xavfsizligi (2026-12-12): bitta kirimga ikki chek — hech biri o'zi tasdiqlanmaydi; shubhali yulduzcha cheki va rad etilgan odam — faqat egasi", () => {
+test("bank xavfsizligi (2026-12-12): bitta kirimga ikki chek — hech biri o'zi tasdiqlanmaydi; shubhali yulduz cheki va rad etilgan odam — faqat egasi", () => {
   const { store, tick } = setup();
   store.setStarSettings({ cash: { price: 1500 } });
   for (const id of [7, 8, 9]) store.saveDriver(id, { phone: `+99890222000${id}` });
@@ -137,7 +137,7 @@ test("bank xavfsizligi (2026-12-12): bitta kirimga ikki chek — hech biri o'zi 
   assert.deepEqual(store.matchBankIncomes(), []);
   store.decidePayment(again.id, true);
   assert.equal(store.starBalance(8), 30);
-  // 3) Yordamchi shubhali degan yulduzcha cheki — faqat egasi
+  // 3) Yordamchi shubhali degan yulduz cheki — faqat egasi
   const unsure = store.claimStarPayment({ chatId: 9, amount: 150_000, sure: false, paidAt: "12:50 12.12.2026" }).payment;
   store.addBankIncome({ msgId: 402, amount: 150_000, paidAt: tashkentMs(2026, 12, 12, 12, 50), via: "PAYME" });
   assert.deepEqual(store.matchBankIncomes(), []);

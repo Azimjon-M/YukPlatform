@@ -11,14 +11,14 @@ function setup() {
   return { store, now, tick: (ms) => (time += ms) };
 }
 
-test("yulduzcha: taklif — har a'zo bo'lgan do'st uchun yulduzcha, do'st obuna olsa yana; oylik chegara", () => {
+test("yulduz: taklif — har a'zo bo'lgan do'st uchun yulduz, do'st obuna olsa yana; oylik chegara", () => {
   const { store } = setup();
   assert.equal(store.inviteSettings().mode, "stars");
   store.setInviteSettings({ joinStars: 1, buyStars: 5, monthStars: 2 });
   for (const id of [11, 12, 13]) assert.equal(store.addReferral(1, id), true);
-  // Do'st raqamini ulashmaguncha sanalmaydi (needPhone); ulashgach — keyingi tekshiruvda yulduzcha beriladi
+  // Do'st raqamini ulashmaguncha sanalmaydi (needPhone); ulashgach — keyingi tekshiruvda yulduz beriladi
   store.saveDriver(11, { name: "Do'st" });
-  assert.deepEqual(store.referralJoined(11), [], "raqam ulashilmagan — yulduzcha yo'q");
+  assert.deepEqual(store.referralJoined(11), [], "raqam ulashilmagan — yulduz yo'q");
   assert.equal(store.starBalance(1), 0);
   for (const id of [11, 12, 13]) store.saveDriver(id, { name: `D${id}`, phone: `+9989011100${id}` });
   assert.deepEqual(store.referralJoined(11).map((g) => g.stars), [1]);
@@ -39,7 +39,7 @@ test("yulduzcha: taklif — har a'zo bo'lgan do'st uchun yulduzcha, do'st obuna 
   assert.equal(store.takeBotNotices().filter((n) => n.kind === "stars").length, 1);
 });
 
-test("yulduzcha: obuna sotib olish — balans, narx, muddat ustiga qo'shiladi; yetmasa — yo'q", () => {
+test("yulduz: obuna sotib olish — balans, narx, muddat ustiga qo'shiladi; yetmasa — yo'q", () => {
   const { store, now } = setup();
   store.setStarSettings({ prices: { pro: { week: 5, month: 15 }, max: { week: 15 } } });
   assert.deepEqual(store.starOffers().map((o) => [o.plan, o.period, o.days, o.stars]), [["pro", "week", 7, 5], ["pro", "month", 30, 15], ["max", "week", 7, 15], ["max", "month", 30, 45]]);
@@ -51,14 +51,14 @@ test("yulduzcha: obuna sotib olish — balans, narx, muddat ustiga qo'shiladi; y
   assert.deepEqual([second.until, second.balance], [now() + 14 * DAY, 2], "ustiga qo'shildi");
   assert.equal(store.buyWithStars(1, "pro", "year").error, "offer", "narxi yo'q — sotilmaydi");
   assert.equal(store.getDriver(1).plan, "pro");
-  // Max'i bor odam Pro ololmaydi — yulduzcha yechilmaydi
+  // Max'i bor odam Pro ololmaydi — yulduz yechilmaydi
   store.saveDriver(2, { plan: "max", planUntil: now() + 30 * DAY, why: "admin" });
   store.addStars(2, 10, "admin");
   assert.equal(store.buyWithStars(2, "pro", "week").error, "higher");
   assert.equal(store.starBalance(2), 10);
 });
 
-test("yulduzcha: sovg'a kodi — 16 belgi, bir marta, o'ziga emas; bekor qilinsa yoki muddati o'tsa yulduzcha qaytadi", () => {
+test("yulduz: sovg'a kodi — 16 belgi, bir marta, o'ziga emas; bekor qilinsa yoki muddati o'tsa yulduz qaytadi", () => {
   const { store, now, tick } = setup();
   store.addStars(1, 20, "admin");
   const gift = store.createStarGift(1, "pro", "week");
@@ -95,7 +95,7 @@ test("yulduzcha: sovg'a kodi — 16 belgi, bir marta, o'ziga emas; bekor qilinsa
   assert.equal(store.redeemStarGift(3, fourth.code).ok, true);
 });
 
-test("yulduzcha: @username yoki telefon bo'yicha sovg'a; Pro'si bor odamga Max — alohida, Pro kunlari saqlanadi", () => {
+test("yulduz: @username yoki telefon bo'yicha sovg'a; Pro'si bor odamga Max — alohida, Pro kunlari saqlanadi", () => {
   const { store, now } = setup();
   store.addStars(1, 100, "admin");
   assert.equal(store.giftStarsTo(1, "pro", "week", "salom dunyo").error, "target");
@@ -142,18 +142,18 @@ test("missiyalar: o'zi tekshiriladi va bir marta beriladi; havola missiyasi — 
   assert.equal(store.claimMission(2, link.id).error, "mission");
   assert.deepEqual(store.listMissions().map((m) => [m.on, m.done]), [[true, 1], [true, 1], [false, 1]]);
   assert.equal(store.deleteMission(phone.id), true);
-  assert.equal(store.starBalance(1), 9, "o'chirilgan missiya yulduzchasi qoladi");
+  assert.equal(store.starBalance(1), 9, "o'chirilgan missiya yulduzi qoladi");
   assert.deepEqual([store.findStarUser("@ALI_uz"), store.findStarUser("1"), store.findStarUser("90 123 45 67"), store.findStarUser("@yoq_odam")], [1, null, 1, null]);
 });
 
-test("yulduzcha: Max yillik sotilmaydi — narx kiritilsa ham 0 bo'lib qoladi (2026-12-12)", () => {
+test("yulduz: Max yillik sotilmaydi — narx kiritilsa ham 0 bo'lib qoladi (2026-12-12)", () => {
   const store = openStore({ file: ":memory:" });
   const saved = store.setStarSettings({ prices: { pro: { year: 266 }, max: { year: 800 } } });
   assert.deepEqual([saved.prices.pro.year, saved.prices.max.year], [266, 0]);
   assert.equal(store.starOffers().some((o) => o.plan === "max" && o.period === "year"), false);
 });
 
-test("yulduzcha naqdga (2026-12-12): shartlar, summa → yulduzcha, faqat tasdiqdan keyin tushadi, ikki marta tushmaydi", () => {
+test("yulduz naqdga (2026-12-12): shartlar, summa → yulduz, faqat tasdiqdan keyin tushadi, ikki marta tushmaydi", () => {
   let time = Date.UTC(2026, 11, 12, 7, 30);
   const store = openStore({ file: ":memory:", now: () => time });
   for (const id of [1, 2, 3]) store.saveDriver(id, { name: `U${id}` });
@@ -168,17 +168,17 @@ test("yulduzcha naqdga (2026-12-12): shartlar, summa → yulduzcha, faqat tasdiq
   // Yordamchi hozirgina tekshirdi: a'zo — bazadagi eski «a'zo emas» ustidan
   const made = store.claimStarPayment({ chatId: 1, amount: 16_000, member: true, paidAt: "12:29 12.12.2026", txn: "S-1" });
   assert.deepEqual([made.ok, made.payment.status, made.payment.plan, made.payment.stars, made.payment.price], [true, "asked", "stars", 10, 15_000]);
-  assert.equal(store.starBalance(1), 0, "tasdiqlanmaguncha yulduzcha yo'q");
+  assert.equal(store.starBalance(1), 0, "tasdiqlanmaguncha yulduz yo'q");
   assert.equal(store.claimStarPayment({ chatId: 1, amount: 15_000, member: true }).error, "open");
   assert.equal(store.lapsePayments().length, 0);
-  // Tasdiq: yulduzcha tushadi; qayta tasdiqlab bo'lmaydi; obuna o'zgarmaydi
+  // Tasdiq: yulduz tushadi; qayta tasdiqlab bo'lmaydi; obuna o'zgarmaydi
   assert.equal(store.decidePayment(made.payment.id, true).status, "confirmed");
   assert.equal(store.starBalance(1), 10);
   assert.equal(store.decidePayment(made.payment.id, true), null);
   assert.equal(store.creditStarPayment(made.payment.id, 1, 10), null);
   assert.equal(store.starBalance(1), 10);
   assert.equal(store.getDriver(1).plan, "free");
-  // Rad etilgan to'lov yulduzcha bermaydi
+  // Rad etilgan to'lov yulduz bermaydi
   store.saveDriver(2, { phone: "+998901112244" });
   const bad = store.claimStarPayment({ chatId: 2, amount: 150_000 }).payment;
   assert.equal(bad.stars, 100);
@@ -199,7 +199,7 @@ test("yulduzcha naqdga (2026-12-12): shartlar, summa → yulduzcha, faqat tasdiq
   assert.equal(store.revokeStarPayment(made.payment.id, 1), 0);
 });
 
-test("yulduzcha naqdga + bank: kirim mos kelsa o'zi tasdiqlanadi va yulduzcha tushadi", () => {
+test("yulduz naqdga + bank: kirim mos kelsa o'zi tasdiqlanadi va yulduz tushadi", () => {
   let time = Date.UTC(2026, 11, 12, 7, 30); // 12:30 Toshkent
   const store = openStore({ file: ":memory:", now: () => time });
   store.saveDriver(7, { name: "A", phone: "+998901112233" });
@@ -242,7 +242,7 @@ test("xavfsizlik (2026-12-12): noto'g'ri kod va qidiruv chegarasi; bitta raqam b
   store.saveDriver(51, { name: "A yana", phone: "+998907770000" });
   assert.deepEqual(store.referralJoined(51), []);
   assert.equal(store.starBalance(3), 1);
-  // 4) Aldov: tasdiqlangan xarid yulduzchasini kodga «yashirgan» bo'lsa ham qaytarib olinadi
+  // 4) Aldov: tasdiqlangan xarid yulduzini kodga «yashirgan» bo'lsa ham qaytarib olinadi
   store.setStarSettings({ cash: { price: 1500 } });
   const pay = store.claimStarPayment({ chatId: 2, amount: 15_000, sure: true }).payment;
   store.decidePayment(pay.id, true);
@@ -253,7 +253,7 @@ test("xavfsizlik (2026-12-12): noto'g'ri kod va qidiruv chegarasi; bitta raqam b
   assert.equal(store.redeemStarGift(3, hidden.code).error, "expired");
 });
 
-test("yulduzcha jo'natish (2026-12-12): kamida 10, faqat bizning foydalanuvchiga (@username / telefon), kunlik chegara", () => {
+test("yulduz jo'natish (2026-12-12): kamida 10, faqat bizning foydalanuvchiga (@username / telefon), kunlik chegara", () => {
   let time = Date.UTC(2026, 11, 12, 9);
   const store = openStore({ file: ":memory:", now: () => time });
   store.saveDriver(1, { name: "Ali", username: "ali_uz", phone: "+998901110001" });
@@ -287,5 +287,5 @@ test("yulduzcha jo'natish (2026-12-12): kamida 10, faqat bizning foydalanuvchiga
   time += 25 * 60 * 60 * 1000;
   for (let i = 0; i < 5; i++) assert.equal(store.sendStars(1, "@vali_uz", 10).ok, true);
   assert.equal(store.sendStars(1, "@vali_uz", 10).error, "send_limit", "kuniga 5 marta");
-  assert.equal(store.starBalance(1) + store.starBalance(2), 700, "yulduzcha yo'qolmaydi va ko'paymaydi");
+  assert.equal(store.starBalance(1) + store.starBalance(2), 700, "yulduz yo'qolmaydi va ko'paymaydi");
 });

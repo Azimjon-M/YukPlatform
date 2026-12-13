@@ -1,4 +1,4 @@
-// Yulduzchalar: taklif → yulduzcha, obuna olish, sovg'a kodi, kodni ishlatish (store stars.js, bot stars.js)
+// Yulduzlar: taklif → yulduz, obuna olish, sovg'a kodi, kodni ishlatish (store stars.js, bot stars.js)
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { inviteCode, openStore } from "@yuk/store";
@@ -33,7 +33,7 @@ function setup({ required = ["@Yuk_Ekspert"] } = {}) {
 }
 
 
-test("taklif yulduzcha beradi: do'st a'zo bo'ldi → +1 ⭐ va xabar; /taklif yulduzcha shartlarini ko'rsatadi", async () => {
+test("taklif yulduz beradi: do'st a'zo bo'ldi → +1 ⭐ va xabar; /taklif yulduz shartlarini ko'rsatadi", async () => {
   const { store, member, say, notices, textsTo } = setup();
   store.setInviteSettings({ needPhone: false }); // raqam sharti — store testida (stars.test.js)
   member.add(INVITER);
@@ -45,15 +45,15 @@ test("taklif yulduzcha beradi: do'st a'zo bo'ldi → +1 ⭐ va xabar; /taklif yu
   assert.match(textsTo(INVITER).at(-1), /a'zo bo'ldi — <b>\+1 ⭐<\/b>/);
   assert.match(textsTo(INVITER).at(-1), /Jami: <b>1 ⭐<\/b>/);
   await say(INVITER, "/taklif");
-  assert.match(textsTo(INVITER).at(-1), /yulduzcha yig'ing/);
-  assert.match(textsTo(INVITER).at(-1), /Yulduzchalaringiz: <b>1<\/b>/);
+  assert.match(textsTo(INVITER).at(-1), /yulduz yig'ing/);
+  assert.match(textsTo(INVITER).at(-1), /Yulduzlaringiz: <b>1<\/b>/);
 });
 
-test("/yulduz: obuna olish — tasdiq bilan; yulduzcha yetmasa — ogohlantirish", async () => {
+test("/yulduz: obuna olish — tasdiq bilan; yulduz yetmasa — ogohlantirish", async () => {
   const { store, member, say, press, textsTo, edits, alerts } = setup();
   member.add(INVITER);
   await say(INVITER, "/yulduz");
-  assert.match(textsTo(INVITER).at(-1), /Yulduzchalaringiz: 0/);
+  assert.match(textsTo(INVITER).at(-1), /Yulduzlaringiz: 0/);
   await press(INVITER, "st:b:pro:week");
   assert.match(alerts().at(-1), /yana 5 ⭐ kerak/);
   store.addStars(INVITER, 6, "admin");
@@ -68,7 +68,7 @@ test("/yulduz: obuna olish — tasdiq bilan; yulduzcha yetmasa — ogohlantirish
   assert.equal(store.starBalance(INVITER), 1);
 });
 
-test("sovg'a kodi: kod olinadi → do'sti /kod yoki havola bilan ishlatadi → egasiga xabar; bekor qilinsa yulduzcha qaytadi", async () => {
+test("sovg'a kodi: kod olinadi → do'sti /kod yoki havola bilan ishlatadi → egasiga xabar; bekor qilinsa yulduz qaytadi", async () => {
   const { store, member, say, press, notices, textsTo, edits, alerts } = setup();
   for (const id of [INVITER, 7001, 7002]) member.add(id);
   store.addStars(INVITER, 10, "admin");

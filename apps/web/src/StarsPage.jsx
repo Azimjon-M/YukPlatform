@@ -1,8 +1,8 @@
-// «⭐ Yulduzchalarim» sahifasi (2026-12-12, Azimjon: «alohida Yulduzchalarim sahifa … nechta yulduzcha, sotib olishlar
-// va qanday ko'paytirsa bo'ladi»). Account'ning o'ng tepasidagi «⭐ N +» dan ochiladi (App.jsx): yulduzcha soni —
-// sahifa boshiga, «+» — «Yulduzcha ko'paytirish» bo'limiga suradi (focus="earn").
-// Bo'limlar: balans → 🛒 Yulduzchaga obuna (o'ziga / sovg'a: 16 belgili kod yoki @username, telefon) + Promokod →
-// ➕ Yulduzcha ko'paytirish (missiyalar + do'stlarni taklif qilish) → 🧾 Tarix. Hisob-kitob serverda (@yuk/store stars.js).
+// «⭐ Yulduzlarim» sahifasi (2026-12-12, Azimjon: «alohida Yulduzlarim sahifa … nechta yulduz, sotib olishlar
+// va qanday ko'paytirsa bo'ladi»). Account'ning o'ng tepasidagi «⭐ N +» dan ochiladi (App.jsx): yulduz soni —
+// sahifa boshiga, «+» — «Yulduz ko'paytirish» bo'limiga suradi (focus="earn").
+// Bo'limlar: balans → 🛒 Yulduzga obuna (o'ziga / sovg'a: 16 belgili kod yoki @username, telefon) + Promokod →
+// ➕ Yulduz ko'paytirish (missiyalar + do'stlarni taklif qilish) → 🧾 Tarix. Hisob-kitob serverda (@yuk/store stars.js).
 import { useEffect, useState } from "react";
 import { buyWithStars, cancelStarGift, claimStarMission, giftWithStars, redeemStarCode, sendStars } from "./api.js";
 import { InviteCard } from "./InviteCard.jsx";
@@ -69,7 +69,7 @@ export function StarsPage({ stars, setStars, focus, onMe }) {
       setTo("");
     }
   }
-  // Yulduzchaning o'zini boshqa foydalanuvchiga jo'natish (kamida 10 ⭐; qabul qiluvchi bizda ro'yxatda bo'lishi kerak)
+  // Yulduzning o'zini boshqa foydalanuvchiga jo'natish (kamida 10 ⭐; qabul qiluvchi bizda ro'yxatda bo'lishi kerak)
   const sendMin = stars.send?.min ?? 10;
   async function sendTo(event) {
     event.preventDefault();
@@ -90,10 +90,10 @@ export function StarsPage({ stars, setStars, focus, onMe }) {
     if (got) setCode("");
   }
   async function cancel(g) {
-    if (!(await confirmAction("Kodni bekor qilasizmi? Yulduzchalar qaytadi."))) return;
+    if (!(await confirmAction("Kodni bekor qilasizmi? Yulduzlar qaytadi."))) return;
     await run(() => cancelStarGift(g.code), (r) => `↩️ Kod bekor qilindi — ${r.stars} ⭐ qaytarildi.`);
   }
-  // «Havolani ochish» missiyasi: havola ochiladi va yulduzcha beriladi
+  // «Havolani ochish» missiyasi: havola ochiladi va yulduz beriladi
   async function openMission(m, event) {
     openLink(m.url, event);
     await run(() => claimStarMission(m.id), (r) => `🎉 Missiya bajarildi — +${r.stars} ⭐`);
@@ -125,10 +125,10 @@ export function StarsPage({ stars, setStars, focus, onMe }) {
         </div>
       )}
 
-      {/* Bir-biriga jo'natish — sahifaning tepasida, darhol ko'rinsin (Azimjon, 2026-12-12: «Mini App dagi Yulduzcha
+      {/* Bir-biriga jo'natish — sahifaning tepasida, darhol ko'rinsin (Azimjon, 2026-12-12: «Mini App dagi Yulduz
           sahifasiga ham qo'sh» — pastda edi, ko'rinmagan) */}
       {stars.send && (
-        <Section id="yulduz-jonat" title="📤 Yulduzcha jo'natish" hint={`Boshqa foydalanuvchiga — kamida ${sendMin} ⭐.`}>
+        <Section id="yulduz-jonat" title="📤 Yulduz jo'natish" hint={`Boshqa foydalanuvchiga — kamida ${sendMin} ⭐.`}>
           <form className="star-send" onSubmit={sendTo}>
             <label className="ctrl">
               <span className="ctrl-label">Kimga</span>
@@ -144,14 +144,14 @@ export function StarsPage({ stars, setStars, focus, onMe }) {
               📤 Jo'natish
             </button>
           </form>
-          <p className="hint">U bizning foydalanuvchimiz bo'lishi kerak (botga kirgan). Kuniga {stars.send.perDay} marta va jami {stars.send.starsPerDay} ⭐ gacha. Jo'natilgan yulduzcha qaytarilmaydi.</p>
+          <p className="hint">U bizning foydalanuvchimiz bo'lishi kerak (botga kirgan). Kuniga {stars.send.perDay} marta va jami {stars.send.starsPerDay} ⭐ gacha. Jo'natilgan yulduz qaytarilmaydi.</p>
           {noteLine}
         </Section>
       )}
 
-      {/* Naqdga sotib olish (Azimjon, 2026-12-12): to'lov yordamchi chatida — chek tasdiqlangach yulduzcha shu hisobga tushadi */}
+      {/* Naqdga sotib olish (Azimjon, 2026-12-12): to'lov yordamchi chatida — chek tasdiqlangach yulduz shu hisobga tushadi */}
       {stars.buy && (
-        <Section id="yulduz-sotib" title="💳 Yulduzcha sotib olish" hint={`1 ⭐ = ${sumText(stars.buy.price)}`}>
+        <Section id="yulduz-sotib" title="💳 Yulduz sotib olish" hint={`1 ⭐ = ${sumText(stars.buy.price)}`}>
           {stars.buy.can ? (
             <>
               <div className="invite-actions star-buy">
@@ -161,7 +161,7 @@ export function StarsPage({ stars, setStars, focus, onMe }) {
                   </a>
                 ))}
               </div>
-              <p className="hint">Paketni tanlang — yordamchimiz @{stars.buy.support} chati ochiladi: to'lab, chek rasmini o'sha yerga yuborasiz. To'lov tasdiqlangach yulduzchalar shu yerga tushadi.</p>
+              <p className="hint">Paketni tanlang — yordamchimiz @{stars.buy.support} chati ochiladi: to'lab, chek rasmini o'sha yerga yuborasiz. To'lov tasdiqlangach yulduzlar shu yerga tushadi.</p>
               <p className="hint invite-warn">⚠️ <b>Aynan paket summasini to'lang.</b> Boshqa summa tushsa, farqi qaytariladi, lekin bu vaqt oladi.</p>
             </>
           ) : (
@@ -170,7 +170,7 @@ export function StarsPage({ stars, setStars, focus, onMe }) {
         </Section>
       )}
 
-      <Section id="yulduz-xarid" title="🛒 Yulduzchaga obuna" hint={stars.offers.length ? "Obunani o'zingizga olasiz yoki do'stingizga sovg'a qilasiz." : "Yulduzchaga obuna almashtirish hozircha yoqilmagan — yig'ib turing."}>
+      <Section id="yulduz-xarid" title="🛒 Yulduzga obuna" hint={stars.offers.length ? "Obunani o'zingizga olasiz yoki do'stingizga sovg'a qilasiz." : "Yulduzga obuna almashtirish hozircha yoqilmagan — yig'ib turing."}>
         {stars.offers.map((o) => {
           const lack = stars.balance < o.stars;
           return (
@@ -247,7 +247,7 @@ export function StarsPage({ stars, setStars, focus, onMe }) {
 
       {/* Asosiy yo'l — do'st taklif qilish (Azimjon, 2026-12-12: «default qilib do'stni qo'shish … haqida bo'lsin»);
           missiyalar — uning ostida. Taklif dasturi o'chirilgan bo'lsa InviteCard hech narsa chizmaydi */}
-      <Section id={EARN_ID} title="➕ Yulduzcha ko'paytirish">
+      <Section id={EARN_ID} title="➕ Yulduz ko'paytirish">
         <InviteCard />
         {missions.length > 0 && <p className="star-sub">🎯 Qo'shimcha missiyalar</p>}
         {missions.map((m) => (
