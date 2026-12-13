@@ -150,6 +150,9 @@ const paymentRow = (row) =>
     days: row.days,
     amount: row.amount ?? null,
     price: row.price ?? null,
+    // Nostandart summa: narxdan shuncha ko'p (over — qaytarish kerak) yoki kam (short) to'langan; aniq bo'lsa ikkalasi 0
+    over: row.amount != null && row.price && row.amount > row.price ? row.amount - row.price : 0,
+    short: row.amount != null && row.price && row.amount < row.price ? row.price - row.amount : 0,
     status: row.status,
     receipt: row.receipt ?? null,
     note: row.note ?? null,
@@ -236,7 +239,7 @@ export function createPlanQueries(db, now) {
       const bad = db.prepare("SELECT 1 FROM payments WHERE chat_id = ? AND status IN ('rejected', 'lapsed') AND created_at > ?").get(chatId, time - 30 * DAY);
       const code = txn ? String(txn).replace(/\s+/g, "").slice(0, 60) || null : null;
       const dup = code ? db.prepare("SELECT id FROM payments WHERE txn = ? AND status <> 'rejected' ORDER BY id LIMIT 1").get(code) : null;
-      const held = autoGrant && Boolean(sure) && price != null && paid != null && paid >= price && !bad && !dup;
+      const held = autoGrant && Boolean(sure) && price != null && paid != null && paid === price && !bad && !dup; // aynan narx: ortiqcha/kam summa — faqat egasi (2026-12-13)
       const id = db
         .prepare(
           `INSERT INTO payments (chat_id, plan, days, amount, price, status, receipt, note, prev_plan, prev_until, hold_until, created_at, txn, paid_at)

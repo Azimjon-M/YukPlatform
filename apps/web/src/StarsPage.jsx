@@ -162,6 +162,7 @@ export function StarsPage({ stars, setStars, focus, onMe }) {
                 ))}
               </div>
               <p className="hint">Paketni tanlang — yordamchimiz @{stars.buy.support} chati ochiladi: to'lab, chek rasmini o'sha yerga yuborasiz. To'lov tasdiqlangach yulduzchalar shu yerga tushadi.</p>
+              <p className="hint invite-warn">⚠️ <b>Aynan paket summasini to'lang.</b> Boshqa summa tushsa, farqi qaytariladi, lekin bu vaqt oladi.</p>
             </>
           ) : (
             <p className="hint">🔒 {buyBlockText(stars.buy)}</p>

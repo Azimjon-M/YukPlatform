@@ -191,7 +191,8 @@ test("promokod + umumiy chegirma: arzoni olinadi, odatdagi narx (base) saqlanadi
   assert.equal(store.planSettingsFor(2).prices.pro, 39_000);
   // Umumiy chegirma narxida to'lasa (39 ming) — kod narxidan yuqori, lekin kodsiz ham yetardi: kod sarflanmaydi
   const p = store.claimPayment({ chatId: 1, plan: "pro", amount: 39_000, sure: true }).payment;
-  assert.deepEqual([p.status, p.promoCode], ["held", null]);
+  // 2026-12-13: narxdan (29 ming) ko'p to'langani uchun darhol yoqilmaydi — ortiqchasini egasi qaytaradi
+  assert.deepEqual([p.status, p.promoCode, p.over], ["asked", null, 10_000]);
   assert.equal(store.planSettingsFor(1).prices.pro, 29_000, "kod hali ishlatilmagan");
   store.setPromoCodeStatus(code.id, false);
   assert.equal(store.planSettingsFor(2).prices.pro, 39_000);

@@ -154,7 +154,9 @@ function PaymentRow({ payment, onChanged }) {
         </strong>
         <span className="muted small">
           {payment.amount != null ? `${formatNumber(payment.amount)} so'm` : "summa o'qilmadi"}
-          {payment.price ? ` (narx ${formatNumber(payment.price)})` : ""} · {payment.stars != null ? "yulduzcha xaridi" : `${payment.days} kun`} · {formatDateTime(payment.createdAt)}
+          {payment.price ? ` (narx ${formatNumber(payment.price)})` : ""}
+          {payment.over > 0 ? ` · ⚠️ ${formatNumber(payment.over)} so'm ortiqcha — qaytarish kerak` : ""}
+          {payment.short > 0 ? ` · ⚠️ ${formatNumber(payment.short)} so'm kam` : ""} · {payment.stars != null ? "yulduzcha xaridi" : `${payment.days} kun`} · {formatDateTime(payment.createdAt)}
           {payment.status === "held" && payment.holdUntil ? ` · ${formatDateTime(payment.holdUntil)} gacha tasdiqlash kerak` : ""}
         </span>
         {(payment.paidAt || payment.txn) && (

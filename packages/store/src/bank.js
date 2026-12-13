@@ -147,6 +147,9 @@ export function createBankQueries(db, now) {
         // ikkalasi ham egasiga qoladi (soxta chek haqiqiy to'lovchining pulini «egallab» olmasin)
         if (income && open.some((o) => o.id !== p.id && o.amount != null && !reusedReceipt(o) && pickIncome({ amount: o.amount, price: o.price, paidAt: o.paid_at, createdAt: o.created_at, app: o.pay_app }, [income]))) continue;
         if (!income) continue;
+        // Nostandart summa (2026-12-13, Azimjon): kartaga narxdan KO'P pul tushgan — ortiqchasini qaytarish kerak, shuning
+        // uchun bunday to'lov o'zi tasdiqlanmaydi, egasi hal qiladi. (Chekdagi komissiya bunga kirmaydi: unda kirim = narx)
+        if (income.amount !== p.price) continue;
         // Kirim band qilinadi (boshqa jarayon olib ulgurgan bo'lsa — o'tkazib yuboriladi), keyin to'lov tasdiqlanadi
         if (!db.prepare("UPDATE bank_incomes SET payment_id = ? WHERE id = ? AND payment_id IS NULL").run(p.id, income.id).changes) continue;
         db.prepare("UPDATE payments SET bank_income = ? WHERE id = ?").run(income.id, p.id);

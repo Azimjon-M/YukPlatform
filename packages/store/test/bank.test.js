@@ -144,3 +144,26 @@ test("bank xavfsizligi (2026-12-12): bitta kirimga ikki chek — hech biri o'zi 
   assert.equal(store.getPayment(unsure.id).status, "asked");
   assert.equal(store.starBalance(9), 0);
 });
+
+test("nostandart summa (2026-12-13): ortiqcha yoki kam to'lov o'zi tasdiqlanmaydi — egasi hal qiladi; komissiyali chek — tasdiqlanadi", () => {
+  const { store } = setup();
+  const paidAt = tashkentMs(2026, 12, 12, 12, 17);
+  // 49 ming o'rniga 50 ming: ishonchli chek bo'lsa ham darhol yoqilmaydi, bank kirimi (50 ming) bilan ham tasdiqlanmaydi
+  const over = store.claimPayment({ chatId: 7, plan: "pro", amount: 50_000, sure: true, paidAt: "12:17 12.12.2026" }).payment;
+  assert.deepEqual([over.status, over.price, over.over, over.short], ["asked", 49_000, 1_000, 0]);
+  store.addBankIncome({ msgId: 200, amount: 50_000, paidAt, via: "CLICK P2P" });
+  assert.deepEqual(store.matchBankIncomes(), []);
+  assert.equal(store.getDriver(7).plan ?? "free", "free");
+  // Egasi tasdiqlaydi — obuna yoqiladi, kirim band bo'ladi (boshqa chekka o'tmaydi)
+  const done = store.decidePayment(over.id, true, null);
+  assert.deepEqual([done.status, done.over, store.getDriver(7).plan], ["confirmed", 1_000, "pro"]);
+  // Kam to'lov: short ko'rsatiladi, o'zi tasdiqlanmaydi
+  const less = store.claimPayment({ chatId: 8, plan: "max", amount: 40_000, sure: true, paidAt: "12:20 12.12.2026", period: "week" }).payment;
+  assert.deepEqual([less.status, less.price, less.over, less.short], ["asked", 49_000, 0, 9_000]);
+  store.addBankIncome({ msgId: 201, amount: 40_000, paidAt: tashkentMs(2026, 12, 12, 12, 20), via: "CLICK P2P" });
+  assert.deepEqual(store.matchBankIncomes(), []);
+  // Chekda komissiya bilan 15 150, kartaga aynan narx (15 000) tushgan — bu nostandart emas, o'zi tasdiqlanadi
+  const fee = store.claimPayment({ chatId: 9, plan: "pro", amount: 15_150, sure: false, paidAt: "12:25 12.12.2026" }).payment;
+  store.addBankIncome({ msgId: 202, amount: 15_000, paidAt: tashkentMs(2026, 12, 12, 12, 25), via: "CLICK P2P" });
+  assert.deepEqual(store.matchBankIncomes().map((p) => [p.id, p.status]), [[fee.id, "confirmed"]]);
+});

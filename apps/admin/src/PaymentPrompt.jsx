@@ -105,6 +105,8 @@ export function PaymentPrompt() {
               <dd>
                 <b className={short ? "text-critical" : ""}>{payment.amount != null ? sum(payment.amount) : "summa o'qilmadi"}</b>
                 {payment.price ? <span className="muted small"> · narxi {sum(payment.price)}{short ? " — KAM" : ""}</span> : null}
+                {payment.over > 0 && <div className="text-critical small"><b>⚠️ {sum(payment.over)} ORTIQCHA</b> — tasdiqlasangiz, shu pulni qaytarib bering</div>}
+                {payment.short > 0 && <div className="text-critical small"><b>⚠️ {sum(payment.short)} KAM</b> — yetmaganini so'rang yoki rad etib, pulini qaytaring</div>}
               </dd>
               {payment.paidAt && (
                 <>

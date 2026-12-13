@@ -118,7 +118,7 @@ export function starsText(cash) {
     "Boshqa miqdor (masalan 5 yoki 20 ta) SOTILMAYDI — so'rasa, shu paketlardan birini taklif qil. Chegirma yoki bonus yo'q.",
     "Yulduzchaga obuna olinadi yoki do'stga sovg'a qilinadi (narxlari botda /yulduz → «Obuna olish»).",
     "Sotib olish SHARTI: telefon raqamini botga ulashgan (/raqam) va kanal hamda guruhimizga a'zo bo'lishi kerak — buni tizim o'zi tekshiradi.",
-    "Foydalanuvchi aynan paket summasini to'lasin: kam to'lasa yulduzcha berilmaydi (egasi ko'rib chiqadi), ortiqchasi hisobga olinmaydi.",
+    "TO'LOV SUMMASI (obuna ham, yulduzcha ham): foydalanuvchi AYNAN narxni to'lasin. Ko'p to'lasa — so'ragani beriladi, ortiqchasini egasi qaytarib beradi (vaqt oladi). Kam to'lasa — hech narsa berilmaydi, egasi ko'rib chiqadi (yetmaganini to'laydi yoki puli qaytariladi). Bunday to'lovni faqat egasi tasdiqlaydi. Qaytarish muddatini va'da QILMA.",
   ].join("\n");
 }
 
@@ -148,6 +148,8 @@ export function wrongCard(to, payInfo) {
 // bo'lishi uchun»). → { text, card }: card — ikkinchi xabar (raqam) yoki null.
 // prices — hozir sotiladigan narxlar ro'yxati (obuna + yulduzcha paketlari): berilsa, karta faqat javobda shulardan biri
 // aytilganda qo'shiladi («50 so'm nima uchun?» kabi javobga karta qo'shilmasin — Azimjon, 2026-12-12)
+// Nostandart summa haqida qat'iy ogohlantirish — karta aytilgan har bir javobda (2026-12-13, Azimjon)
+export const PAY_WARN = "⚠️ Aynan shu summani to'lang. Boshqa summa tushsa, farqi qaytariladi, lekin bu vaqt oladi.";
 export function withPayInfo(text, payInfo, prices = null) {
   const body = String(text ?? "");
   const pay = String(payInfo ?? "").trim();
@@ -157,13 +159,13 @@ export function withPayInfo(text, payInfo, prices = null) {
   const said = (body.match(/\d[\d\s]*(?=\s*so'm)/g) ?? []).map((n) => Number(digits(n)));
   const hasPrice = prices ? said.some((n) => prices.includes(n)) : said.length > 0;
   if (!pay || (!hasPrice && !hasCard)) return { text: body, card: null };
-  if (!found) return { text: hasCard ? body : `${body.trimEnd()}\n\n💳 To'lov: ${pay}\nTo'lagach, chek rasmini shu yerga yuboring.`, card: null };
+  if (!found) return { text: hasCard ? body : `${body.trimEnd()}\n\n💳 To'lov: ${pay}\nTo'lagach, chek rasmini shu yerga yuboring.\n${PAY_WARN}`, card: null };
   const number = digits(found).replace(/(.{4})(?=.)/g, "$1 ");
   const label = pay.replace(found, "").replace(/[\s:—-]+$/, "").trim();
   // Matn ichidagi karta va «To'lagach…» qatorlari olib tashlanadi — oxirida bitta aniq ko'rsatma qoladi
-  const kept = body.split("\n").filter((line) => !digits(line).includes(digits(found)) && !/^To'lagach, chek rasmini/.test(line.trim()));
+  const kept = body.split("\n").filter((line) => !digits(line).includes(digits(found)) && !/^To'lagach, chek rasmini/.test(line.trim()) && line.trim() !== PAY_WARN);
   return {
-    text: `${kept.join("\n").replace(/\n{3,}/g, "\n\n").trimEnd()}\n\n💳 To'lov${label ? ` — ${label}` : " kartasi"}: raqami pastdagi xabarda 👇\nTo'lagach, chek rasmini shu yerga yuboring.`,
+    text: `${kept.join("\n").replace(/\n{3,}/g, "\n\n").trimEnd()}\n\n💳 To'lov${label ? ` — ${label}` : " kartasi"}: raqami pastdagi xabarda 👇\nTo'lagach, chek rasmini shu yerga yuboring.\n${PAY_WARN}`,
     card: number,
   };
 }
@@ -186,7 +188,7 @@ export function plansCard(settings) {
     paid("pro", "⭐ Pro"),
     paid("max", "💎 Max"),
     settings?.discount ? `🔥 Hozir chegirma — narxlar ${dayText(settings.discount.until)} gacha amal qiladi.` : null,
-    settings?.payInfo ? `💳 To'lov: ${settings.payInfo}\nTo'lagach, chek rasmini shu yerga yuboring.` : "💳 To'lov rekvizitlari hali kiritilmagan — egasi tez orada yozadi.",
+    settings?.payInfo ? `💳 To'lov: ${settings.payInfo}\nTo'lagach, chek rasmini shu yerga yuboring.\n${PAY_WARN}` : "💳 To'lov rekvizitlari hali kiritilmagan — egasi tez orada yozadi.",
   ].filter(Boolean).join("\n\n");
 }
 
@@ -725,7 +727,7 @@ export function createResponder({ client, name, ownerId, opsDir, root, audit, gr
       if (ban) {
         await toOwner(await banPayer(p, reason, Boolean(done)));
       } else {
-        await toOwner(yes ? `✅ #${id} tasdiqlandi — ${who(done)}: ${payLabel(done)}.` : `❌ #${id} rad etildi — ${who(done)} ${p.stars != null ? "ga yulduzcha berilmadi" : `ning obunasi ${p.status === "held" ? "bekor qilindi" : "berilmadi"}`}.`);
+        await toOwner(yes ? `✅ #${id} tasdiqlandi — ${who(done)}: ${payLabel(done)}.${done.over > 0 ? ` ⚠️ Ortiqcha ${sum(done.over)} ni qaytarib berishni unutmang.` : ""}` : `❌ #${id} rad etildi — ${who(done)} ${p.stars != null ? "ga yulduzcha berilmadi" : `ning obunasi ${p.status === "held" ? "bekor qilindi" : "berilmadi"}`}.`);
       }
       await notices(); // foydalanuvchiga darhol yoziladi
       return true;
@@ -908,7 +910,7 @@ To'lov: ${settings.payInfo}` : ""}`,
       const until = paidEnd(userOf(entry.fromId), p.plan);
       await sendTo(entry.fromId, `✅ ${planLabel(p.plan)} obunangiz yoqildi${until ? ` — ${dayText(until)} gacha` : ""}. To'lovni admin tekshiradi; savol chiqsa sizga yozaman.`);
     } else {
-      await sendTo(entry.fromId, "🧾 Chekingiz adminga yuborildi. Tasdiqlashi bilan obunangiz yoqiladi va sizga xabar beraman.");
+      await sendTo(entry.fromId, `🧾 Chekingiz adminga yuborildi. Tasdiqlashi bilan obunangiz yoqiladi va sizga xabar beraman.${oddNote(p)}`);
     }
     await notices(); // egasiga darhol
   }
@@ -937,10 +939,15 @@ To'lov: ${settings.payInfo}` : ""}`,
     await audit(`[${name}] star payment #${p.id} from ${entry.fromId}: ${p.stars} stars, ${p.amount ?? "?"} → ${p.status}`);
     const enough = p.amount != null && p.amount >= p.price;
     await sendTo(entry.fromId, enough
-      ? `🧾 Chekingiz qabul qilindi: ${p.stars} ⭐ (${sum(p.price)}). To'lov tasdiqlanishi bilan yulduzchalar hisobingizga tushadi — xabar beraman.`
-      : "🧾 Chekingiz adminga yuborildi. Ko'rib chiqib, natijasini yozaman.");
+      ? `🧾 Chekingiz qabul qilindi: ${p.stars} ⭐ (${sum(p.price)}). To'lov tasdiqlanishi bilan yulduzchalar hisobingizga tushadi — xabar beraman.${oddNote(p)}`
+      : `🧾 Chekingiz adminga yuborildi. Ko'rib chiqib, natijasini yozaman.${oddNote(p)}`);
     await notices(); // egasiga darhol
   }
+  // Nostandart summa: foydalanuvchiga — ortiqchasi qaytarilishi / kam to'langani (2026-12-13, Azimjon)
+  const oddNote = (p) =>
+    p.over > 0 ? `\n\n⚠️ Siz narxdan ${sum(p.over)} ko'p to'ladingiz. Ortiqchasini qaytarib beramiz, lekin bu biroz vaqt oladi.`
+    : p.short > 0 ? `\n\n⚠️ Siz narxdan ${sum(p.short)} kam to'ladingiz (narxi ${sum(p.price)}). Admin ko'rib chiqadi: yetmaganini to'laysiz yoki pulingiz qaytariladi — bu biroz vaqt oladi.`
+    : "";
   const botName = () => (store?.getSetting?.("bot_username") ?? "Yuk_Ekspert_agent").replace(/^@/, "");
   const envRefs = () => String(process.env.REQUIRED_CHATS ?? "").split(",").map((s) => s.trim()).filter((s) => s && !/^(0|off|false)$/i.test(s));
   const checkMember = (chatId) => memberCheck({ token: process.env.BOT_TOKEN?.trim(), refs: store?.requiredChatRefs?.(envRefs()) ?? envRefs(), chatId });
@@ -1095,6 +1102,8 @@ To'lov: ${settings.payInfo}` : ""}`,
           const told = await toOwner([
             head, state,
             facts || null,
+            p.over > 0 ? `⚠️ NOSTANDART SUMMA: ${sum(p.over)} ORTIQCHA to'langan. Bank bu to'lovni o'zi tasdiqlamaydi. Pul tushgan bo'lsa — tasdiqlang va ${sum(p.over)} ni qaytarib bering.` : null,
+            p.short > 0 ? `⚠️ NOSTANDART SUMMA: ${sum(p.short)} KAM to'langan. Pul tushgan bo'lsa — yetmaganini so'rang yoki rad etib, ${sum(p.amount)} ni qaytarib bering.` : null,
             p.note ? `Yordamchi: ${p.note}` : null,
             "",
             "Bank hisobingizda shu vaqtda shu summa tushganini tekshiring.",
@@ -1105,6 +1114,9 @@ To'lov: ${settings.payInfo}` : ""}`,
             p.receipt ? "Chek rasmi — pastda 👇" : null,
           ].filter((line) => line !== null).join("\n"));
           if (!told) continue; // egasiga yetmadi — «aytildi» deb belgilanmaydi, keyingi tekshiruvda qayta yuboriladi
+          // Foydalanuvchiga yumshoq xabar (2026-12-13, Azimjon): chek o'zi tasdiqlanmadi — admin qo'lda ko'radi. «Soxta» deyilmaydi:
+          // chek to'g'ri bo'lishi ham mumkin. Faqat bank kuzatuvi yoqiq bo'lganda (aks holda hamma chek baribir adminga boradi)
+          if (bankOn && p.status === "asked") await sendTo(p.chatId, "⏳ Chekingiz avtomatik tasdiqlanmadi, shuning uchun adminga qo'lda tekshirish uchun yuborildi. Bu chekingizda xato bor degani emas — ba'zan bank xabari kechikadi. Biroz kutib turing, natijasini shu yerga yozaman.");
           if (p.receipt) {
             const peer = await peerOf(owner);
             if (peer) await client.sendFile(peer, { file: path.resolve(root, p.receipt), caption: `Chek — to'lov #${p.id}` }).catch((e) => console.error(`Chek yuborilmadi: ${e.message}`));
@@ -1115,12 +1127,12 @@ To'lov: ${settings.payInfo}` : ""}`,
             await toOwner(`🏦 To'lov #${p.id} — ${who(p)} (id ${p.chatId}): ${p.stars != null ? label : `${label} ${p.days} kunga`}, ${paid}. Kartangizga shu pul tushgani bank xabari bilan tasdiqlandi${income ? ` (${sum(income.amount)}, ${new Date(income.paidAt).toLocaleString("ru-RU", { timeZone: "Asia/Tashkent", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}${income.via ? `, ${income.via}` : ""})` : ""} — ${p.stars != null ? "yulduzchalar hisobiga tushdi" : "obuna yoqildi"}, sizdan hech narsa kerak emas.`);
           }
           if (p.stars != null) {
-            await sendTo(p.chatId, `✅ To'lovingiz tasdiqlandi. ${p.stars} ⭐ hisobingizga tushdi — balansingiz: ${store.starBalance?.(p.chatId) ?? p.stars} ⭐. Obuna olish yoki sovg'a qilish: @${botName()} da /yulduz. Rahmat!`);
+            await sendTo(p.chatId, `✅ To'lovingiz tasdiqlandi. ${p.stars} ⭐ hisobingizga tushdi — balansingiz: ${store.starBalance?.(p.chatId) ?? p.stars} ⭐. Obuna olish yoki sovg'a qilish: @${botName()} da /yulduz. Rahmat!${p.over > 0 ? `\nOrtiqcha to'langan ${sum(p.over)} qaytarib beriladi — biroz vaqt oladi.` : ""}`);
             store.markPaymentNotified(p.id, p.status);
             continue;
           }
           const until = paidEnd(userOf(p.chatId), p.plan);
-          await sendTo(p.chatId, `✅ To'lovingiz tasdiqlandi. ${label} obunangiz${until ? ` ${dayText(until)} gacha` : ""} amal qiladi. Rahmat!`);
+          await sendTo(p.chatId, `✅ To'lovingiz tasdiqlandi. ${label} obunangiz${until ? ` ${dayText(until)} gacha` : ""} amal qiladi. Rahmat!${p.over > 0 ? `\nOrtiqcha to'langan ${sum(p.over)} qaytarib beriladi — biroz vaqt oladi.` : ""}`);
         } else if (p.status === "rejected") {
           const banned = Boolean(store.banOf?.(userOf(p.chatId) ?? { chatId: p.chatId }));
           await sendTo(p.chatId, banned
