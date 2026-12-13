@@ -141,7 +141,8 @@ export function PaymentsPage() {
             <Tabs label="Tur" value={kind} onChange={setKind} tabs={KIND_TABS.map(([id, label, test]) => ({ id, label, count: items.filter(test).length }))} />
           </div>
           <Async state={payments}>
-            {shown.length > 0 ? (
+            {() =>
+              shown.length > 0 ? (
               <ul className="payments">
                 {shown.map((p) => (
                   <PaymentRow key={`${p.id}:${p.status}`} payment={p} onChanged={() => payments.reload()} />
@@ -149,7 +150,8 @@ export function PaymentsPage() {
               </ul>
             ) : (
               <Empty>{items.length ? "Bu filtrda to'lov yo'q." : "Hali to'lov yo'q."}</Empty>
-            )}
+              )
+            }
           </Async>
         </Card>
       </div>
