@@ -160,7 +160,9 @@ export function mainMenu(driver, miniappUrl, scope = null, { admin = false, toke
   // «➕ Guruh qo'shish» (Azimjon, 2026-11-10: raqam ulashgandan keyin paydo bo'lsin — ishonchlilik uchun, yangi tugmaga
   // joy ochmasdan). Raqamni almashtirish — /raqam
   // 2026-12-13 (Azimjon): «➕ Guruh qo'shish» menyudan olindi (/guruh_qoshish va eski menyu tugmasi ishlayveradi) — o'rnida «⭐ Yulduzlarim»
-  if (driver.phone) keyboard.text(MENU.stars).row();
+  // Tugma Mini App'ning «⭐ Yulduzlarim» bo'limini ochadi (Azimjon, 2026-12-13); manzil yo'q bo'lsa — oddiy tugma (/yulduz)
+  const starsUrl = miniAppUrl(miniappUrl, null, scope, { view: "yulduz", role, token });
+  if (driver.phone) (starsUrl ? keyboard.webApp(MENU.stars, starsUrl) : keyboard.text(MENU.stars)).row();
   else keyboard.text(MENU.phone).row();
   settingsButton(keyboard.text(MENU.help));
   // Rejim tugmalari: birinchi qatorda bo'lmaganlari — shu yerda, ikkitadan
