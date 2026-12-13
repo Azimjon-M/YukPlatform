@@ -3,7 +3,7 @@
 // uchun «begona yulduz» faqat star_tx ga qo'shilgan qator bo'la oladi. Bu yerda har bir qator O'Z ASOSI bilan
 // solishtiriladi: naqd → tasdiqlangan to'lov, promokod → faollashtirish yozuvi, taklif → hisobga olingan do'st,
 // missiya → bajarilgan missiya, kod → star_gifts. Asosi topilmagan qator — muammo (egasiga xabar beriladi).
-import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync, statfsSync } from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
@@ -132,8 +132,23 @@ const BACKUP_NAME = /^yuk-muhim-(\d{4}-\d{2}-\d{2})\.db$/;
 
 // file — jonli baza; dir — zaxira papkasi; keep — nechta kunlik nusxa saqlanadi; secretFile — shifr kaliti (usiz parollar
 // va AI kalitlari o'qilmaydi) ham yoniga ko'chiriladi. → { at, file, bytes, tables, rows, kept } (xato — throw)
-export function backupCritical({ file, dir, now = Date.now(), keep = 14, secretFile = null, tables = BACKUP_TABLES }) {
+// Disk to'lib qolmasligi uchun (Azimjon, 2026-12-13: «cheksiz yig'ilib xotirani to'ldirib qo'ymasin»):
+//  • kuniga BITTA fayl (nomi — kun; shu kuni qayta olinsa ustidan yoziladi), eng ko'pi `keep` ta;
+//  • papkadagi nusxalar jami `maxBytes` dan oshmaydi — oshsa eng eskisidan o'chiriladi (eng yangisi doim qoladi);
+//  • diskda `minFreeBytes` dan kam joy bo'lsa — nusxa OLINMAYDI (xato; eski nusxalar joyida qoladi);
+//  • uzilib qolgan urinishning yarim fayllari (*.tmp, *-journal) har safar tozalanadi.
+export function backupCritical({ file, dir, now = Date.now(), keep = 14, secretFile = null, tables = BACKUP_TABLES, maxBytes = 300 * 1024 * 1024, minFreeBytes = 1024 * 1024 * 1024, freeBytes = null }) {
   mkdirSync(dir, { recursive: true, mode: 0o700 });
+  for (const f of readdirSync(dir)) if (/\.tmp(-journal|-wal|-shm)?$/.test(f)) rmSync(path.join(dir, f), { force: true });
+  const free = freeBytes ?? (() => {
+    try {
+      const s = statfsSync(dir);
+      return Number(s.bavail) * Number(s.bsize);
+    } catch {
+      return Infinity; // o'lchab bo'lmadi — nusxa olinaveradi
+    }
+  })();
+  if (free < minFreeBytes) throw new Error(`diskda joy kam (${Math.round(free / 1024 / 1024)} MB bo'sh) — zaxira nusxa olinmadi`);
   const day = new Date(now + 5 * 60 * 60 * 1000).toISOString().slice(0, 10); // Toshkent kuni
   const target = path.join(dir, `yuk-muhim-${day}.db`);
   const tmp = `${target}.tmp`;
@@ -167,7 +182,16 @@ export function backupCritical({ file, dir, now = Date.now(), keep = 14, secretF
     copyFileSync(secretFile, path.join(dir, "secret.key"));
     chmodSync(path.join(dir, "secret.key"), 0o600);
   }
-  const old = readdirSync(dir).filter((f) => BACKUP_NAME.test(f)).sort().reverse();
-  for (const f of old.slice(keep)) rmSync(path.join(dir, f), { force: true });
-  return { at: now, file: target, bytes: statSync(target).size, tables: Object.keys(counts).length, rows: Object.values(counts).reduce((a, b) => a + b, 0), counts, kept: Math.min(old.length, keep) };
+  const old = readdirSync(dir).filter((f) => BACKUP_NAME.test(f)).sort().reverse(); // eng yangisi birinchi
+  let kept = 0;
+  let total = 0;
+  for (const f of old) {
+    const size = statSync(path.join(dir, f)).size;
+    if (kept >= 1 && (kept >= keep || total + size > maxBytes)) rmSync(path.join(dir, f), { force: true });
+    else {
+      kept += 1;
+      total += size;
+    }
+  }
+  return { at: now, file: target, bytes: statSync(target).size, tables: Object.keys(counts).length, rows: Object.values(counts).reduce((a, b) => a + b, 0), counts, kept, totalBytes: total };
 }

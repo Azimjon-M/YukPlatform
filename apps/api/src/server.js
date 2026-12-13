@@ -77,7 +77,7 @@ function backupIfDue() {
     if (last?.at && Date.now() - last.at < BACKUP_EVERY_MS) return;
     const r = backupCritical({ file: DEFAULT_DB_FILE, dir: BACKUP_DIR, secretFile: SECRET_FILE });
     store.setSetting("backup_watch", "1"); // birinchi nusxa olindi — endi Sarvar nusxa kechiksa ogohlantiradi
-    store.setSetting("backup_last", JSON.stringify({ at: r.at, file: path.basename(r.file), bytes: r.bytes, tables: r.tables, rows: r.rows, kept: r.kept }));
+    store.setSetting("backup_last", JSON.stringify({ at: r.at, file: path.basename(r.file), bytes: r.bytes, tables: r.tables, rows: r.rows, kept: r.kept, totalBytes: r.totalBytes }));
     log(`💾 Zaxira nusxa: ${path.basename(r.file)} — ${r.tables} ta jadval, ${r.rows} qator, ${(r.bytes / 1024 / 1024).toFixed(1)} MB (${r.kept} ta nusxa saqlanmoqda)`);
   } catch (error) {
     store.setSetting("backup_error", JSON.stringify({ at: Date.now(), text: String(error.message).slice(0, 300) }));

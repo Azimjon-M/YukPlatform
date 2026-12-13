@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readdirSync, rmSync, statSync } from "node:fs";
+import { mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -60,7 +60,18 @@ test("zaxira nusxa: muhim jadvallar alohida faylga ko'chadi, eski nusxalar tozal
     const files = readdirSync(out).sort();
     assert.deepEqual(files, ["yuk-muhim-2026-12-02.db", "yuk-muhim-2026-12-03.db", "yuk-muhim-2026-12-04.db"]);
     assert.equal(statSync(path.join(out, files[0])).mode & 0o777, 0o600);
-    const copy = new DatabaseSync(path.join(out, files[2]), { readOnly: true });
+    // Shu kuni qayta olinsa — yangi fayl qo'shilmaydi (ustidan yoziladi); yarim qolgan fayllar tozalanadi
+    writeFileSync(path.join(out, "yuk-muhim-2026-11-01.db.tmp"), "yarim");
+    const again = backupCritical({ file: path.join(dir, "src.db"), dir: out, now: now - DAY, keep: 3 });
+    assert.equal(again.kept, 3);
+    assert.deepEqual(readdirSync(out).sort(), files);
+    // Hajm chegarasi: jami maxBytes dan oshsa eskilari o'chadi, eng yangisi doim qoladi
+    const tight = backupCritical({ file: path.join(dir, "src.db"), dir: out, now: now - DAY, keep: 3, maxBytes: 1 });
+    assert.deepEqual([tight.kept, readdirSync(out)], [1, ["yuk-muhim-2026-12-04.db"]]);
+    // Diskda joy kam — nusxa olinmaydi, mavjud nusxa joyida qoladi, yarim fayl qolmaydi
+    assert.throws(() => backupCritical({ file: path.join(dir, "src.db"), dir: out, now, freeBytes: 10 }), /joy kam/);
+    assert.deepEqual(readdirSync(out), ["yuk-muhim-2026-12-04.db"]);
+    const copy = new DatabaseSync(path.join(out, "yuk-muhim-2026-12-04.db"), { readOnly: true });
     assert.deepEqual(copy.prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").all().map((r) => r.name), ["drivers", "star_tx"]);
     assert.equal(copy.prepare("SELECT name FROM drivers WHERE chat_id = 2").get().name, "B");
     copy.close();
