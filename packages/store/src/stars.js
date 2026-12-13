@@ -576,13 +576,13 @@ export function createStarQueries(db, now) {
           db.prepare("UPDATE star_gifts SET to_id = ?, used_at = ? WHERE code = ?").run(chatId, time, code);
           tx(chatId, g.stars, "receive", code);
           news(g.from_id, { type: "used", plan: g.plan, days: 0, stars: g.stars, by: nameOf(userRow(chatId)) });
-          return { ok: true, stars: g.stars, balance: balance(chatId), from: nameOf(userRow(g.from_id)), starCode: true };
+          return { ok: true, stars: g.stars, balance: balance(chatId), from: nameOf(userRow(g.from_id)), fromUsername: userRow(g.from_id)?.username ?? null, starCode: true };
         }
         const made = grant(chatId, g.plan, g.days, time);
         if (made.error) return { ok: false, error: made.error };
         db.prepare("UPDATE star_gifts SET to_id = ?, used_at = ? WHERE code = ?").run(chatId, time, code);
         news(g.from_id, { type: "used", plan: g.plan, days: g.days, by: nameOf(userRow(chatId)) });
-        return { ok: true, ...made, from: nameOf(userRow(g.from_id)) };
+        return { ok: true, ...made, from: nameOf(userRow(g.from_id)), fromUsername: userRow(g.from_id)?.username ?? null };
       });
     },
 

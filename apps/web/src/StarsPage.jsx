@@ -22,12 +22,61 @@ function Wait({ text }) {
   );
 }
 
+// Sovg'a olinganda chiqadigan tabrik oynasi (Azimjon, 2026-12-13: «modalga o'xshash animatsiya … kimdan, nima qabul qildingiz»).
+// prize — store.redeemStarGift javobi: { stars, balance, from, fromUsername, starCode?, promo? } yoki { plan, days, until, from, fromUsername }
+export function GiftModal({ prize, onClose }) {
+  if (!prize) return null;
+  const isStars = prize.stars > 0;
+  const who = prize.promo ? null : prize.from;
+  const user = prize.fromUsername && who !== `@${prize.fromUsername}` ? `@${prize.fromUsername}` : null;
+  const until = prize.until ? new Date(prize.until).toLocaleDateString("uz-UZ", { day: "numeric", month: "long", year: "numeric" }) : null;
+  return (
+    <div className="gift-modal" role="dialog" aria-modal="true" aria-label="Sovg'a qabul qilindi" onClick={onClose}>
+      <div className="gift-card" onClick={(e) => e.stopPropagation()}>
+        <div className="gift-burst" aria-hidden="true">
+          {Array.from({ length: 12 }, (_, i) => (
+            <span key={i} style={{ "--i": i }}>
+              {isStars ? "⭐" : i % 2 ? "✨" : "🎉"}
+            </span>
+          ))}
+        </div>
+        <div className="gift-icon" aria-hidden="true">
+          🎁
+        </div>
+        <h3>Tabriklaymiz!</h3>
+        <p className="gift-from">
+          {prize.promo ? (
+            <>
+              <b>{prize.promo}</b> promokodi qabul qilindi
+            </>
+          ) : who ? (
+            <>
+              <b>{who}</b>
+              {user && <span> ({user})</span>} sizga sovg'a yubordi
+            </>
+          ) : (
+            "Sizga sovg'a yuborildi"
+          )}
+        </p>
+        <p className="gift-what">{isStars ? `+${prize.stars} ⭐` : `${prize.plan === "max" ? "💎 Max" : "⭐ Pro"} · ${prize.days} kun`}</p>
+        <p className="hint">
+          {isStars ? `Yulduzlar hisobingizga tushdi. Balansingiz: ${prize.balance} ⭐` : until ? `Obunangiz ${until} gacha yoqildi.` : "Obunangiz yoqildi."}
+        </p>
+        <button type="button" className="primary gift-ok" onClick={onClose}>
+          Zo'r, rahmat!
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export function StarsPage({ stars, setStars, focus, onMe }) {
   const [gift, setGift] = useState(null); // sovg'a qilinayotgan taklif
   const [code, setCode] = useState("");
   const [sendAmount, setSendAmount] = useState("");
   const [busy, setBusy] = useState(null); // ishlayotgan amal kaliti ("send", "kod", "gift", "buy:pro:week", "cancel:KOD") | null — tugmada loader
   const [note, setNote] = useState(null); // { ok, text }
+  const [prize, setPrize] = useState(null); // hozirgina olingan sovg'a (redeem javobi) — tabrik oynasida ko'rsatiladi
   const [copied, setCopied] = useState(null);
   useEffect(() => {
     // Effekt hech narsa qaytarmasin: Telegram Android'da window.scrollTo qiymat qaytaradi — React uni «tozalash
@@ -87,7 +136,10 @@ export function StarsPage({ stars, setStars, focus, onMe }) {
     event.preventDefault();
     if (!code.trim()) return;
     const got = await run(() => redeemStarCode(code), (r) => r.stars ? `🎁 ${r.starCode ? "Kod" : "Promokod"} qabul qilindi: +${r.stars} ⭐${r.from ? ` (${r.from} dan)` : ""}` : `🎁 Sovg'a qabul qilindi — ${r.plan === "max" ? "Max" : "Pro"} (${r.days} kun)${r.from ? `, ${r.from} dan` : ""}.`, "kod", "kod");
-    if (got) setCode("");
+    if (got) {
+      setCode("");
+      setPrize(got); // tabrik oynasi (GiftModal)
+    }
   }
   async function cancel(g) {
     if (!(await confirmAction("Kodni bekor qilasizmi? Yulduzlar qaytadi."))) return;
@@ -136,6 +188,7 @@ export function StarsPage({ stars, setStars, focus, onMe }) {
 
   return (
     <>
+      <GiftModal prize={prize} onClose={() => setPrize(null)} />
       {/* Balans bu yerda ko'rsatilmaydi — o'ng tepada doim turadi (Azimjon, 2026-12-12). Faqat yangi mukofot xabari qoladi. */}
       {(stars.earned ?? []).length > 0 && (
         <div className="star-hero">
