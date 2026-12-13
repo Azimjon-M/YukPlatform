@@ -68,8 +68,8 @@ ${headTags({ title, description, path, site, jsonLd: [crumbsLd(base, trail), ...
 <body>
 <div class="wrap">
   <header class="top">
-    <a class="logo" href="/">🚛 Yuk Ekspert</a>
-    <nav><a href="/yuk-elonlari">Yuk e'lonlari</a><a class="hide" href="/yuk-berish">Yuk berish</a><a class="hide" href="/logistika">Logistika</a><a href="/?web=1">Kirish</a></nav>
+    <a class="logo" href="/">Yuk Ekspert</a>
+    <nav><a href="/yuk-elonlari">Yuk e'lonlari</a><a class="hide" href="/yuk-berish">Yuk berish</a><a class="hide" href="/logistika">Logistika</a><a class="in" href="/?web=1">Kirish</a></nav>
   </header>
   <main class="page">
     <p class="crumbs">${trail.map(([name, href], i) => (i === trail.length - 1 ? esc(name) : `<a href="${href}">${esc(name)}</a>`)).join(" › ")}</p>

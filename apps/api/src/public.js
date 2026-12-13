@@ -1811,6 +1811,8 @@ export function createPublicApp({ store, env = process.env, sessions, calls = nu
         apk: siteApk(),
         site,
         regions: REGION_PAGES,
+        // ⭐ Yulduz bo'limi: narxlar va mukofotlar boshqaruv markazidagi sozlamadan
+        stars: store.starOffers ? { offers: store.starOffers(), cash: store.starCash?.() ?? null, invite: store.inviteSettings?.() ?? null, sendMin: 10 } : null,
       }),
     );
   });
