@@ -1495,50 +1495,80 @@ path.route-dot.start {
 }
 
 /* Account → «⭐ Yulduzlar» (StarsCard.jsx) */
-/* Yulduzga obuna taklifi — kartochka: tepada nom va narx, ostida ikki teng tugma (Azimjon, 2026-12-13:
-   «description bir qatorda, tugmalar pastki qatorda» — avval uzun nomda tugmalar pastga sinib, xunuk turardi) */
-.star-offer {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin-bottom: 10px;
-  padding: 12px;
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  background: color-mix(in srgb, var(--accent) 4%, var(--card));
-}
-.star-offer:last-of-type {
-  margin-bottom: 0;
-}
-.star-offer-head {
+/* Yulduzga obuna — ixcham tanlov: har obuna bir qator (nom + muddat tugmachalari), ostida tanlangani uchun bitta
+   «Olish / Sovg'a» qatori (Azimjon, 2026-12-13: kartochkalar bo'yi juda uzun edi) */
+.star-pick-row {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 10px;
+  margin-top: 10px;
+}
+.star-pick-plan {
+  flex: 0 0 64px;
   font-size: 15px;
 }
-.star-offer-price {
-  flex: none;
-  padding: 3px 10px;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--accent) 14%, transparent);
-  color: var(--accent);
-  font-weight: 700;
-  white-space: nowrap;
+.star-pick-chips {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
 }
-.star-offer-lack {
-  margin: -4px 0 0;
+.star-chip {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  min-height: 0;
+  margin: 0;
+  padding: 7px 4px;
+  border: 1.5px solid var(--line);
+  border-radius: 12px;
+  background: var(--card);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.2;
+  cursor: pointer;
+}
+.star-chip small {
+  color: var(--hint);
+  font-size: 12px;
+  font-weight: 500;
+}
+.star-chip.lack {
+  opacity: 0.55;
+}
+.star-chip.on {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, var(--card));
+  color: var(--accent);
+  opacity: 1;
+}
+.star-chip.on small {
+  color: var(--accent);
+}
+.star-pick-go {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.star-pick-sum {
+  margin: 0 0 8px;
+  font-size: 15px;
 }
 .star-offer-actions {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 8px;
 }
-.star-offer-actions .secondary {
+.star-offer-actions .secondary,
+.star-offer-actions .primary {
   width: 100%;
-  min-height: 40px;
+  min-height: 42px;
   margin: 0;
 }
+.star-offer-actions .primary:disabled,
 .star-offer-actions .secondary:disabled {
   opacity: 0.45;
   cursor: default;

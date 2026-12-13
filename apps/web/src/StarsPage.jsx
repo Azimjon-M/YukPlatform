@@ -70,8 +70,12 @@ export function GiftModal({ prize, onClose }) {
   );
 }
 
+const PLAN_NAME = { pro: "⭐ Pro", max: "💎 Max" };
+const PERIOD_NAME = { week: "1 hafta", month: "1 oy", year: "1 yil" };
+
 export function StarsPage({ stars, setStars, focus, onMe }) {
   const [gift, setGift] = useState(null); // sovg'a qilinayotgan taklif
+  const [pick, setPick] = useState(null); // tanlangan taklif kaliti "pro:month" (bo'sh — birinchi yetadigani)
   const [code, setCode] = useState("");
   const [sendAmount, setSendAmount] = useState("");
   const [busy, setBusy] = useState(null); // ishlayotgan amal kaliti ("send", "kod", "gift", "buy:pro:week", "cancel:KOD") | null — tugmada loader
@@ -183,6 +187,11 @@ export function StarsPage({ stars, setStars, focus, onMe }) {
             </div>
           </div>
   );
+  // Tanlangan taklif: o'zi bosgani; bo'lmasa — yulduzi yetadigan birinchisi, u ham bo'lmasa — birinchi taklif
+  const offerKey = (x) => `${x.plan}:${x.period}`;
+  const picked = stars.offers.find((x) => offerKey(x) === pick) ?? stars.offers.find((x) => stars.balance >= x.stars) ?? stars.offers[0] ?? null;
+  const pickLack = picked ? picked.stars - stars.balance : 0;
+  const offerPlans = [...new Set(stars.offers.map((x) => x.plan))];
   const missions = stars.missions ?? [];
   const noteAt = (at) => note?.at === at && <p className={note.ok ? "hint star-note" : "hint star-note star-error"}>{note.text}</p>;
 
@@ -225,26 +234,47 @@ export function StarsPage({ stars, setStars, focus, onMe }) {
       )}
 
       <Section id="yulduz-xarid" title="🛒 Yulduzga obuna" hint={stars.offers.length ? "Obunani o'zingizga olasiz yoki do'stingizga sovg'a qilasiz." : "Yulduzga obuna almashtirish hozircha yoqilmagan — yig'ib turing."}>
-        {stars.offers.map((o) => {
-          const lack = stars.balance < o.stars;
-          return (
-            <div className="star-offer" key={`${o.plan}:${o.period}`}>
-              <span className="star-offer-head">
-                <b>{offerName(o)}</b>
-                <span className="star-offer-price">{o.stars} ⭐</span>
-              </span>
-              {lack && <small className="hint star-offer-lack">Yana {o.stars - stars.balance} ⭐ kerak</small>}
-              <span className="star-offer-actions">
-                <button type="button" className="secondary plan-action" disabled={busy || lack} onClick={() => buy(o)}>
-                  {busy === `buy:${o.plan}:${o.period}` ? <Wait text="Olinyapti…" /> : "Olish"}
-                </button>
-                <button type="button" className="secondary plan-action" disabled={busy || lack} onClick={() => setGift(gift === o ? null : o)}>
-                  🎁 Sovg'a
-                </button>
-              </span>
+        {/* Ixcham tanlov (Azimjon, 2026-12-13: «bo'yi juda ko'p — minimallashtir»): har obuna bir qator, muddatlar — tugmachalar;
+            tanlangani ostida bitta «Olish / Sovg'a» qatori */}
+        {offerPlans.map((plan) => (
+          <div className="star-pick-row" key={plan}>
+            <b className="star-pick-plan">{PLAN_NAME[plan] ?? plan}</b>
+            <div className="star-pick-chips">
+              {stars.offers
+                .filter((o) => o.plan === plan)
+                .map((o) => (
+                  <button
+                    key={o.period}
+                    type="button"
+                    className={`star-chip${picked === o ? " on" : ""}${stars.balance < o.stars ? " lack" : ""}`}
+                    aria-pressed={picked === o}
+                    onClick={() => {
+                      setPick(offerKey(o));
+                      setGift(null);
+                    }}
+                  >
+                    <span>{PERIOD_NAME[o.period] ?? `${o.days} kun`}</span>
+                    <small>{o.stars} ⭐</small>
+                  </button>
+                ))}
             </div>
-          );
-        })}
+          </div>
+        ))}
+        {picked && (
+          <div className="star-pick-go">
+            <p className="star-pick-sum">
+              <b>{offerName(picked)}</b> · {picked.stars} ⭐{pickLack > 0 && <small className="hint"> — yana {pickLack} ⭐ kerak</small>}
+            </p>
+            <span className="star-offer-actions">
+              <button type="button" className="primary star-go" disabled={busy || pickLack > 0} onClick={() => buy(picked)}>
+                {busy === `buy:${picked.plan}:${picked.period}` ? <Wait text="Olinyapti…" /> : "Olish"}
+              </button>
+              <button type="button" className="secondary plan-action" disabled={busy || pickLack > 0} onClick={() => setGift(gift ? null : picked)}>
+                🎁 Sovg'a
+              </button>
+            </span>
+          </div>
+        )}
         {gift && (
           <div className="plan-box">
             <p className="hint">
