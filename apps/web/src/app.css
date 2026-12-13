@@ -1713,3 +1713,23 @@ a.star-mission-side {
 .star-ctrl + .account-actions {
   margin-top: 12px;
 }
+
+/* Tugma ichidagi loader (Yulduzlarim: kod yaratish, sovg'ani olish, bekor qilish — server javobini kutayotganda) */
+.btn-wait {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+.btn-wait .spin {
+  width: 15px;
+  height: 15px;
+  flex: none;
+}
+button.primary .btn-wait .spin {
+  border-color: rgba(255, 255, 255, 0.45);
+  border-top-color: #fff;
+}
+.plan-box > .hint + .account-actions {
+  margin-top: 10px;
+}

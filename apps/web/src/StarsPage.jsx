@@ -12,12 +12,21 @@ import { historyLine, offerName, buyAmounts, buyBlockText, buyUrl, sumText } fro
 
 export const EARN_ID = "yulduz-yigish";
 
+// Tugma ichidagi loader: amal ketayotganda aylanuvchi belgi va matn (Azimjon, 2026-12-13: «qotib qolmasdan loader qo'shsak»)
+function Wait({ text }) {
+  return (
+    <span className="btn-wait" role="status">
+      <span className="spin" />
+      {text}
+    </span>
+  );
+}
+
 export function StarsPage({ stars, setStars, focus, onMe }) {
   const [gift, setGift] = useState(null); // sovg'a qilinayotgan taklif
-  const [to, setTo] = useState("");
   const [code, setCode] = useState("");
   const [sendAmount, setSendAmount] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState(null); // ishlayotgan amal kaliti ("send", "kod", "gift", "buy:pro:week", "cancel:KOD") | null — tugmada loader
   const [note, setNote] = useState(null); // { ok, text }
   const [copied, setCopied] = useState(null);
   useEffect(() => {
@@ -38,9 +47,9 @@ export function StarsPage({ stars, setStars, focus, onMe }) {
   }, [focus]);
 
   // at — natija xabari qaysi bo'limda chiqadi: "obuna" | "kod" | "jonat"
-  async function run(work, done, at = "obuna") {
+  async function run(work, done, at = "obuna", key = at) {
     if (busy) return;
-    setBusy(true);
+    setBusy(key);
     setNote(null);
     try {
       const answer = await work();
@@ -51,23 +60,17 @@ export function StarsPage({ stars, setStars, focus, onMe }) {
     } catch (error) {
       setNote({ ok: false, text: error.message, at });
     } finally {
-      setBusy(false);
+      setBusy(null);
     }
   }
   async function buy(offer) {
     if (!(await confirmAction(`${offerName(offer)} — ${offer.stars} ⭐. Olasizmi?`))) return;
-    await run(() => buyWithStars(offer.plan, offer.period), (r) => `✅ ${offerName(offer)} yoqildi. Qoldi: ${r.balance} ⭐`);
+    await run(() => buyWithStars(offer.plan, offer.period), (r) => `✅ ${offerName(offer)} yoqildi. Qoldi: ${r.balance} ⭐`, "obuna", `buy:${offer.plan}:${offer.period}`);
   }
+  // Obunani sovg'a qilish — faqat kod orqali (Azimjon, 2026-12-13: «@username va telefon joyini olib tashla, faqat kod yaratish qolsin»)
   async function sendGift() {
-    const target = to.trim();
-    const made = await run(
-      () => giftWithStars(gift.plan, gift.period, target),
-      (r) => (r.code ? "🎁 Sovg'a kodi tayyor — pastda. Do'stingizga yuboring." : `✅ ${r.to ?? "Do'stingiz"}ga ${offerName(gift)} sovg'a qilindi.`),
-    );
-    if (made) {
-      setGift(null);
-      setTo("");
-    }
+    const made = await run(() => giftWithStars(gift.plan, gift.period), () => "🎁 Sovg'a kodi tayyor. Do'stingizga yuboring.", "obuna", "gift");
+    if (made) setGift(null);
   }
   // Yulduzning o'zini boshqa foydalanuvchiga jo'natish (kamida 10 ⭐; qabul qiluvchi bizda ro'yxatda bo'lishi kerak)
   const sendMin = stars.send?.min ?? 10;
@@ -77,18 +80,18 @@ export function StarsPage({ stars, setStars, focus, onMe }) {
     const amount = Math.round(Number(sendAmount));
     if (!(amount >= sendMin)) return;
     if (!(await confirmAction(`${amount} ⭐ uchun kod yaratilsinmi? Yulduz hisobingizdan yechiladi; kod ishlatilmasa, bekor qilib qaytarib olasiz.`))) return;
-    const made = await run(() => sendStars(amount), (r) => `✅ ${r.stars} ⭐ lik kod tayyor. Uni do'stingizga yuboring. Qoldi: ${r.balance} ⭐`, "jonat");
+    const made = await run(() => sendStars(amount), (r) => `✅ ${r.stars} ⭐ lik kod tayyor. Uni do'stingizga yuboring. Qoldi: ${r.balance} ⭐`, "jonat", "send");
     if (made) setSendAmount("");
   }
   async function redeem(event) {
     event.preventDefault();
     if (!code.trim()) return;
-    const got = await run(() => redeemStarCode(code), (r) => r.stars ? `🎁 ${r.starCode ? "Kod" : "Promokod"} qabul qilindi: +${r.stars} ⭐${r.from ? ` (${r.from} dan)` : ""}` : `🎁 Sovg'a qabul qilindi — ${r.plan === "max" ? "Max" : "Pro"} (${r.days} kun)${r.from ? `, ${r.from} dan` : ""}.`, "kod");
+    const got = await run(() => redeemStarCode(code), (r) => r.stars ? `🎁 ${r.starCode ? "Kod" : "Promokod"} qabul qilindi: +${r.stars} ⭐${r.from ? ` (${r.from} dan)` : ""}` : `🎁 Sovg'a qabul qilindi — ${r.plan === "max" ? "Max" : "Pro"} (${r.days} kun)${r.from ? `, ${r.from} dan` : ""}.`, "kod", "kod");
     if (got) setCode("");
   }
   async function cancel(g) {
     if (!(await confirmAction("Kodni bekor qilasizmi? Yulduzlar qaytadi."))) return;
-    await run(() => cancelStarGift(g.code), (r) => `↩️ Kod bekor qilindi — ${r.stars} ⭐ qaytarildi.`, g.plan === "stars" ? "jonat" : "obuna");
+    await run(() => cancelStarGift(g.code), (r) => `↩️ Kod bekor qilindi — ${r.stars} ⭐ qaytarildi.`, g.plan === "stars" ? "jonat" : "obuna", `cancel:${g.code}`);
   }
   // «Havolani ochish» missiyasi: havola ochiladi va yulduz beriladi
   async function openMission(m, event) {
@@ -123,7 +126,7 @@ export function StarsPage({ stars, setStars, focus, onMe }) {
                 {copied === g.code ? "✅ Nusxa olindi" : "📋 Nusxa"}
               </button>
               <button type="button" className="secondary" disabled={busy} onClick={() => cancel(g)}>
-                ↩️ Bekor qilish
+                {busy === `cancel:${g.code}` ? <Wait text="Bekor qilinyapti…" /> : "↩️ Bekor qilish"}
               </button>
             </div>
           </div>
@@ -178,7 +181,7 @@ export function StarsPage({ stars, setStars, focus, onMe }) {
               </span>
               <span className="star-offer-actions">
                 <button type="button" className="secondary plan-action" disabled={busy || lack} onClick={() => buy(o)}>
-                  Olish
+                  {busy === `buy:${o.plan}:${o.period}` ? <Wait text="Olinyapti…" /> : "Olish"}
                 </button>
                 <button type="button" className="secondary plan-action" disabled={busy || lack} onClick={() => setGift(gift === o ? null : o)}>
                   🎁 Sovg'a
@@ -190,16 +193,12 @@ export function StarsPage({ stars, setStars, focus, onMe }) {
         {gift && (
           <div className="plan-box">
             <p className="hint">
-              🎁 <b>{offerName(gift)}</b> — kimga? @username yoki telefon raqamini yozing. Bo'sh qoldirsangiz — 16 belgili kod beriladi, uni do'stingizga
-              yuborasiz.
+              🎁 <b>{offerName(gift)}</b> — {gift.stars} ⭐. Bir martalik 16 belgili kod yaratiladi, uni do'stingizga yuborasiz. Kod ishlatilmasa, bekor qilib
+              yulduzni qaytarib olasiz.
             </p>
-            <label className="ctrl star-ctrl">
-              <span className="ctrl-label">Kimga</span>
-              <input value={to} onChange={(e) => setTo(e.target.value)} placeholder="@username yoki telefon" autoCapitalize="none" autoCorrect="off" />
-            </label>
             <div className="account-actions">
               <button type="button" className="secondary plan-action" disabled={busy} onClick={sendGift}>
-                {to.trim() ? "🎁 Sovg'a qilish" : "🔑 Kod olish"}
+                {busy === "gift" ? <Wait text="Kod yaratilyapti…" /> : "🔑 Kod yaratish"}
               </button>
               <button type="button" className="secondary" disabled={busy} onClick={() => setGift(null)}>
                 Bekor qilish
@@ -220,7 +219,7 @@ export function StarsPage({ stars, setStars, focus, onMe }) {
           </label>
           <div className="account-actions">
             <button type="submit" className="secondary plan-action" disabled={busy || !code.trim()}>
-              🎁 Sovg'ani olish
+              {busy === "kod" ? <Wait text="Tekshirilyapti…" /> : "🎁 Sovg'ani olish"}
             </button>
           </div>
         </form>
@@ -266,7 +265,7 @@ export function StarsPage({ stars, setStars, focus, onMe }) {
               <input type="number" inputMode="numeric" min={sendMin} max={stars.balance} value={sendAmount} onChange={(e) => setSendAmount(e.target.value)} placeholder={`masalan: ${sendMin}`} />
             </label>
             <button type="submit" className="primary star-send-btn" disabled={busy || !(Number(sendAmount) >= sendMin) || Number(sendAmount) > stars.balance}>
-              🔑 Kod yaratish
+              {busy === "send" ? <Wait text="Kod yaratilyapti…" /> : "🔑 Kod yaratish"}
             </button>
           </form>
           {open.filter((g) => g.plan === "stars").map(codeBox)}
