@@ -931,7 +931,7 @@ test("/start matni: bot haqida Azimjon matni, keyin menyu; menyuda «Ilovalar» 
   calls.length = 0;
   await command("/start");
   const withPhone = texts(calls).find((t) => /Pastdagi tugmalar/.test(t));
-  assert.match(withPhone, /\n➕ Guruh qo'shish — o'z yuk guruhingiz yoki kanalingizni qo'shing — undagi e'lonlar ham shu yerga keladi\.\n/);
+  assert.match(withPhone, /\n⭐ Yulduzlarim — yulduzlaringiz: obuna olish, sovg'a qilish, do'st taklif qilib ko'paytirish\n/); // 2026-12-13: «➕ Guruh qo'shish» o'rnida
   assert.doesNotMatch(withPhone, /📱 Raqam ulashish/);
   await message(PRIVATE, MENU.myPhone);
   assert.match(texts(calls).at(-1), /Sizning raqamingiz: <b>\+998 90 123 45 67/);

@@ -215,7 +215,7 @@ function helpText(driver) {
         ...(isShipper ? [] : [`${MENU.pause} — yuk kelishini to'xtatish (${MENU.resume} — qayta yoqish)`]),
         roleLine,
         // Yuk beruvchida raqam qatori yo'q (2026-11-27) — raqam e'lon berishda so'raladi
-        ...(isShipper ? [] : [driver.phone ? ADD_GROUP_TEXT : `${MENU.phone} — sizni doim taniymiz, sozlamalar yo'qolmaydi`]),
+        ...(isShipper ? [] : [driver.phone ? `${MENU.stars} — yulduzlaringiz: obuna olish, sovg'a qilish, do'st taklif qilib ko'paytirish` : `${MENU.phone} — sizni doim taniymiz, sozlamalar yo'qolmaydi`]),
         settingsLine,
         ...(mode.sorted ? feedLines : []),
       ]
