@@ -5,19 +5,12 @@ import { useEffect, useState } from "react";
 import { DEFAULT_PLAN_FEATURES, PLANS, PLAN_FEATURES_MAX, planFeatures } from "@yuk/shared";
 import { get, post, put } from "../api.js";
 import { formatDateTime, formatNumber } from "../format.js";
+import { BASE } from "../router.js";
 import { useApi } from "../hooks.js";
 import { PAYMENTS_EVENT } from "../PaymentPrompt.jsx";
-import { Badge, Button, Card, Field, useToast } from "../ui.jsx";
+import { Button, Card, Field, useToast } from "../ui.jsx";
 
-const STATUS = {
-  held: { tone: "info", icon: "⏳", label: "Yoqilgan — tasdiq kutilmoqda" },
-  asked: { tone: "info", icon: "❓", label: "Berilmagan — tasdiq kutilmoqda" },
-  confirmed: { tone: "good", icon: "✓", label: "Tasdiqlangan" },
-  rejected: { tone: "critical", icon: "✖", label: "Rad etilgan" },
-  lapsed: { tone: "critical", icon: "⌛", label: "Muddatida tasdiqlanmadi — qaytarilgan" },
-};
 const planName = (plan) => [PLANS[plan]?.icon, PLANS[plan]?.name ?? plan].filter(Boolean).join(" ");
-const who = (p) => [p.name, p.username ? `@${p.username}` : null].filter(Boolean).join(" ") || `id ${p.chatId}`;
 
 // Narx maydoni: raqam + «so'm», ostida o'qilishi («49 000 so'm» — nol adashmasin; Azimjon, 2026-11-27: «49000 — 49 ming degani bo'ladimi?»)
 function Money({ label, value, onChange, placeholder }) {
@@ -121,86 +114,6 @@ function SettingsForm({ initial, onSaved }) {
   );
 }
 
-function PaymentRow({ payment, onChanged }) {
-  const notify = useToast();
-  const [busy, setBusy] = useState(false);
-  const open = payment.status === "held" || payment.status === "asked" || payment.status === "lapsed";
-  const status = STATUS[payment.status] ?? { tone: "neutral", label: payment.status };
-  async function decide(ok, ban = false) {
-    const reason = ok
-      ? null
-      : window.prompt(ban ? "Pul tushmagan: obuna bekor qilinadi va akkaunt BLOKLANADI. Sabab (foydalanuvchiga yoziladi):" : "Rad etish sababi (foydalanuvchiga yoziladi, ixtiyoriy):", ban ? "to'lov tushmagan" : "");
-    if (!ok && reason === null) return;
-    setBusy(true);
-    try {
-      const result = await post(`/api/payments/${payment.id}/decide`, { ok, ban, reason: reason || null });
-      notify(
-        ok ? "Tasdiqlandi — yordamchi foydalanuvchiga 1 daqiqa ichida yozadi" : ban ? (result.banned ? "Obuna bekor qilindi, akkaunt bloklandi" : "Obuna bekor qilindi (admin — bloklanmadi)") : "Rad etildi — obuna qaytarildi",
-        ok ? "good" : "neutral",
-      );
-      onChanged();
-      window.dispatchEvent(new Event(PAYMENTS_EVENT));
-    } catch (e) {
-      notify(e.message, "critical");
-    } finally {
-      setBusy(false);
-    }
-  }
-  return (
-    <li className="payment-row">
-      <div className="payment-main">
-        <strong>
-          #{payment.id} · {payment.stars != null ? `⭐ ${payment.stars} yulduz` : planName(payment.plan)} · {who(payment)}
-        </strong>
-        <span className="muted small">
-          {payment.amount != null ? `${formatNumber(payment.amount)} so'm` : "summa o'qilmadi"}
-          {payment.price ? ` (narx ${formatNumber(payment.price)})` : ""}
-          {payment.over > 0 ? ` · ⚠️ ${formatNumber(payment.over)} so'm ortiqcha — qaytarish kerak` : ""}
-          {payment.short > 0 ? ` · ⚠️ ${formatNumber(payment.short)} so'm kam` : ""} · {payment.stars != null ? "yulduz xaridi" : `${payment.days} kun`} · {formatDateTime(payment.createdAt)}
-          {payment.status === "held" && payment.holdUntil ? ` · ${formatDateTime(payment.holdUntil)} gacha tasdiqlash kerak` : ""}
-        </span>
-        {(payment.paidAt || payment.txn) && (
-          <span className="small">
-            {payment.paidAt ? `Chekdagi vaqt: ${payment.paidAt}` : ""}
-            {payment.paidAt && payment.txn ? " · " : ""}
-            {payment.txn ? `Tranzaksiya: ${payment.txn}` : ""}
-          </span>
-        )}
-        {payment.promoCode && <span className="muted small">🎟 Promokod: {payment.promoCode}</span>}
-        {payment.note && <span className="muted small">Yordamchi: {payment.note}</span>}
-        {payment.reason && <span className="small text-critical">Sabab: {payment.reason}</span>}
-      </div>
-      <div className="payment-side">
-        <Badge tone={status.tone} icon={status.icon}>
-          {status.label}
-        </Badge>
-        {payment.receipt && (
-          <a className="small" href={`/api/payments/${payment.id}/receipt`} target="_blank" rel="noreferrer">
-            🧾 Chekni ko'rish
-          </a>
-        )}
-        {open && (
-          <div className="confirm">
-            <Button variant="primary" onClick={() => decide(true)} busy={busy}>
-              Tasdiqlash
-            </Button>
-            {payment.status !== "lapsed" && (
-              <Button variant="ghost" className="danger-text" onClick={() => decide(false)} disabled={busy}>
-                Rad etish
-              </Button>
-            )}
-          </div>
-        )}
-        {payment.status !== "rejected" && (
-          <Button variant="ghost" className="danger-text" onClick={() => decide(false, true)} disabled={busy} title="Bank hisobingizda bu to'lov yo'q: obuna bekor qilinadi va akkaunt loyihadan bloklanadi">
-            ⛔ Pul tushmagan — bloklash
-          </Button>
-        )}
-      </div>
-    </li>
-  );
-}
-
 export function PlansCard({ onChanged, collapsible = true }) {
   const settings = useApi(() => get("/api/plan-settings"), []);
   const payments = useApi(() => get("/api/payments"), [], { live: ["drivers"] });
@@ -216,10 +129,6 @@ export function PlansCard({ onChanged, collapsible = true }) {
   const priceLine = settings.data
     ? ["pro", "max"].map((plan) => `${planName(plan)}: ${[settings.data.week?.[plan] ? `${formatNumber(settings.data.week[plan])} so'm / 7 kun` : null, settings.data.prices[plan] ? `${formatNumber(settings.data.prices[plan])} so'm / ${settings.data.days} kun` : null, settings.data.year?.[plan] ? `${formatNumber(settings.data.year[plan])} so'm / 365 kun` : null].filter(Boolean).join(", ") || "narx yo'q"}`).join(" · ")
     : null;
-  const reload = () => {
-    payments.reload();
-    onChanged?.();
-  };
   const hint = waiting ? `${waiting} ta to'lov tasdiq kutmoqda` : unset ? "narx yoki to'lov kartasi kiritilmagan" : `${formatNumber(items.length)} ta to'lov`;
   return (
     <Card
@@ -244,15 +153,11 @@ export function PlansCard({ onChanged, collapsible = true }) {
         </p>
       )}
       {settings.data && <SettingsForm key={JSON.stringify(settings.data)} initial={settings.data} onSaved={() => settings.reload()} />}
-      {items.length > 0 ? (
-        <ul className="payments">
-          {items.map((p) => (
-            <PaymentRow key={`${p.id}:${p.status}`} payment={p} onChanged={reload} />
-          ))}
-        </ul>
-      ) : (
-        <p className="muted small">Hali to'lov yo'q.</p>
-      )}
+      {/* To'lovlar ro'yxati «Tranzaksiyalar» sahifasiga ko'chdi (Azimjon, 2026-12-13: to'lov yulduzga ham tegishli) */}
+      <p className="small">
+        💳 Kelgan to'lovlar va cheklar — <a href={`${BASE}/tranzaksiyalar`}>«Tranzaksiyalar» sahifasida</a>
+        {waiting ? ` (${waiting} tasi tasdiq kutmoqda)` : ""}.
+      </p>
     </Card>
   );
 }

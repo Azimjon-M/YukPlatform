@@ -1118,7 +1118,7 @@ To'lov: ${settings.payInfo}` : ""}`,
             how,
             `Pul tushmagan (aldov) bo'lsa: /tolov ${p.id} ban — ${p.stars != null ? "yulduz berilmaydi" : "obuna bekor"}, akkaunt bloklanadi`,
             "",
-            `Boshqaruv markazida: ${SITE}/admin/obuna`,
+            `Boshqaruv markazida: ${SITE}/admin/tranzaksiyalar`,
             p.receipt ? "Chek rasmi — pastda 👇" : null,
           ].filter((line) => line !== null).join("\n"));
           if (!told) continue; // egasiga yetmadi — «aytildi» deb belgilanmaydi, keyingi tekshiruvda qayta yuboriladi

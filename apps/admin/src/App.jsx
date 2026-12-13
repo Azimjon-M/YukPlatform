@@ -28,6 +28,7 @@ import { RequiredChatsPage } from "./pages/RequiredChatsPage.jsx";
 import { AppPage } from "./pages/AppPage.jsx";
 import { ROUTES, childFor, routeFor } from "./router.js";
 import { PaymentPrompt } from "./PaymentPrompt.jsx";
+import { PaymentsPage } from "./pages/PaymentsPage.jsx";
 import { ToastProvider, useTitle, useToast } from "./ui.jsx";
 
 const PAGES = {
@@ -36,6 +37,7 @@ const PAGES = {
   queue: QueuePage,
   drivers: DriversPage,
   app: AppPage,
+  payments: PaymentsPage,
   plans: PlansPage,
   stars: StarsPage,
   promos: PromosPage,

@@ -1,6 +1,6 @@
 // Tasdiq kutayotgan to'lov — istalgan sahifada o'zi ochiladigan modal (Azimjon, 2026-12-12: «tasdiqlash juda noqulay
 // joylashgan … umumiy dashboardni modalida so'ralsa yaxshi bo'lar edi»). Chek rasmi shu yerda ko'rinadi; qaror ham shu yerda.
-// «Keyinroq» — shu to'lov sahifa yangilanguncha qayta so'ralmaydi (ro'yxatda «Obuna sozlamalari»da turadi).
+// «Keyinroq» — shu to'lov sahifa yangilanguncha qayta so'ralmaydi (ro'yxatda «Tranzaksiyalar» sahifasida turadi; u yerdagi «Ko'rib chiqish» qayta ochadi).
 import { useEffect, useRef, useState } from "react";
 import { PLANS } from "@yuk/shared";
 import { get, post } from "./api.js";
@@ -14,6 +14,8 @@ const sum = (n) => `${formatNumber(n)} so'm`;
 
 // To'lov hal qilindi (modalda yoki ro'yxatda) — to'lov ko'rsatadigan hamma joy shu hodisada darhol qayta yuklaydi
 export const PAYMENTS_EVENT = "yuk:payments";
+// «Tranzaksiyalar» ro'yxatidagi «Ko'rib chiqish»: shu to'lov («Keyinroq» bosilgan bo'lsa ham) oynada birinchi bo'lib ochiladi
+export const PAYMENT_OPEN_EVENT = "yuk:payment-open";
 
 export function PaymentPrompt() {
   const notify = useToast();
@@ -30,8 +32,22 @@ export function PaymentPrompt() {
     return () => window.removeEventListener(PAYMENTS_EVENT, reload);
   }, [payments.reload]);
 
+  const [first, setFirst] = useState(null); // ro'yxatdan «Ko'rib chiqish» bosilgan to'lov — navbatda birinchi
+  useEffect(() => {
+    const open = (event) => {
+      const want = Number(event.detail);
+      setLater((set) => {
+        const next = new Set(set);
+        next.delete(want);
+        return next;
+      });
+      setFirst(want);
+    };
+    window.addEventListener(PAYMENT_OPEN_EVENT, open);
+    return () => window.removeEventListener(PAYMENT_OPEN_EVENT, open);
+  }, []);
   const waiting = (payments.data?.items ?? []).filter((p) => (p.status === "held" || p.status === "asked") && !later.has(p.id));
-  const payment = waiting[0] ?? null;
+  const payment = waiting.find((p) => p.id === first) ?? waiting[0] ?? null;
   const id = payment?.id ?? null;
 
   useEffect(() => {

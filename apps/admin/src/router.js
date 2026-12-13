@@ -18,6 +18,7 @@ export const ROUTES = [
     ],
   },
   { path: "/ilova", id: "app", title: "Ilova" }, // Android ilova foydalanuvchilari va qurilmalari (2026-12-05)
+  { path: "/tranzaksiyalar", id: "payments", title: "Tranzaksiyalar" }, // obuna va yulduz to'lovlari, cheklar (2026-12-13)
   { path: "/obuna", id: "plans", title: "Obuna sozlamalari" },
   { path: "/yulduzchalar", id: "stars", title: "Yulduzlar" }, // missiyalar, yulduz sovg'a qilish, narxlar (2026-12-12)
   { path: "/chegirmalar", id: "promos", title: "Chegirmalar" }, // aksiyalar: rejalashtirilgan xabar, sovg'a obuna, chegirma (2026-12-10)

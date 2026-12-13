@@ -5203,3 +5203,11 @@ form.list-toolbar {
     max-height: 220px;
   }
 }
+
+/* «Tranzaksiyalar»: holat va tur filtrlari */
+.payment-filters {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 12px 0 4px;
+}

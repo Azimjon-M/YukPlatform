@@ -21,6 +21,12 @@ const paths = {
       <path d="M10.5 18.5h3" />
     </>
   ),
+  payments: (
+    <>
+      <path d="M4 7h13l-3-3M20 17H7l3 3" />
+      <path d="M17 7v0M7 17v0" />
+    </>
+  ),
   plans: (
     <>
       <rect x="2.5" y="5" width="19" height="14" rx="2.5" />
