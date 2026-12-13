@@ -5,6 +5,7 @@ import { useRef, useState } from "react";
 import { del, get, patch, post, put } from "../api.js";
 import { formatDateTime, formatNumber } from "../format.js";
 import { useApi } from "../hooks.js";
+import { CopyButton } from "../ErrorScreen.jsx";
 import { Async, Badge, Button, Card, ConfirmDialog, Empty, ExpandRow, Field, PageHeader, useTitle, useToast } from "../ui.jsx";
 
 const TITLE_MAX = 120;
@@ -289,11 +290,13 @@ export function CodeForm({ base, onDone, starsOnly = false }) {
   const [form, setForm] = useState(empty);
   const [pickerKey, setPickerKey] = useState(0); // saqlangach tanlovlar ham tozalanadi
   const [busy, setBusy] = useState(false);
+  const [made, setMade] = useState(null); // hozirgina yaratilgan kod — nusxalash tugmasi bilan ko'rsatiladi (Azimjon, 2026-12-13)
   const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
   async function save(event) {
     event.preventDefault();
     setBusy(true);
     try {
+      const created = form.code;
       await post("/api/promo-codes", {
         code: form.code,
         note: form.note,
@@ -303,6 +306,7 @@ export function CodeForm({ base, onDone, starsOnly = false }) {
         ...(form.kind === "stars" ? { stars: Number(form.stars) } : form.kind === "gift" ? { giftPlan: form.giftPlan, giftDays: Number(form.giftDays) } : { prices: pricesBody(form) }),
       });
       notify(form.kind === "stars" ? "Promokod yaratildi — foydalanuvchi uni Mini App'dagi «Yulduzlarim» sahifasida yoki yordamchi akkauntga yozadi" : "Promokod yaratildi — yordamchi akkaunt uni darhol qabul qiladi", "good");
+      setMade(created);
       setForm(empty);
       setPickerKey((k) => k + 1);
       onDone();
@@ -377,6 +381,14 @@ export function CodeForm({ base, onDone, starsOnly = false }) {
           Promokod yaratish
         </Button>
       </div>
+      {made && (
+        <div className="promo-actions" role="status">
+          <span>
+            ✅ Yaratildi: <code>{made}</code>
+          </span>
+          <CopyButton text={made} label="📋 Kodni nusxalash" />
+        </div>
+      )}
     </form>
   );
 }
@@ -434,6 +446,7 @@ export function CodeRow({ code, onChanged }) {
           )}
         </p>
         <div className="promo-actions">
+          <CopyButton text={code.code} label="📋 Kodni nusxalash" />
           {code.status === "on" ? (
             <Button busy={busy === "off"} onClick={() => run("off", () => patch(`/api/promo-codes/${code.id}`, { on: false }), "To'xtatildi — kod endi qabul qilinmaydi")}>
               ⏸ To'xtatish
