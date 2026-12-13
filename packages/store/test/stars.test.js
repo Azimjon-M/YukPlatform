@@ -347,7 +347,7 @@ test("yulduz jo'natish — kod orqali (2026-12-13): yechiladi, kodni kiritgan ol
   assert.deepEqual([made.ok, made.stars, made.balance, made.code.length], [true, 100, 600, 16]);
   assert.equal(store.starInfo(1).gifts[0].plan, "stars");
   // O'zi ishlata olmaydi; do'sti kiritadi — yulduz tushadi, ikkinchi marta ishlamaydi
-  assert.equal(store.redeemStarGift(1, made.code).error, "own");
+  assert.equal(store.redeemStarGift(1, made.code).error, "code_own");
   const got = store.redeemStarGift(2, made.code.toLowerCase().replace(/(.{4})/g, "$1-"));
   assert.deepEqual([got.ok, got.stars, got.balance, got.from, got.starCode], [true, 100, 100, "Ali", true]);
   assert.equal(store.redeemStarGift(3, made.code).error, "used");

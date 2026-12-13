@@ -95,6 +95,7 @@ const ERRORS = {
   amount: `Eng kami ${10} ⭐ jo'natiladi — butun son yozing.`,
   phone: "Yulduz jo'natish uchun avval telefon raqamingizni ulashing (botda /raqam).",
   send_own: "O'zingizga jo'nata olmaysiz.",
+  code_own: "Bu kodni o'zingiz yaratgansiz — uni boshqa odam kiritadi. Kerak bo'lmasa, «Bekor qilish» ni bosing: yulduz qaytadi.",
   send_limit: "Bugungi jo'natish chegarasi tugadi (kuniga 5 marta va jami 500 ⭐ gacha). Ertaga davom etasiz.",
   send_not_found: "Bu odam bizning foydalanuvchimiz emas. @username yoki raqamni tekshiring — u avval botga kirgan bo'lishi kerak.",
   wait: "Juda ko'p noto'g'ri urinish. Xavfsizlik uchun bir soatdan keyin qayta urinib ko'ring.",
@@ -568,7 +569,7 @@ export function createStarQueries(db, now) {
         }
         if (g.used_at != null) return { ok: false, error: "used" };
         if (g.refunded_at != null || g.expires_at <= time) return { ok: false, error: "expired" };
-        if (g.from_id === Number(chatId)) return { ok: false, error: "own" };
+        if (g.from_id === Number(chatId)) return { ok: false, error: g.plan === STAR_CODE_PLAN ? "code_own" : "own" };
         // Yulduz kodi (createStarCode): obuna emas, yulduzning o'zi tushadi
         if (g.plan === STAR_CODE_PLAN) {
           if (!userRow(chatId) || userRow(chatId).deleted_at != null) return { ok: false, error: "no_user" };
