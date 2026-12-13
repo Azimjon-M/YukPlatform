@@ -1081,6 +1081,7 @@ To'lov: ${settings.payInfo}` : ""}`,
   // ---------- To'lov xabarlari (har daqiqada; qaror boshqaruv markazidan chiqsa ham shu yerdan yoziladi) ----------
   const reminded = new Set();
   const starWarned = new Set(); // "chatId:kun" — shubhali yig'ish haqida aytilganlar
+  let auditAt = 0; // yulduz hisob-kitobi oxirgi marta qachon tekshirildi (har 30 daqiqada)
   async function notices() {
     if (!store) return;
     try {
@@ -1158,6 +1159,38 @@ To'lov: ${settings.payInfo}` : ""}`,
         if (starWarned.has(key)) continue;
         starWarned.add(key);
         await toOwner(`🚨 Yulduz: ${who(a)} (id ${a.chatId}) oxirgi 24 soatda do'st taklif qilib ${a.stars} ⭐ yig'di. Soxta akkauntlar bo'lishi mumkin — boshqaruv markazi → Foydalanuvchilar / Yulduzlar'da tekshiring.`);
+      }
+      // Yulduz hisob-kitobi (2026-12-13): har 30 daqiqada har bir yulduz yozuvi o'z asosi bilan solishtiriladi. Asossiz
+      // yulduz topilsa — egasiga darhol (bir xil muammo kuniga bir marta; belgisi bazada — restartdan keyin takrorlanmaydi).
+      // Zaxira nusxa 2 kundan beri olinmagan bo'lsa — u ham shu yerda aytiladi.
+      if (now() - auditAt > 30 * 60_000 && store.starAudit) {
+        auditAt = now();
+        const today = new Date(now()).toLocaleDateString("en-CA", { timeZone: "Asia/Tashkent" });
+        const told = (() => {
+          try {
+            return JSON.parse(store.getSetting("star_audit_told") ?? "{}");
+          } catch {
+            return {};
+          }
+        })();
+        const audit = store.starAudit();
+        const sign = audit.problems.map((p) => p.text).join("|");
+        if (!audit.ok && !(told.day === today && told.sign === sign)) {
+          const sent = await toOwner(
+            `🚨 Yulduz hisob-kitobida ${audit.problems.length} ta nomuvofiqlik:\n${audit.problems.slice(0, 8).map((p) => `• ${p.text}`).join("\n")}${audit.problems.length > 8 ? `\n… yana ${audit.problems.length - 8} ta` : ""}\n\nBu — asosi topilmagan yulduz yozuvlari (kimdir bazaga qo'lda yozgan yoki dasturda xato). Batafsil: ${SITE}/admin/yulduzchalar`,
+          );
+          if (sent !== false) store.setSetting("star_audit_told", JSON.stringify({ ...told, day: today, sign }));
+        }
+        let backup = null;
+        try {
+          backup = JSON.parse(store.getSetting("backup_last") ?? "null");
+        } catch {
+          backup = null;
+        }
+        if ((!backup?.at || now() - backup.at > 50 * 60 * 60_000) && told.backupDay !== today && store.getSetting("backup_watch") === "1") {
+          const sent = await toOwner(`⚠️ Zaxira nusxa ${backup?.at ? `${dayText(backup.at)} dan beri` : "hali"} olinmagan. Server loglarini tekshirish kerak (${SITE}/admin/xatolar).`);
+          if (sent !== false) store.setSetting("star_audit_told", JSON.stringify({ ...JSON.parse(store.getSetting("star_audit_told") ?? "{}"), backupDay: today }));
+        }
       }
       // Tasdiq muddati tugashiga 12 soatdan kam qolgan bo'lsa — egasiga bir marta eslatma
       for (const p of store.listPayments({ status: "held" })) {

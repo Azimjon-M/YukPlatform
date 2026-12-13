@@ -564,6 +564,19 @@ export function createApp({
   api.get("/invite-settings", (req, res) => res.json(store.inviteSettings()));
   api.put("/invite-settings", (req, res) => res.json(store.setInviteSettings(req.body ?? {})));
   // ⭐ Yulduzlar: narxlar (necha yulduzga qaysi obuna) va jami; qo'lda berish / ayirish
+  // Yulduz hisob-kitobi tekshiruvi (har yozuv o'z asosi bilan) + oxirgi zaxira nusxa (2026-12-13)
+  api.get("/star-audit", (req, res) => {
+    const read = (key) => {
+      try {
+        return JSON.parse(store.getSetting(key) ?? "null");
+      } catch {
+        return null;
+      }
+    };
+    const backup = read("backup_last");
+    const failed = read("backup_error");
+    res.json({ audit: store.starAudit(), backup, backupError: failed && (!backup || failed.at > backup.at) ? failed : null });
+  });
   api.get("/star-settings", (req, res) => res.json({ ...store.starSettings(), totals: store.starTotals() }));
   api.put("/star-settings", (req, res) => res.json({ ...store.setStarSettings(req.body ?? {}), totals: store.starTotals() }));
   // «Yulduzlar» sahifasi: sozlamalar, missiyalar, kimda nechta, oxirgi harakatlar

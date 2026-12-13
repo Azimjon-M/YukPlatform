@@ -2,6 +2,7 @@
 // Fayl: data/yuk.db (gitga tushmaydi). Collector va bot — ikki alohida dastur, ikkalasi ham shu faylni ochadi:
 // collector e'lonlarni navbatga yozadi, bot navbatdan olib tahlil qiladi va yuboradi.
 // Keyinroq apps/api paydo bo'lganda PostgreSQL'ga o'tiladi — shu fayldagi funksiyalar o'sha yerga ko'chadi.
+import { createAuditQueries } from "./audit.js";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -45,6 +46,9 @@ export { DEFAULT_PLAN_SETTINGS, PAID_PLANS, PAYMENT_OPEN, PERIOD_GROUP, WEEK_DAY
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 // YUK_DB — boshqa fayl bilan sinash uchun (masalan, YUK_DB=data/sinov.db); yo'l YukPlatform papkasiga nisbatan
 export const DEFAULT_DB_FILE = path.resolve(ROOT, process.env.YUK_DB || path.join("data", "yuk.db"));
+// Muhim jadvallarning kunlik zaxira nusxalari (audit.js backupCritical)
+export const BACKUP_DIR = path.join(path.dirname(DEFAULT_DB_FILE), "backups");
+export { BACKUP_TABLES, backupCritical } from "./audit.js";
 // Profil va guruh rasmlari (boshqaruv markazidagi ro'yxatlar uchun, 2026-11-16): users/<chat id>.jpg, sources/<nom>.jpg.
 // API (apps/api avatars.js) bot orqali oladi, yopiq guruhnikini collector (avatars.js) o'qiydigan akkaunt bilan yuklaydi
 // Android ilova APK va latest.json (appRelease.js; serverda /data/ops/yukapp-release.sh qo'yadi)
@@ -688,6 +692,8 @@ export function openStore({ file = DEFAULT_DB_FILE, now = () => Date.now() } = {
     ...createShareQueries(db, now),
     // Aksiyalar va chegirmalar: rejalashtirilgan bot xabari, sovg'a obuna, vaqtinchalik narx (promos.js)
     ...createPromoQueries(db, now, NOT_BANNED),
+    // Yulduz hisob-kitobi tekshiruvi (audit.js): har bir yulduz yozuvi o'z asosi bilan solishtiriladi
+    ...createAuditQueries(db, now),
 
     // --- E'lonlar navbati ---
     // Yangi e'lonni navbatga qo'yadi. Shu matn dedupeWindowMs ichida bo'lgan bo'lsa — "duplicate", AI'ga bormaydi.

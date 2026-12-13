@@ -5211,3 +5211,28 @@ form.list-toolbar {
   gap: 8px;
   margin: 12px 0 4px;
 }
+
+/* «Hisob-kitob tekshiruvi» (Yulduzlar) */
+.audit-lines {
+  list-style: none;
+  margin: 12px 0;
+  padding: 0;
+  max-width: 560px;
+}
+.audit-lines li {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 2px 16px;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--border, rgba(0, 0, 0, 0.08));
+}
+.audit-lines li > .small {
+  grid-column: 1 / -1;
+}
+.audit-lines .audit-total {
+  font-weight: 600;
+}
+.audit-problems {
+  margin: 0 0 12px;
+  padding-left: 18px;
+}

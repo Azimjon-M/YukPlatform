@@ -13,7 +13,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createParserPool, createVoiceTranscriber, envSeedEntries, parseByRules, resolveSettings } from "@yuk/parser";
 import { devAutostart, isDevMode, routeScopeFrom } from "@yuk/shared";
-import { APK_DIR, DEFAULT_DB_FILE, readRelease, createCallLinks, loadSecret, openStore } from "@yuk/store";
+import { APK_DIR, BACKUP_DIR, DEFAULT_DB_FILE, SECRET_FILE, backupCritical, readRelease, createCallLinks, loadSecret, openStore } from "@yuk/store";
 import { createApp, normalizeSourceName } from "./app.js";
 import { createErrorLog } from "./errorLog.js";
 import { createProcessManager } from "./processes.js";
@@ -66,6 +66,26 @@ const foldTimer = setInterval(() => {
 foldTimer.unref();
 // «Manbalar» 7 kunlik hisobi (source_days, 2026-11-27): tugagan kunni bir marta sanaydi (~1,5 s) — daqiqada bittadan,
 // hammasi yozilgach har daqiqada faqat yengil tekshiruv
+// Muhim jadvallarning kunlik zaxira nusxasi (2026-12-13; @yuk/store audit.js): foydalanuvchilar, to'lovlar, yulduzlar,
+// promokodlar, sozlamalar — data/backups/yuk-muhim-KUN.db (14 kunlik). Baza 30 GB, butun nusxa olinmaydi.
+// Har soatda tekshiradi: oxirgi nusxa 20 soatdan eski bo'lsa — yangisini oladi (bir necha soniya).
+const BACKUP_EVERY_MS = 20 * 60 * 60 * 1000;
+function backupIfDue() {
+  if (isDevMode() || DEFAULT_DB_FILE === ":memory:") return;
+  try {
+    const last = JSON.parse(store.getSetting("backup_last") ?? "null");
+    if (last?.at && Date.now() - last.at < BACKUP_EVERY_MS) return;
+    const r = backupCritical({ file: DEFAULT_DB_FILE, dir: BACKUP_DIR, secretFile: SECRET_FILE });
+    store.setSetting("backup_watch", "1"); // birinchi nusxa olindi — endi Sarvar nusxa kechiksa ogohlantiradi
+    store.setSetting("backup_last", JSON.stringify({ at: r.at, file: path.basename(r.file), bytes: r.bytes, tables: r.tables, rows: r.rows, kept: r.kept }));
+    log(`💾 Zaxira nusxa: ${path.basename(r.file)} — ${r.tables} ta jadval, ${r.rows} qator, ${(r.bytes / 1024 / 1024).toFixed(1)} MB (${r.kept} ta nusxa saqlanmoqda)`);
+  } catch (error) {
+    store.setSetting("backup_error", JSON.stringify({ at: Date.now(), text: String(error.message).slice(0, 300) }));
+    log(`Zaxira nusxa olishda xato: ${error.message}`);
+  }
+}
+setTimeout(backupIfDue, 90_000).unref();
+setInterval(backupIfDue, 60 * 60 * 1000).unref();
 const daysTimer = setInterval(() => {
   try {
     store.fillSourceDays({ days: 7, max: 1 });

@@ -6,7 +6,7 @@
 //   Kimda nechta va oxirgi harakatlar
 import { useState } from "react";
 import { del, get, patch, post } from "../api.js";
-import { formatNumber } from "../format.js";
+import { formatDateTime, formatNumber } from "../format.js";
 import { useApi } from "../hooks.js";
 import { Async, Button, Card, ConfirmDialog, Field, PageHeader, TimeAgo, Toggle, useToast } from "../ui.jsx";
 import { InviteCard, StarsCard } from "./InviteCard.jsx";
@@ -175,6 +175,78 @@ function StarCodes() {
   );
 }
 
+// Hisob-kitob tekshiruvi (2026-12-13): yaratilgan yulduz = hisoblarda + kodlarda + sarflangan; har yozuvning asosi bor.
+// Server har so'rovda qayta hisoblaydi (yozuvlar oz); Sarvar ham har 30 daqiqada tekshirib, nomuvofiqlikni egasiga yozadi.
+const MADE = [["cash", "Naqdga sotilgan"], ["promo", "Promokod"], ["invite_join", "Do'st a'zo bo'ldi"], ["invite_buy", "Do'st obuna oldi"], ["mission", "Missiya"], ["admin", "Qo'lda berilgan"]];
+function AuditCard() {
+  const state = useApi(() => get("/api/star-audit"), [], { live: ["drivers"], liveGapMs: 15_000 });
+  const a = state.data?.audit;
+  const b = state.data?.backup;
+  const made = a ? MADE.reduce((sum, [k]) => sum + (a.created[k] ?? 0), 0) : 0;
+  const stale = b?.at ? Date.now() - b.at > 50 * 60 * 60 * 1000 : true;
+  return (
+    <Card title="🧮 Hisob-kitob tekshiruvi" collapsible defaultOpen={Boolean(a && !a.ok)} hint={!a ? "…" : a.ok ? "✓ hammasi joyida" : `🚨 ${a.problems.length} ta nomuvofiqlik`}>
+      <Async state={state}>
+        {() => (
+          <>
+            <p className="muted small">
+              Har bir yulduz yozuvi o'z asosi bilan solishtiriladi: naqd — tasdiqlangan to'lov, promokod — faollashtirish, taklif — hisobga olingan
+              do'st, kod — yaratilgan kod. Asosi topilmagan yulduz shu yerda va Sarvar xabarida chiqadi (har 30 daqiqada tekshiriladi).
+            </p>
+            <ul className="audit-lines">
+              {MADE.filter(([k]) => a.created[k] || k === "cash").map(([k, label]) => (
+                <li key={k}>
+                  <span>{label}</span>
+                  <b>+{formatNumber(a.created[k])} ⭐</b>
+                  {a.day[k] > 0 && <span className="muted small">oxirgi 24 soatda +{formatNumber(a.day[k])}</span>}
+                </li>
+              ))}
+              <li className="audit-total">
+                <span>Jami yaratilgan</span>
+                <b>{formatNumber(made)} ⭐</b>
+              </li>
+              <li>
+                <span>Sarflangan (obunaga)</span>
+                <b>−{formatNumber(a.spent)} ⭐</b>
+              </li>
+              <li>
+                <span>Kodlarda kutmoqda</span>
+                <b>{formatNumber(a.inCodes)} ⭐</b>
+              </li>
+              <li className="audit-total">
+                <span>Foydalanuvchilarda</span>
+                <b>{formatNumber(a.held)} ⭐</b>
+                <span className={made - a.spent - a.inCodes === a.held ? "muted small" : "small text-critical"}>
+                  {made - a.spent - a.inCodes === a.held ? "✓ hisob to'g'ri" : `⚠️ farq ${formatNumber(a.held - (made - a.spent - a.inCodes))} ⭐`}
+                </span>
+              </li>
+            </ul>
+            {a.problems.length > 0 && (
+              <ul className="audit-problems">
+                {a.problems.map((p, i) => (
+                  <li key={i} className="small text-critical">
+                    {p.text}
+                  </li>
+                ))}
+              </ul>
+            )}
+            <p className={stale ? "small text-critical" : "muted small"}>
+              💾 Zaxira nusxa:{" "}
+              {b?.at
+                ? `${formatDateTime(b.at)} — ${b.file}, ${b.tables} ta jadval, ${formatNumber(b.rows)} qator (${b.kept} ta kunlik nusxa saqlanmoqda)`
+                : "hali olinmagan"}
+              {state.data?.backupError ? ` · oxirgi urinishda xato: ${state.data.backupError.text}` : ""}
+            </p>
+            <p className="muted small">
+              Nusxa serverning o'zida (data/backups) turadi: foydalanuvchilar, to'lovlar, yulduzlar, promokodlar, sozlamalar. E'lonlar nusxalanmaydi.
+            </p>
+          </>
+        )}
+      </Async>
+    </Card>
+  );
+}
+
 export function StarsPage() {
   const state = useApi(() => get("/api/stars"), [], { live: ["drivers"], liveGapMs: 5000 });
   const onData = () => state.reload(); // javob bir xil ko'rinishda keladi, lekin jonli yangilanish bilan adashmasin — qayta so'raymiz
@@ -188,6 +260,7 @@ export function StarsPage() {
       <Async state={state}>
         {(data) => (
           <div className="stack">
+            <AuditCard />
             <Missions data={data} onData={onData} />
             <StarCodes />
             <StarsCard />

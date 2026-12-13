@@ -46,3 +46,6 @@ data/chat-audio/
 
 # Yordamchi akkauntga yuborilgan to'lov cheklari (shaxsiy ma'lumot)
 apps/collector/receipts/
+
+# Muhim jadvallarning zaxira nusxalari (foydalanuvchi ma'lumoti bor)
+data/backups/
