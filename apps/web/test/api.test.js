@@ -45,3 +45,22 @@ test("MY_TG.get va getFeedSources to'g'ri metodlar sifatida eksport qilingan", a
   assert.equal(typeof MY_TG.get, "function");
   assert.equal(typeof getFeedSources, "function");
 });
+
+test("yulduz so'rovlari ma'lumotni so'rov tanasida yuboradi (2026-12-13: «FOR-ME-ONCE» — tana bo'sh ketgani uchun «topilmadi»)", async () => {
+  const api = await import("../src/api.js");
+  const sent = [];
+  globalThis.fetch = async (url, options) => {
+    sent.push([url.replace(/^.*\/pub/, "/pub"), JSON.parse(options.body ?? "null")]);
+    return { ok: true, status: 200, json: async () => ({ ok: true }) };
+  };
+  await api.redeemStarCode("FOR-ME-ONCE");
+  await api.buyWithStars("pro", "week");
+  await api.giftWithStars("max", "month", "@ali");
+  await api.sendStars("@ali", 10);
+  assert.deepEqual(sent, [
+    ["/pub/me/stars/redeem", { code: "FOR-ME-ONCE" }],
+    ["/pub/me/stars/buy", { plan: "pro", period: "week" }],
+    ["/pub/me/stars/gift", { plan: "max", period: "month", to: "@ali" }],
+    ["/pub/me/stars/send", { to: "@ali", amount: 10 }],
+  ]);
+});
