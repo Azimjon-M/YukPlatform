@@ -792,7 +792,7 @@ export function createApp({
   // Foydalanuvchi qo'shgan manbada (bot «➕ Guruh qo'shish», 2026-11-10): addedByUser — kim (ism, username), trial —
   // sinov boshlanganidan beri nechta yuk e'loni (store.trialStats; faqat sinovdagilarda)
   api.get("/sources", (req, res) => {
-    const stats = store.sourceStats({ maxAgeMs: METRICS_TTL_MS }); // og'ir (posts 24 soat) — 15 s kesh
+    const stats = store.sourceStats({ maxAgeMs: METRICS_TTL_MS, background: true }); // og'ir (posts 24 soat, ~2 s) — eskisi darhol, yangisi fonda
     const empty = { posts: 0, duplicates: 0, loads: 0, deliveries: 0, lastPostAt: null, live: 0, delaySec: null };
     // Oxirgi 7 tugagan kun (source_days; server fonda to'ldiradi): days — har kun { posts, uniq, loads, deliveries } yoki null
     const dialogMembers = store.dialogMembers?.() ?? new Map();

@@ -85,6 +85,15 @@ function backupIfDue() {
   }
 }
 setTimeout(backupIfDue, 90_000).unref();
+// Og'ir hisoblar oldindan: qayta ishga tushgandan keyin panelning birinchi ochilishi ham kutmasin (2026-12-14)
+setTimeout(() => {
+  try {
+    store.metrics({ maxAgeMs: 60_000 });
+    store.sourceStats({ maxAgeMs: 60_000 });
+  } catch (error) {
+    console.error("Ko'rsatkichlarni oldindan hisoblash:", error.message);
+  }
+}, 20_000).unref();
 setInterval(backupIfDue, 60 * 60 * 1000).unref();
 const daysTimer = setInterval(() => {
   try {

@@ -61,7 +61,10 @@ export function createAdminQueries(db, now) {
     slowCache.set(key, { at: now(), value });
     return value;
   };
+  // Fonda yangilash faqat hisob shundan yangi bo'lsa: panel soatlab ochilmagan bo'lsa, eski raqam ko'rsatilmaydi — kutiladi
+  const STALE_OK_MS = 10 * 60_000;
   let metricsRefreshing = false;
+  let sourceStatsRefreshing = false;
   const queries = {
     // --- Yuklar ---
     // filters: from, to (viloyat kodi), truckClass, bodyType, q (matn), hours (oxirgi N soat)
@@ -450,13 +453,32 @@ export function createAdminQueries(db, now) {
     // (10 daqiqadan ko'p kechikkanlari hisobga olinmaydi: ular collector to'xtab turganda yozilgan eski e'lonlar;
     // jonli e'lon kompyuter soati Telegram'dan orqada bo'lsa manfiy chiqadi (09.11: −2 s) — 0 deb olinadi)
     // maxAgeMs — metrics kabi: shuncha yangi hisob bo'lsa, o'shani qaytaradi (posts bo'yicha 24 soat — ~0,4 s)
-    sourceStats({ hours = 24, maxAgeMs = 0 } = {}) {
+    // background — metrics dagidek: eskirgan hisob darhol qaytadi, yangisi javobdan keyin hisoblanadi (2026-12-14)
+    sourceStats({ hours = 24, maxAgeMs = 0, background = false } = {}) {
       const key = `sources:${hours}`;
       const cached = metricsCache.get(key);
       if (maxAgeMs > 0 && cached && now() - cached.at < maxAgeMs) return cached.value;
-      const value = computeSourceStats(hours);
-      metricsCache.set(key, { at: now(), value });
-      return value;
+      const compute = () => {
+        const value = computeSourceStats(hours);
+        metricsCache.set(key, { at: now(), value });
+        return value;
+      };
+      if (background && cached && now() - cached.at < STALE_OK_MS) {
+        if (!sourceStatsRefreshing) {
+          sourceStatsRefreshing = true;
+          setTimeout(() => {
+            try {
+              compute();
+            } catch {
+              // baza yopilgan — keyingi so'rov qayta urinadi
+            } finally {
+              sourceStatsRefreshing = false;
+            }
+          }, 1500).unref?.();
+        }
+        return cached.value;
+      }
+      return compute();
     },
 
     // Tugagan Toshkent kunlarini source_days ga yozadi: oxirgi `days` kundan hali yo'qlari, bir chaqiriqda ko'pi bilan `max` ta
@@ -572,7 +594,7 @@ export function createAdminQueries(db, now) {
         metricsCache.set(hours, { at: now(), value });
         return value;
       };
-      if (background && cached) {
+      if (background && cached && now() - cached.at < STALE_OK_MS) {
         if (!metricsRefreshing) {
           metricsRefreshing = true;
           setTimeout(() => {

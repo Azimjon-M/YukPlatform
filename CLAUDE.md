@@ -223,3 +223,10 @@ Azimjon «har yulduzga unikal ID + maksimal son» g'oyasini so'radi → tushunti
 ## Botdagi «🛠 Boshqaruv» → boshqaruv markazi (2026-12-13)
 
 Azimjon: «admin akkauntlarda botda Boshqaruv sahifasi bor — olib tashla yoki bosilsa dashboardga o'tadigan qil». Mini App'dagi alohida admin bo'limi (`AdminPage.jsx`, `ADMIN_TAB`) o'chirildi; botning «🛠 Boshqaruv» tugmasi (admin: ADMIN_IDS ∪ is_admin) endi `menu.js` `dashboardUrl(miniappUrl)` = `<sayt>/admin/` ni web_app sifatida ochadi — Mini App tokeni (`t=`) qo'shilmaydi, panel o'z login-parolini so'raydi (sessiya qurilmada saqlanadi). Telegram akkaunti bo'yicha parolsiz kiritish ATAYLAB qilinmadi (akkaunt o'g'irlansa to'lovlar/yulduzlar ochilardi). Server `/pub/admin/*` yo'llari qoldi (ishlatilmaydi). Eski `?v=admin` havolalari Mini App'ning odatdagi bo'limini ochadi.
+
+## Boshqaruv markazi tezligi (2026-12-14)
+
+- `store.metrics` / `store.sourceStats` — `background: true` (app.js): eskirgan hisob darhol qaytadi, yangisi javobdan 1,5 s keyin hisoblanadi (hisob 10 daqiqadan eski bo'lsa — kutiladi). Server ishga tushgach 20 s da oldindan hisoblanadi.
+- `computeMetrics`: holatlar indeks bo'yicha alohida sanaladi; takrorlar soni 10 daqiqada, ovozli e'lonlar 5 daqiqada bir marta (`slow()` keshi, faqat `maxAgeMs > 0` da — testlarda kesh yo'q). Soatlik e'lonlar `posts_status` indeksi + id oralig'i orqali.
+- `listLoads` sanog'i posts'ga faqat matn qidiruvida ulanadi; `listDrivers({ maxAgeMs })` — post_deliveries jami sanog'i 10 s kesh.
+- `/admin/assets` — `immutable`, 1 yil. Panelni haqiqiy brauzerda tekshirish: boshsiz Chromium + CDP (cookie `yuk_admin`), har sahifani ochib «xato yuz berdi» matnini qidirish.
