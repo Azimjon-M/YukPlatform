@@ -321,7 +321,7 @@ export function createApp({
 
   // Ko'rsatkichlar og'ir (store.metrics, ~0,5–1,5 s) — METRICS_TTL_MS ichida qayta ishlatiladi (store admin.js)
   api.get("/overview", (req, res) => {
-    const metrics = store.metrics({ maxAgeMs: METRICS_TTL_MS });
+    const metrics = store.metrics({ maxAgeMs: METRICS_TTL_MS, background: true });
     const release = appRelease();
     const time = Date.now();
     const outdated = release
@@ -398,7 +398,7 @@ export function createApp({
     res.set({ "content-type": "image/jpeg", "cache-control": "private, max-age=86400" }).send(data);
   });
 
-  api.get("/drivers", (req, res) => res.json({ items: store.listDrivers(), idleSince: Number(store.getSetting("idle_since")) || null }));
+  api.get("/drivers", (req, res) => res.json({ items: store.listDrivers({ maxAgeMs: 10_000 }), idleSince: Number(store.getSetting("idle_since")) || null }));
 
   // «Batafsil» (akkordeon): saqlangan sozlamalar (ikkala rol), tarix, oxirgi yuborilgan yuklar
   api.get("/drivers/:chatId", (req, res) => {
@@ -1068,6 +1068,8 @@ export function createApp({
   if (adminDist && existsSync(path.join(adminDist, "index.html"))) {
     const page = path.join(adminDist, "index.html");
     app.get("/", (req, res) => res.redirect("/admin/"));
+    // assets/ — nomida xesh bor (har build'da yangi nom): brauzer bir marta yuklab, qayta so'ramaydi (2026-12-14)
+    app.use("/admin/assets", express.static(path.join(adminDist, "assets"), { index: false, immutable: true, maxAge: "365d" }));
     app.use("/admin", express.static(adminDist, { index: false }));
     // /admin/yuklar kabi sahifalar — bitta index.html, sahifani React o'zi tanlaydi
     app.get(/^\/admin(\/.*)?$/, (req, res) => res.sendFile(page));

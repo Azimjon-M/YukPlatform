@@ -50,6 +50,18 @@ function buildWhere(conditions) {
 
 export function createAdminQueries(db, now) {
   const metricsCache = new Map(); // hours → { at, value } (metrics maxAgeMs)
+  // Sekin o'zgaradigan og'ir sanoqlar (2026-12-14, boshqaruv markazini tezlashtirish): 9,8 mln takror e'lonni sanash 0,5 s,
+  // 24 soatlik ovozli e'lonlar 0,3 s — bular har daqiqada emas, ttlMs da bir marta sanaladi. ttlMs = 0 — kesh yo'q (testlar)
+  const slowCache = new Map();
+  const slow = (key, ttlMs, fn) => {
+    if (!(ttlMs > 0)) return fn();
+    const hit = slowCache.get(key);
+    if (hit && now() - hit.at < ttlMs) return hit.value;
+    const value = fn();
+    slowCache.set(key, { at: now(), value });
+    return value;
+  };
+  let metricsRefreshing = false;
   const queries = {
     // --- Yuklar ---
     // filters: from, to (viloyat kodi), truckClass, bodyType, q (matn), hours (oxirgi N soat)
@@ -69,7 +81,8 @@ export function createAdminQueries(db, now) {
       ]);
       const values = params;
       const from_ = "FROM loads l JOIN posts p ON p.id = l.post_id";
-      const total = db.prepare(`SELECT COUNT(*) AS n ${from_} ${where}`).get(...values).n;
+      // Sanoq: posts jadvali faqat matn qidiruvida kerak — usiz 150 ming yukni sanash 0,28 s emas, 0,04 s (2026-12-14)
+      const total = db.prepare(`SELECT COUNT(*) AS n ${q ? from_ : "FROM loads l"} ${where}`).get(...values).n;
       const rows = db
         .prepare(
           `SELECT l.id, l.data, l.created_at, l.sent_to, l.channel_message_id, p.source, p.link, p.posted_at
@@ -134,7 +147,9 @@ export function createAdminQueries(db, now) {
 
     // --- Haydovchilar ---
     // Har foydalanuvchiga: oxirgi faollik (seenAt/seenVia) va olgan yuklari (deliveries: bugun — Toshkent vaqti bilan)
-    listDrivers() {
+    // maxAgeMs — post_deliveries bo'yicha jami sanoq (570 ming qator, ~0,2 s) shuncha vaqt qayta ishlatiladi (boshqaruv
+    // markazi ro'yxati har o'zgarishda qayta so'raydi); qolgan hamma narsa har safar yangi
+    listDrivers({ maxAgeMs = 0 } = {}) {
       const time = now();
       // Blok ro'yxati (bans): id, username yoki raqamdan biri mos kelsa — bloklangan. by — qaysi biri bo'yicha
       const bans = new Map(db.prepare("SELECT kind, value, chat_id, reason, created_at FROM bans").all().map((b) => [`${b.kind}:${b.value}`, b]));
@@ -176,7 +191,7 @@ export function createAdminQueries(db, now) {
         };
       };
       // Tezkor rejimda asl matn bilan yuborilgan e'lonlar (post_deliveries, 2026-11-14)
-      const rawSent = new Map(
+      const rawSent = slow(`rawSent:${tashkentDayStart(time)}`, maxAgeMs, () => new Map(
         db
           .prepare(
             `SELECT chat_id, SUM(ok) AS total, SUM(ok = 1 AND sent_at >= ?) AS today, MAX(CASE WHEN ok = 1 THEN sent_at END) AS last_at,
@@ -185,7 +200,7 @@ export function createAdminQueries(db, now) {
           )
           .all(tashkentDayStart(time))
           .map((r) => [r.chat_id, { today: r.today ?? 0, total: r.total ?? 0, lastAt: r.last_at ?? null, called: r.called ?? 0 }]),
-      );
+      ));
       const noRaw = { today: 0, total: 0, lastAt: null, called: 0 };
       return db
         .prepare(`SELECT *, ${AUTO_PRO_SQL} AS auto_pro FROM drivers ORDER BY updated_at DESC`)
@@ -547,20 +562,48 @@ export function createAdminQueries(db, now) {
     // --- Ko'rsatkichlar (bosh sahifa) ---
     // maxAgeMs — shuncha yangi hisob bo'lsa, o'shani qaytaradi (2026-11-16: posts million qator, bitta hisob ~0,5–1,5 s;
     // boshqaruv markazi ochiq turganda har o'zgarishda so'ralib, API jarayoni qotib qoldi — yuk.gtpro.uz javob bermadi)
-    metrics({ hours = 24, maxAgeMs = 0 } = {}) {
+    // background — eskirgan bo'lsa ham bor hisobni DARHOL qaytaradi, yangisini esa javobdan keyin (1,5 s o'tib) hisoblaydi:
+    // sahifa hech qachon hisobni kutmaydi va shu sahifaning boshqa so'rovlari uning ortida navbatda turmaydi (2026-12-14)
+    metrics({ hours = 24, maxAgeMs = 0, background = false } = {}) {
       const cached = metricsCache.get(hours);
       if (maxAgeMs > 0 && cached && now() - cached.at < maxAgeMs) return cached.value;
-      const value = computeMetrics(hours);
-      metricsCache.set(hours, { at: now(), value });
-      return value;
+      const compute = () => {
+        const value = computeMetrics(hours, maxAgeMs > 0);
+        metricsCache.set(hours, { at: now(), value });
+        return value;
+      };
+      if (background && cached) {
+        if (!metricsRefreshing) {
+          metricsRefreshing = true;
+          setTimeout(() => {
+            try {
+              compute();
+            } catch {
+              // baza yopilgan (server to'xtayapti) — keyingi so'rov qayta urinadi
+            } finally {
+              metricsRefreshing = false;
+            }
+          }, 1500).unref?.();
+        }
+        return cached.value;
+      }
+      return compute();
     },
   };
 
-  function computeMetrics(hours) {
+  // lazy — chaqiruvchi eskiroq hisobga rozi (maxAgeMs > 0): sekin o'zgaradigan og'ir sanoqlar kamroq yangilanadi
+  function computeMetrics(hours, lazy = false) {
     const time = now();
     const since = time - hours * HOUR;
     const count = (sql, ...params) => db.prepare(sql).get(...params).n;
-    const statuses = Object.fromEntries(db.prepare("SELECT status, COUNT(*) AS n FROM posts GROUP BY status").all().map((r) => [r.status, r.n]));
+    // Holatlar: har biri indeks bo'yicha alohida sanaladi (GROUP BY 11 mln qatorni o'qirdi — 0,7 s). Takrorlar (bazaning
+    // 89 %i, faqat ma'lumot uchun) — 10 daqiqada bir marta
+    const statusCount = db.prepare("SELECT COUNT(*) AS n FROM posts WHERE status = ?");
+    const statuses = {};
+    for (const status of ["new", "done", "failed", "skipped", "duplicate"]) {
+      const n = status === "duplicate" ? slow("posts:duplicate", lazy ? 10 * 60_000 : 0, () => statusCount.get(status).n) : statusCount.get(status).n;
+      if (n > 0) statuses[status] = n;
+    }
 
     // Kechikish: e'lon guruhda chiqqanidan yuk bazaga yozilib yuborilguncha (oxirgi soat), daqiqa
     const delays = db
@@ -579,8 +622,17 @@ export function createAdminQueries(db, now) {
       return out;
     };
     const group = (sql) => db.prepare(sql).all(since);
+    const firstPostId = db.prepare("SELECT MIN(id) AS id FROM posts WHERE created_at > ?").get(since).id;
     const hourly = {
-      posts: bucket(group("SELECT created_at AS t, 1 AS n FROM posts WHERE created_at > ? AND status != 'duplicate'")),
+      // Takrorsiz e'lonlar: 24 soatda 430 ming qatorning 9 %i — hammasini o'qimasdan, holat indeksi bo'yicha shu oraliqning
+      // id laridan olinadi (0,5 s → 0,08 s). firstId — oraliqdagi eng kichik id
+      posts: bucket(
+        firstPostId == null
+          ? []
+          : db
+              .prepare("SELECT created_at AS t, 1 AS n FROM posts INDEXED BY posts_status WHERE status IN ('new', 'done', 'failed', 'skipped') AND id >= ? AND created_at > ?")
+              .all(firstPostId, since),
+      ),
       processed: bucket(group("SELECT done_at AS t, 1 AS n FROM posts WHERE done_at > ?")),
       loads: bucket(group("SELECT created_at AS t, 1 AS n FROM loads WHERE created_at > ? AND kind = 'yuk'")),
     };
@@ -627,8 +679,11 @@ export function createAdminQueries(db, now) {
            FROM posts WHERE done_at > ?`,
       )
       .get(since);
-    const media = Object.fromEntries(
-      db.prepare("SELECT media, COUNT(*) AS n FROM posts INDEXED BY posts_created WHERE created_at > ? AND media IS NOT NULL GROUP BY media").all(since).map((r) => [r.media, r.n]),
+    // Ovozli / dumaloq video e'lonlar soni — kuniga o'nlab, sanash esa 0,3 s: 5 daqiqada bir marta
+    const media = slow(`media:${hours}`, lazy ? 5 * 60_000 : 0, () =>
+      Object.fromEntries(
+        db.prepare("SELECT media, COUNT(*) AS n FROM posts INDEXED BY posts_created WHERE created_at > ? AND media IS NOT NULL GROUP BY media").all(since).map((r) => [r.media, r.n]),
+      ),
     );
     const usersOverview = db
       .prepare(
