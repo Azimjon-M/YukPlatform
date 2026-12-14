@@ -644,7 +644,7 @@ export function createAdminQueries(db, now) {
       return out;
     };
     const group = (sql) => db.prepare(sql).all(since);
-    const firstPostId = db.prepare("SELECT MIN(id) AS id FROM posts WHERE created_at > ?").get(since).id;
+    const firstPostId = db.prepare("SELECT MIN(id) AS id FROM posts INDEXED BY posts_created WHERE created_at > ?").get(since).id; // INDEXED BY shart: usiz SQLite butun jadvalni id bo'yicha o'qiydi (30 GB — 35 s, 2026-12-14)
     const hourly = {
       // Takrorsiz e'lonlar: 24 soatda 430 ming qatorning 9 %i — hammasini o'qimasdan, holat indeksi bo'yicha shu oraliqning
       // id laridan olinadi (0,5 s → 0,08 s). firstId — oraliqdagi eng kichik id
