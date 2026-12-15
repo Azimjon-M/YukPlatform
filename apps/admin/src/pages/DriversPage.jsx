@@ -597,7 +597,9 @@ export function DriversPage() {
   const scope = SCOPES[role ?? "all"];
   useTitle(scope.title);
   const now = useNow(15_000);
-  const state = useApi(() => get("/api/drivers"), [], { live: ["drivers"] });
+  // live — bot bazaga yozishi bilan darhol yangilanadi; interval — SSE tunnelda to'xtab qolsa ham
+  // (Cloudflare tunnel SSE'ni ba'zan ushlab qoladi) son 20 soniyada o'zi yangilanib, qotib qolmaydi.
+  const state = useApi(() => get("/api/drivers"), [], { live: ["drivers"], interval: 20_000 });
   const [selectedId, setSelectedId] = useState(null);
   const [mobileDetail, setMobileDetail] = useState(false);
   const [filter, setFilter] = useState("all");

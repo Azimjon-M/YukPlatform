@@ -81,6 +81,9 @@ async function request(method, path, { params, body, timeoutMs = method === "GET
         headers,
         body: body === undefined ? undefined : JSON.stringify(body),
         signal: controller.signal,
+        // Brauzer javobni keshlamasin: aks holda ba'zi brauzerlar (Cache-Control yo'q javobni evristik keshlab)
+        // eski sonni ko'rsatadi — turli brauzerda turlicha (19 va 15). Har so'rov doim serverdan keladi.
+        cache: "no-store",
       });
       status = response.status;
       text = await response.text();
