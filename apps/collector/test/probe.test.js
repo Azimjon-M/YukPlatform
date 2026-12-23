@@ -483,3 +483,44 @@ test("collector: egasi nomzod guruhga qo'lda a'zo bo'lgan — a'zo bo'lish so'ro
   assert.ok(store.dialogsRefreshRequest() != null, "navbat bo'sh emas — ro'yxat yangilanishi so'raladi");
   store.close();
 });
+
+test("tarqatuvchi akkaunt: e'lon guruhlariga sekin qo'shiladi va yozadi; Telegram spam desa — bir sutka hammasi to'xtaydi", async () => {
+  const clock = { t: NOW };
+  const store = openStore({ file: ":memory:", now: () => clock.t });
+  store.saveTgAccount("sarvar", { userId: "9", status: "ok" });
+  store.setShareSettings({ enabled: true, maxDelaySec: 0, delaySec: 0, gapSec: 20, defaultGapMin: 1 });
+  for (const name of ["@azo_bir", "@azo_ikki", "@begona_a", "@begona_b"]) store.saveShareTarget("sarvar", name, { enabled: true });
+  store.setShareAccount("sarvar", true);
+  store.setTgDialogs("sarvar", ["azo_bir", "azo_ikki"].map((username, i) => ({ id: `-100${i}`, title: username, username, type: "guruh" })));
+  const members = new Set(["azo_bir", "azo_ikki"]);
+  const joins = [];
+  const sent = [];
+  let spam = false;
+  const reader = {
+    async latestId() { return 1; },
+    async since() { return []; },
+    async mute() {},
+    async join(source) { joins.push(source.value); members.add(source.value); return "joined"; },
+    async chatInfo(source) { return { canSend: members.has(source.value), note: members.has(source.value) ? null : "akkaunt bu guruhga a'zo emas" }; },
+    async sendText(source) {
+      sent.push(source.value);
+      if (spam) throw Object.assign(new Error("PEER_FLOOD"), { errorMessage: "PEER_FLOOD" });
+      return sent.length;
+    },
+  };
+  const options = { sources: () => [], reader, store, probeAccount: null, readerJoins: "sarvar", shareAccount: "sarvar", readers: ["asosiy", "sarvar"] };
+  await simulate({ clock, minutes: 60, ...options });
+  assert.equal(joins.length, 1, "2 soatda bittadan ko'p emas");
+  const ad = () => store.addDirectPost({ chatId: 5, text: "A → B", loads: [{ phones: ["+998901234567"] }] });
+  ad();
+  await simulate({ clock, minutes: 10, ...options });
+  assert.deepEqual([...sent].sort(), ["azo_bir", "azo_ikki", joins[0]].sort(), "a'zo bo'lganlariga — yangi qo'shilganiga ham");
+  spam = true;
+  sent.length = 0;
+  ad();
+  const logs = await simulate({ clock, minutes: 180, ...options });
+  assert.equal(sent.length, 1, "birinchi «spam» dan keyin boshqa yozilmaydi");
+  assert.equal(joins.length, 1, "guruhga ham qo'shilmaydi");
+  assert.ok(logs.some((l) => /Tarqatish to'xtatildi/.test(l)));
+  store.close();
+});

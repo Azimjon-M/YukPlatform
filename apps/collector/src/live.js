@@ -527,9 +527,12 @@ export async function runLive({
       nextReaderJoinAt = now() + 30 * MINUTE;
       return;
     }
+    // Tarqatuvchi akkaunt: avval e'lon yoziladigan guruhlar, juda sekin (store claimShareJoin); ular tugaguncha boshqasiga yo'q
+    const share = store.claimShareJoin?.(readerJoins) ?? null;
+    if (share?.wait) return;
     // Avval tasdiqlangan yangi guruh (hamma o'quvchi qo'shiladi), keyin — hech kim a'zo bo'lmagan guruh (bittasi qo'shiladi)
-    const [approved] = store.readerJoinCandidates(readerJoins, { limit: 1 });
-    let row = approved ?? (coverJoins && store.claimUncoveredJoin ? store.claimUncoveredJoin(readerJoins, readers) : null);
+    const [approved] = share ? [] : store.readerJoinCandidates(readerJoins, { limit: 1 });
+    let row = share ?? approved ?? (coverJoins && store.claimUncoveredJoin ? store.claimUncoveredJoin(readerJoins, readers) : null);
     // Keyin — yukni bo'lishish: shu akkaunt hali a'zo bo'lmagan eng gavjum guruh (store claimBalanceJoin). Asosiy akkaunt
     // qo'shilmaydi (u 500 guruh chegarasiga yaqin — coverJoins bilan bir qoida)
     const balance = !row && coverJoins && store.claimBalanceJoin ? store.claimBalanceJoin(readerJoins) : null;
@@ -546,9 +549,10 @@ export async function runLive({
       ok();
       store.finishReaderJoin(row.name, readerJoins, { state: result === "requested" ? "requested" : "joined" });
       store.requestDialogsRefresh?.(); // a'zolik tg_dialogs ga tushsin — guruh shu akkauntga o'tadi
+      if (share && result !== "requested") store.rescanShareTarget(readerJoins, row.name); // endi yoza oladimi — darhol tekshirilsin
       const muted = result === "requested" ? false : await mute(source);
       if (bulk) return await bulkProbe(row, source, result, muted);
-      log(`${row.name}: ${approved ? "tasdiqlangan guruh" : balance ? `gavjum guruh (soatiga ~${balance.perHour} xabar) — yukni bo'lishish uchun` : "hech bir o'quvchi a'zo emas edi"} — akkaunt ${result === "requested" ? "a'zolik so'rovini yubordi (admin tasdiqlaydi)" : `qo'shildi${muted ? ", bildirishnomasi o'chirildi" : ""}`}`);
+      log(`${row.name}: ${share ? "e'lon tarqatish uchun" : approved ? "tasdiqlangan guruh" : balance ? `gavjum guruh (soatiga ~${balance.perHour} xabar) — yukni bo'lishish uchun` : "hech bir o'quvchi a'zo emas edi"} — akkaunt ${result === "requested" ? "a'zolik so'rovini yubordi (admin tasdiqlaydi)" : `qo'shildi${muted ? ", bildirishnomasi o'chirildi" : ""}`}`);
     } catch (error) {
       const seconds = floodSeconds(error);
       if (seconds != null) {
@@ -609,8 +613,11 @@ export async function runLive({
   const SHARE_FORBIDDEN = /CHAT_WRITE_FORBIDDEN|USER_BANNED_IN_CHANNEL|CHAT_ADMIN_REQUIRED|CHANNEL_PRIVATE|CHAT_RESTRICTED|CHAT_SEND_PLAIN_FORBIDDEN|USER_NOT_PARTICIPANT|CHAT_GUEST_SEND_FORBIDDEN|PEER_ID_INVALID|CHANNEL_INVALID/;
   let nextShareAt = -Infinity;
   let nextShareScanAt = -Infinity;
+  // Telegram akkauntni «spam» deb cheklagan: davom etsa — butunlay bloklanadi. Bir sutka yozilmaydi va guruhga qo'shilmaydi
+  const SHARE_SPAM = /PEER_FLOOD|USER_RESTRICTED|FROZEN/;
+  let shareStoppedUntil = -Infinity;
   async function shareStep() {
-    if (!shareAccount || !reader.sendText || !store.nextShare || now() < pauseUntil) return;
+    if (!shareAccount || !reader.sendText || !store.nextShare || now() < pauseUntil || now() < shareStoppedUntil) return;
     if (reader.chatInfo && now() >= nextShareScanAt) {
       const name = store.shareTargetToScan(shareAccount);
       nextShareScanAt = now() + (name ? 20_000 : MINUTE);
@@ -666,6 +673,11 @@ export async function runLive({
       } else if (seconds != null) {
         store.finishShare(job.id, { retryAfterSec: seconds, error: `Telegram chekladi: ${seconds} s` });
         handleFlood(error);
+      } else if (SHARE_SPAM.test(code)) {
+        store.finishShare(job.id, { error: code });
+        shareStoppedUntil = now() + DAY;
+        nextReaderJoinAt = Math.max(nextReaderJoinAt, shareStoppedUntil);
+        log(`⛔ Tarqatish to'xtatildi (24 soat): Telegram akkauntni spam deb chekladi — ${code}`);
       } else if (SHARE_FORBIDDEN.test(code)) {
         store.finishShare(job.id, { forbid: true, error: code });
       } else {

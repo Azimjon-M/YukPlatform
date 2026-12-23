@@ -106,6 +106,9 @@ export const OWN_SHARE = {
   perDay: 60, // sutkada jami
 };
 
+// Tarqatuvchi akkauntni yangi guruhlarga qo'shish sur'ati (claimShareJoin)
+export const SHARE_JOIN = { perDay: 5, gapMs: 2 * 60 * MINUTE };
+
 const int = (value, min, max, fallback) => {
   const n = Math.round(Number(value));
   return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback;
@@ -575,6 +578,30 @@ export function createShareQueries(db, now) {
     },
 
     // Collector tekshirishi kerak bo'lgan guruh (yangi belgilangan, «qayta tekshir» bosilgan yoki bir sutkadan eski) → nom | null
+    // Tarqatuvchi akkaunt hali a'zo bo'lmagan (belgilangan) guruhlar — sekin-asta qo'shiladi (2026-12-23, Azimjon: «faqat Sarvar
+    // bo'lsin … sekin astalik bilan a'zo qil»): SHARE_JOIN.gapMs da bittadan, 24 soatda SHARE_JOIN.perDay tadan ko'p emas
+    // (akkauntning hamma qo'shilishlari hisobga kiradi). Har guruhga bir marta; yopiq guruh — havolasiz, faqat qo'lda.
+    // → { name } | { wait: true } (navbat bor, hozir emas — boshqa guruhlarga ham qo'shilmasin) | null (qo'shiladigani yo'q)
+    claimShareJoin(account) {
+      if (!uses(account)) return null;
+      const row = db
+        .prepare(
+          `SELECT t.name FROM share_targets t WHERE t.account = ? AND t.enabled = 1 AND t.can_send = 0 AND t.name LIKE '@%'
+             AND NOT EXISTS (SELECT 1 FROM tg_dialogs d WHERE d.account = t.account AND lower('@' || d.username) = lower(t.name))
+             AND NOT EXISTS (SELECT 1 FROM reader_joins j WHERE j.account = t.account AND lower(j.name) = lower(t.name) AND NOT (j.state = 'claimed' AND j.at < ?))
+           ORDER BY COALESCE(t.members, 0) DESC, t.name LIMIT 1`,
+        )
+        .get(account, now() - 60 * MINUTE);
+      if (!row) return null;
+      const recent = db.prepare("SELECT COUNT(*) AS n, MAX(at) AS last FROM reader_joins WHERE account = ? AND at > ?").get(account, now() - DAY);
+      if (recent.n >= SHARE_JOIN.perDay || now() - (recent.last ?? 0) < SHARE_JOIN.gapMs) return { wait: true };
+      db.prepare(
+        `INSERT INTO reader_joins (name, account, state, at) VALUES (?, ?, 'claimed', ?)
+         ON CONFLICT (name, account) DO UPDATE SET state = 'claimed', error = NULL, at = excluded.at`,
+      ).run(row.name, account, now());
+      return { name: row.name };
+    },
+
     shareTargetToScan(account) {
       if (!uses(account)) return null;
       return (

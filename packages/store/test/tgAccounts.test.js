@@ -513,3 +513,36 @@ test("tarqatish: raqam alohida berilgan bo'lsa ham guruhga chiqadi; raqamsiz e'l
   assert.deepEqual({ ...store.db.prepare("SELECT state, error FROM share_queue").get() }, { state: "skipped", error: "telefon raqamsiz — yuborilmadi" });
   store.close();
 });
+
+test("tarqatuvchi akkaunt a'zo bo'lmagan guruhlarga sekin qo'shiladi: 2 soatda bitta, kuniga 5 ta, har guruhga bir marta", () => {
+  let now = 1_800_000_000_000;
+  const HOUR = 3_600_000;
+  const store = openStore({ file: ":memory:", now: () => now });
+  store.saveTgAccount("s", { userId: "9", status: "ok" });
+  store.setTgDialogs("s", [{ id: "-1001", title: "A", username: "guruh_azo", type: "guruh", members: 9 }]);
+  const add = (name) => {
+    store.saveShareTarget("s", name, { enabled: true });
+    store.saveShareScan("s", name, { canSend: false, note: "a'zo emas" });
+  };
+  ["@guruh_azo", "-1001234567", ...Array.from({ length: 7 }, (_, i) => `@guruh_${i}`)].forEach(add);
+  assert.equal(store.claimShareJoin("s"), null, "tarqatuvchi emas");
+  store.setShareAccount("s", true);
+  const joined = [];
+  for (let h = 0; h < 24; h++) {
+    const job = store.claimShareJoin("s");
+    if (job?.name) {
+      joined.push(job.name);
+      store.finishReaderJoin(job.name, "s", { state: "joined" });
+      assert.deepEqual(store.claimShareJoin("s"), { wait: true }, "darhol keyingisi yo'q");
+    }
+    now += HOUR;
+  }
+  assert.equal(joined.length, 5);
+  for (let h = 0; h < 48; h++, now += HOUR) {
+    const job = store.claimShareJoin("s");
+    if (job?.name) joined.push(job.name), store.finishReaderJoin(job.name, "s", { state: "joined" });
+  }
+  assert.deepEqual([...joined].sort(), Array.from({ length: 7 }, (_, i) => `@guruh_${i}`), "a'zo bo'lgani va yopig'i yo'q, takror yo'q");
+  assert.equal(store.claimShareJoin("s"), null);
+  store.close();
+});
