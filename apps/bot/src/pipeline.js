@@ -12,6 +12,7 @@ import {
   KIND_ROLE,
   allWanted,
   feedTakesAll,
+  isPickedSource,
   maxAllSources,
   feedMode,
   filtersWanted,
@@ -393,7 +394,7 @@ export function createWorker(
     // «⚡ Tezkor» (hamma guruh) — chet el (Rossiya, Yevropa…) yo'nalishi tashlanadi; o'zi tanlagan guruhdan esa hammasi.
     // Bot qayta yoqilgan bo'lsa — bazada «yuborilgan» deb turganlarga ikkinchi marta emas
     const already = new Set(store.postDeliveredTo?.(post.id) ?? []);
-    const targets = wanted.filter((u) => !already.has(u.chatId) && !rawPending.get(post.id)?.has(u.chatId) && !(quick.outOfScope && feedMode(u.profile) === "tezkor"));
+    const targets = wanted.filter((u) => !already.has(u.chatId) && !rawPending.get(post.id)?.has(u.chatId) && !(quick.outOfScope && feedMode(u.profile) === "tezkor" && !isPickedSource(u.profile, post.source)));
     if (!targets.length) return 0;
     targets.sort(byPlan); // Max → Pro → Free: navbatga shu tartibda qo'yiladi
     const pending = rawPending.get(post.id) ?? new Set();

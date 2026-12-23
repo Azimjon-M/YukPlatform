@@ -6,7 +6,7 @@ import { vehiclePallets, vehicleVolumeM3 } from "./match.js";
 import { SIDE_LABELS, intlChoices, intlLabel, regionLabel, routeChosen } from "./profile.js";
 import { weightText } from "./loadText.js";
 import { DEFAULT_ROUTE_SCOPE } from "./scope.js";
-import { FEED_MODES, feedModeTitle, feedOf, regionsText, trucksText } from "./feed.js";
+import { FEED_MODES, feedModeTitle, feedOf, feedUsesGroups, regionsText, trucksText } from "./feed.js";
 
 const formatT = (t) => String(t).replace(".", ",");
 const className = (id) => TRUCK_CLASSES.find((t) => t.id === id)?.name ?? id;
@@ -40,7 +40,7 @@ export function driverProfileRows(profile, scope = DEFAULT_ROUTE_SCOPE, { route 
   const feed = feedOf(profile);
   const mode = FEED_MODES[feed.mode];
   const feedRows = [{ id: "feed", icon: "🎛", label: "Rejim", value: feedModeTitle(profile) }];
-  if (mode.groups) {
+  if (feedUsesGroups(profile)) {
     const names = feed.sources.map(sourceName);
     const shown = names.length > 5 ? `${names.slice(0, 5).join(", ")} va yana ${names.length - 5} ta` : names.join(", ");
     feedRows.push({ id: "groups", icon: "📌", label: "Guruhlar", value: shown || "tanlanmagan" });

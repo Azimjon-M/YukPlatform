@@ -101,6 +101,18 @@ test("lenta: obuna tezligi (2026-12-05) — Max darhol, Pro 10 soniyadan keyin, 
   assert.deepEqual([count("max"), count("pro"), count("free")], [3, 2, 1]);
 });
 
+test("lenta: «Hamma guruhlar» + tanlangan guruhlar birga (2026-12-23)", () => {
+  const { add, feed } = setup();
+  add("@yuk_aaa", LOAD, 60_000);
+  add("@yuk_aaa", "Assalomu alaykum hammaga", 50_000);
+  add("-1001234567890", LOAD.replace("01", "04"), 40_000);
+  add("-1001234567890", "Bugun yo'l yopiq ekan", 30_000);
+  add("-1009876543210", LOAD.replace("01", "08"), 20_000);
+  const got = (extra) => feed.list(driver({ mode: "tezkor", extra, sources: ["-1001234567890"], scopes: ["ochiq"] }, { plan: "max" })).items.map((i) => i.post.source).sort();
+  assert.deepEqual(got("guruhlarim"), ["-1001234567890", "@yuk_aaa"], "ochiqlar + tanlangan yopiq; boshqa yopiq — yo'q");
+  assert.deepEqual(got("guruh_hammasi"), ["-1001234567890", "-1001234567890", "@yuk_aaa"], "📣 — tanlangandan quruq gap ham, ochiqdan faqat yuk");
+});
+
 test("lenta: «Hamma guruhlar» ichida tanlangan turlar", () => {
   const { add, feed } = setup();
   add("@yuk_aaa", LOAD, 60_000);

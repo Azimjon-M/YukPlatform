@@ -199,6 +199,17 @@ main {
   gap: 8px;
 }
 
+/* «Hamma guruhlar» ichidagi turlar: chapdan surilgan; ketma-ket ro'yxatlar orasi — bitta ro'yxatdagidek */
+.chips.list + .chips.list,
+.chips-nested,
+.chips-nested + .chips.list {
+  margin-top: 8px;
+}
+.chips-nested {
+  margin-left: 14px;
+  padding-left: 10px;
+  border-left: 2px solid var(--accent, #2481cc);
+}
 .chips.list {
   flex-direction: column;
 }

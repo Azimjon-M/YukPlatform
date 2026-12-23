@@ -91,7 +91,7 @@ export function createFeedList({ store, now = Date.now, warm = true, clock = () 
     const guruhlarim = feedMode(profile) === "guruhlarim";
     // «📣 Tanlangan guruhlardagi hamma xabarlar» (2026-12-04): o'sha guruhlarda nima yozilgan bo'lsa — hammasi; «yuk e'lonimi»,
     // aloqa va filtr tekshiruvlari yo'q (bot pipeline.js fast bilan bir qoida). Guruhlar soni — obuna bo'yicha
-    const takesAll = feedTakesAll(profile);
+    const onlyAll = feedTakesAll(profile);
     const allLimit = maxAllSources(driver);
     const owners = new Map();
     const ownerOf = (source) => {
@@ -109,7 +109,8 @@ export function createFeedList({ store, now = Date.now, warm = true, clock = () 
     for (const post of store.recentPostsSince(now() - minutes * 60_000, scanLimit)) {
       if (post.postedAt > visibleBefore) continue;
       if (guruhlarim && !rawWanted(profile, post.source)) continue;
-      if (takesAll && !allWanted(profile, post.source, allLimit)) continue;
+      const takesAll = allWanted(profile, post.source, allLimit); // 📣 shu guruhdan hammasi («Hamma guruhlar» bilan birga ham)
+      if (onlyAll && !takesAll) continue;
       if (!scopeWanted(driver, profile, post.source, ownerOf)) continue; // «Hamma guruhlar» ichida tanlangan turlar
       const closed = isClosedSource(post.source);
       if (!takesAll && closed && !closedContact(post)) continue;

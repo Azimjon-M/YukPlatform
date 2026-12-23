@@ -110,10 +110,32 @@ export function feedOf(profile) {
   const feed = profile?.feed;
   let mode = validFeedMode(feed?.mode) ?? DEFAULT_FEED_MODE;
   if (mode === "hududim") mode = "tezkor";
-  const sources = FEED_MODES[mode].groups && Array.isArray(feed?.sources) ? feed.sources.filter(validSourceName) : [];
+  const picked = Array.isArray(feed?.sources) ? feed.sources.filter(validSourceName) : [];
+  const extra = mode === "tezkor" && picked.length ? validExtra(feed?.extra) : null;
+  const sources = FEED_MODES[mode].groups || extra ? picked : [];
   // «Hamma xabarlar» rejimida filtr yo'q (transport va joy tekshirilmaydi) — saqlangan bo'lsa ham ishlatilmaydi
   const all = FEED_MODES[mode].all === true;
-  return { mode, sources, regions: all ? [] : validRegions(feed?.regions), trucks: all ? [] : validTrucks(feed?.trucks) };
+  return { mode, sources, ...(extra ? { extra } : {}), regions: all ? [] : validRegions(feed?.regions), trucks: all ? [] : validTrucks(feed?.trucks) };
+}
+
+// «🌐 Hamma guruhlar» bilan BIRGA tanlangan guruhlar (2026-12-23, Azimjon: «Hamma guruhlar va yopiq guruh yoki guruhlarimni bir
+// paytda tanlay olmayapman»): feed.extra — "guruhlarim" (📌 o'sha guruhlar ham, turi belgilanmagan bo'lsa ham) yoki "guruh_hammasi"
+// (📣 o'sha guruhlarda nima yozilsa — hammasi, qolganlaridan yuk e'lonlari). Faqat mode "tezkor" da; guruhlar — feed.sources
+const EXTRA_MODES = ["guruhlarim", "guruh_hammasi"];
+const validExtra = (id) => (EXTRA_MODES.includes(id) ? id : null);
+// Guruhlar ro'yxati qaysi ma'noda ishlatiladi: guruh rejimining o'zi yoki qo'shimchasi; ro'yxatsiz — null (chegara — roles.js)
+export const feedPickMode = ({ mode, extra = null } = {}) => (mode === "tezkor" ? validExtra(extra) : FEED_MODES[mode]?.groups ? mode : null);
+export const isPickedSource = (profile, source) => feedOf(profile).sources.some((name) => sourceKey(name) === sourceKey(source));
+// Tanlov ekrani (web, ilova): uchala qator ham belgi. part — FEED_MODE_CHOICES dan. → { mode, extra } yoki null (oxirgisi — olib
+// bo'lmaydi). 📌 va 📣 bitta ro'yxatni ishlatadi — bittasi belgilansa ikkinchisi o'chadi
+export const feedPartOn = ({ mode, extra = null }, part) => mode === part || (mode === "tezkor" && extra === part);
+export function toggleFeedPart({ mode, extra = null }, part) {
+  if (part === "tezkor") {
+    if (mode !== "tezkor") return { mode: "tezkor", extra: validExtra(mode) };
+    return extra ? { mode: extra, extra: null } : null;
+  }
+  if (mode === "tezkor") return { mode, extra: extra === part ? null : part };
+  return mode === part ? null : { mode: part, extra: null };
 }
 
 // «🌐 Hamma guruhlar» ichida qaysi turdagi guruhlar (2026-12-23, Azimjon: «hamma guruhlar bilan birgalikda yopiq guruhlar yoki
@@ -133,20 +155,22 @@ const validScopes = (list) => {
 export const feedScopes = (profile) => (feedOf(profile).mode === "tezkor" ? validScopes(profile?.feed?.scopes) : []);
 // "🌐 Hamma guruhlar" / "🌐 Ochiq guruhlar + 🔒 Yopiq guruhlarim" / boshqa rejim nomi
 export function feedModeTitle(profile) {
-  const m = FEED_MODES[feedOf(profile).mode];
+  const { mode, extra } = feedOf(profile);
+  const title = (id) => `${FEED_MODES[id].icon} ${FEED_MODES[id].name}`;
   const scopes = feedScopes(profile);
-  if (!scopes.length) return `${m.icon} ${m.name}`;
-  return FEED_SCOPES.filter((s) => scopes.includes(s.id)).map((s) => `${s.icon} ${s.name}`).join(" + ");
+  const parts = scopes.length ? FEED_SCOPES.filter((s) => scopes.includes(s.id)).map((s) => `${s.icon} ${s.name}`) : [title(mode)];
+  if (extra) parts.push(extra === "guruhlarim" ? "📌 Men tanlagan guruhlar" : title(extra));
+  return parts.join(" + ");
 }
 
 // Rejim «tanlangan guruhlardagi hamma xabar»mi (rejim nomi yoki profil)
 export const feedTakesAll = (modeOrProfile) =>
-  FEED_MODES[typeof modeOrProfile === "string" ? (validFeedMode(modeOrProfile) ?? DEFAULT_FEED_MODE) : feedOf(modeOrProfile).mode].all === true;
+  FEED_MODES[typeof modeOrProfile === "string" ? (validFeedMode(modeOrProfile) ?? DEFAULT_FEED_MODE) : feedOf(modeOrProfile).mode].all === true; // «Hamma guruhlar» + 📣 — bu emas (qolgan guruhlardan yuk e'lonlari ham keladi)
 // Shu manbadagi HAR QANDAY xabar bu haydovchiga boradimi. limit — obuna bo'yicha guruhlar soni (roles.js maxAllSources):
 // obunasi tushib qolgan bo'lsa, ro'yxatining faqat boshidagi shunchasi ishlaydi
 export function allWanted(profile, source, limit = Infinity) {
-  const { mode, sources } = feedOf(profile);
-  if (FEED_MODES[mode].all !== true) return false;
+  const { mode, extra, sources } = feedOf(profile);
+  if (FEED_MODES[extra ?? mode].all !== true) return false;
   const key = sourceKey(source);
   return sources.slice(0, limit).some((name) => sourceKey(name) === key);
 }
@@ -200,7 +224,7 @@ export const filtersWanted = (profile, look) => regionWanted(profile, look?.orig
 export const feedMode = (profile) => feedOf(profile).mode;
 // Rejim uchun mashina formasi kerakmi (tezkor va guruhlarimda — yo'q)
 export const feedNeedsVehicle = (modeOrProfile) => FEED_MODES[typeof modeOrProfile === "string" ? (validFeedMode(modeOrProfile) ?? DEFAULT_FEED_MODE) : feedMode(modeOrProfile)].vehicle;
-export const feedUsesGroups = (modeOrProfile) => FEED_MODES[typeof modeOrProfile === "string" ? (validFeedMode(modeOrProfile) ?? DEFAULT_FEED_MODE) : feedMode(modeOrProfile)].groups;
+export const feedUsesGroups = (modeOrProfile) => feedPickMode(typeof modeOrProfile === "string" ? { mode: validFeedMode(modeOrProfile) ?? DEFAULT_FEED_MODE } : feedOf(modeOrProfile)) != null;
 
 // Tashqaridan (Mini App, bot tugmalari) kelgan rejim. → { feed } yoki { error, field: "feed" | "groups" }.
 // Manbalar faqat ko'rinishi bo'yicha tekshiriladi; ro'yxatda bormi va bu odamga ko'rinadimi — bot va server o'zi qisqartiradi
@@ -216,10 +240,10 @@ export function sanitizeFeed(input) {
   const regions = validRegions(input.regions);
   const trucks = validTrucks(input.trucks);
   const filters = FEED_MODES[mode].all ? {} : { ...(regions.length ? { regions } : {}), ...(trucks.length ? { trucks } : {}) };
-  if (!FEED_MODES[mode].groups) {
-    const scopes = mode === "tezkor" ? validScopes(input.scopes) : [];
-    return { feed: { mode, sources: [], ...filters, ...(scopes.length ? { scopes } : {}) } };
-  }
+  const extra = mode === "tezkor" ? validExtra(input.extra) : null;
+  const scopes = mode === "tezkor" ? validScopes(input.scopes) : [];
+  const scopePart = scopes.length ? { scopes } : {};
+  if (!FEED_MODES[mode].groups && !extra) return { feed: { mode, sources: [], ...filters, ...scopePart } };
   const seen = new Set();
   const sources = [];
   for (const name of Array.isArray(input.sources) ? input.sources : []) {
@@ -229,7 +253,7 @@ export function sanitizeFeed(input) {
   }
   if (sources.length === 0) return { error: "Kamida bitta guruh yoki kanalni tanlang", field: "groups" };
   if (sources.length > FEED_SOURCES_MAX) return { error: `Ko'pi bilan ${FEED_SOURCES_MAX} ta guruh tanlash mumkin`, field: "groups" };
-  return { feed: { mode, sources, ...filters } };
+  return { feed: { mode, sources, ...filters, ...scopePart, ...(extra ? { extra } : {}) } };
 }
 
 // Shu manbadagi e'lon haydovchiga AI'siz, asl matn bilan (darhol) ketadimi: tezkor — har qanday guruhdan,
@@ -289,9 +313,8 @@ export const regionsText = (regions) => (regions?.length ? regions.map(regionTit
 
 // "🌐 Hamma guruhlar" / "📌 Faqat men tanlaydigan guruhlar (3 ta guruh) · 🚚 Fura · 📍 Toshkent shahri"
 export function feedLabel(profile) {
-  const { mode, sources, regions, trucks } = feedOf(profile);
-  const m = FEED_MODES[mode];
-  const parts = [`${feedModeTitle(profile)}${m.groups ? ` (${sources.length} ta guruh)` : ""}`];
+  const { sources, regions, trucks } = feedOf(profile);
+  const parts = [`${feedModeTitle(profile)}${feedUsesGroups(profile) ? ` (${sources.length} ta guruh)` : ""}`];
   if (trucks.length) parts.push(`🚚 ${trucksText(trucks)}`);
   if (regions.length) parts.push(`📍 ${regionsText(regions)}`);
   return parts.join(" · ");
