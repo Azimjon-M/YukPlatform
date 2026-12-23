@@ -128,7 +128,7 @@ export async function handleParsed(post, result, deps) {
 
   // Avval hamma yangi yuklarni bazaga yozamiz, keyin yuboramiz:
   // yuborish o'rtasida dastur to'xtasa ham, o'sha yuk ikkinchi marta yuborilmaydi
-  const keys = loadKeys(loads);
+  const keys = loadKeys(loads, { truck: post.shipper != null });
   const fresh = [];
   loads.forEach((load, i) => {
     if (store.hasRecentLoad(keys[i], windowMs, kind)) return;

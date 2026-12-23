@@ -10,8 +10,8 @@
 // haydovchilarga yuboradi (pipeline.js) va natijani shu yerga yozadi (resultText).
 // Chegara: 24 soatda SHIPPER_LOAD_LIMIT ta e'lon (Azimjon: «Darhol, kunlik limit bilan»; spam — boshqaruv markazidan blok).
 import { InlineKeyboard } from "grammy";
-import { extractPhones } from "@yuk/parser";
-import { formatContactPhone, placeText, planOf, routeInScope, scopeCountries, shipperDailyLimit, shipperLimitText } from "@yuk/shared";
+import { extractPhones, parseByRules } from "@yuk/parser";
+import { AI_TRUCK_CLASSES, fillTruck, formatContactPhone, hasRoute, loadNeedsText, missingLoadParts, placeText, planOf, readLoadText, routeInScope, scopeCountries, shipperDailyLimit, shipperLimitText } from "@yuk/shared";
 import { escapeHtml, formatLoad } from "./format.js";
 import { MENU } from "./menu.js";
 
@@ -22,7 +22,7 @@ export const DRAFT_TTL_MS = 60 * 60_000;
 export const MAX_DRAFT_LOADS = 5;
 // repeat / stop — 2026-12-05 da bir necha soat bo'lgan «O'zim to'xtataman» rejimining tugmalari: rejim olib tashlandi, lekin
 // chatda qolgan eski xabarlardagi tugma bosilsa javobsiz qolmasin (bot.js)
-export const LOAD_CALLBACKS = { send: "yb:send", repeat: "yb:rep", stop: /^yb:stop:(\d+)$/, cancel: "yb:no", phone: /^yb:ph:(\d)$/ };
+export const LOAD_CALLBACKS = { send: "yb:send", repeat: "yb:rep", stop: /^yb:stop:(\d+)$/, cancel: "yb:no", phone: /^yb:ph:(\d)$/, truck: /^yb:tr:(\w+)$/ };
 
 const EXAMPLE = "Andijondan Toshkentga 20 tonna un bor, tent fura kerak, 3 mln, ertaga. 90 123 45 67";
 
@@ -47,8 +47,8 @@ export function loadIntro() {
 
 export const LOAD_TEXT = {
   // Azimjon, 2026-11-12: misol endi QALIN (<b>) — loadIntro bilan bir xil ko'rinish
-  notLoad: () => `🤔 Bu xabardan yukni tushunmadim. Qayerdan, qayerga, nima yuk va necha tonna ekanini yozing, masalan:\n<b>${EXAMPLE}</b>`,
-  truck: "🤔 Bu bo'sh mashina e'loniga o'xshaydi. Siz yuk beruvchisiz — yukingizni yozing (qayerdan, qayerga, necha tonna). " +
+  notLoad: () => `🤔 Bu xabardan yukni tushunmadim. Qayerdan, qayerga, nima yuk va qanday mashina kerakligini yozing, masalan:\n<b>${EXAMPLE}</b>`,
+  truck: "🤔 Bu bo'sh mashina e'loniga o'xshaydi. Siz yuk beruvchisiz — yukingizni yozing (qayerdan, qayerga, qanday mashina kerak). " +
     "Haydovchi bo'lsangiz — «🔄 Rolni almashtirish».",
   busy: () => "⏳ Hozir xabaringizni tushuna olmadim. Bir daqiqadan keyin qayta yuboring.",
   // Ovozli xabar (2026-11-27): eshitilgani ko'rsatiladi, keyin matndek; tushunilmasa — yozib yuborishni taklif qilamiz
@@ -56,6 +56,11 @@ export const LOAD_TEXT = {
   voiceFail: `🎤 Ovozingizni tushuna olmadim. Qaytadan, aniqroq ayting — yoki yozib yuboring, masalan:\n<b>${EXAMPLE}</b>`,
   voiceLong: "🎤 Ovozli xabar juda uzun — 2 daqiqagacha qilib ayting yoki yozib yuboring.",
   limit: (limit) => `⚠️ 24 soatda ${limit} ta yuk yubordingiz — bu chegara. Keyingisini birozdan keyin yuboring.`,
+  // Shart ma'lumot yetishmaydi (shared missingLoadParts): e'lon rad etilmaydi, faqat yetishmagani so'raladi
+  need: (missing) =>
+    missing.length === 1 && missing[0] === "truck"
+      ? "🚚 <b>Qanday mashina kerak?</b>\nTanlang yoki yozing, masalan: <code>tent fura</code>"
+      : `✍️ E'londa <b>${loadNeedsText(missing)}</b> yozilmagan.\nFaqat shuni yozib yuboring — qolganini eslab qoldim.`,
   askPhone:
     "📞 <b>Haydovchilar qaysi raqamga qo'ng'iroq qilsin?</b>\nRaqamni yozib yuboring, masalan: <code>90 123 45 67</code> " +
     "(ikkita bo'lsa — vergul bilan).",
@@ -97,6 +102,19 @@ export function phoneKeyboard(saved = []) {
   return keyboard.text("❌ Bekor qilish", LOAD_CALLBACKS.cancel);
 }
 
+// Yetishmagan ma'lumot: faqat mashina qolgan bo'lsa — turlari tugmada
+export function needKeyboard(missing) {
+  const keyboard = new InlineKeyboard();
+  if (missing.length === 1 && missing[0] === "truck") {
+    AI_TRUCK_CLASSES.forEach((t, i) => {
+      keyboard.text(t.name, `yb:tr:${t.id}`);
+      if (i % 2 === 1) keyboard.row();
+    });
+    keyboard.row();
+  }
+  return keyboard.text("❌ Bekor qilish", LOAD_CALLBACKS.cancel);
+}
+
 // Yuborilgandan keyin (pipeline.js handleParsed natijasi) — yuk beruvchiga
 export function resultText(outcome) {
   if (outcome.status === "failed") return `⚠️ Yukingizni yuborib bo'lmadi: ${escapeHtml(outcome.error ?? "xato")}. Birozdan keyin qayta urinib ko'ring.`;
@@ -129,9 +147,15 @@ export function createLoadDesk({ store, parse, scope, now = Date.now, limit = nu
   const current = (chatId) => fresh(store.loadDraft(chatId));
   const saved = (user) => (user?.loadPhones?.length ? user.loadPhones : user?.phone ? [user.phone] : []);
 
-  // Tayyor yuklar bilan qoralama: raqam yo'q — so'raladi, bor — tasdiqlash
+  // Qaysi bosqich: shart ma'lumot yetishmaydi → raqam yo'q → tasdiqlash
+  const stageOf = (loads) => (missingLoadParts(loads).length ? "need" : loads.every((load) => load.phones?.length) ? "confirm" : "phone");
+  // Qoralama: yetishmagani so'raladi, keyin raqam, hammasi bor — tasdiqlash
   function show(chatId, draft, user) {
     store.setLoadDraft(chatId, draft);
+    if (draft.stage === "need") {
+      const missing = missingLoadParts(draft.loads);
+      return { text: LOAD_TEXT.need(missing), keyboard: needKeyboard(missing), stage: "need" };
+    }
     if (draft.stage === "phone") return { text: LOAD_TEXT.askPhone, keyboard: phoneKeyboard(saved(user)), stage: "phone" };
     const url = draft.loads.length === 1 ? editUrl() : null;
     return { text: previewText(draft.loads, { more: draft.more ?? 0 }), keyboard: previewKeyboard({ editUrl: url }), stage: "confirm" };
@@ -161,17 +185,25 @@ export function createLoadDesk({ store, parse, scope, now = Date.now, limit = nu
       tries.push(now());
       attempts.set(chatId, tries);
       if (attempts.size > 5000) attempts.delete(attempts.keys().next().value);
-      const result = await parse(text);
+      const { text: full, result } = await readLoadText({ draft, text, parse, rules: parseByRules });
       if (!result) return { text: LOAD_TEXT.busy() };
       if (result.ok && result.postType === "mashina_bor") return { text: LOAD_TEXT.truck };
       if (!result.ok || result.postType !== "yuk_bor" || !result.loads?.length) return { text: LOAD_TEXT.notLoad() };
-      const inScope = result.loads.filter((load) => routeInScope(load, scope));
+      const inScope = result.loads.filter((load) => !hasRoute(load) || routeInScope(load, scope));
       if (!inScope.length) return { text: scopeText(result.loads, scope) };
       const loads = inScope.slice(0, MAX_DRAFT_LOADS);
-      const next = { text: text.slice(0, 2000), loads, more: inScope.length - loads.length, at: now(), by: result.by ?? "ai" };
+      const next = { text: full.slice(0, 2000), loads, more: inScope.length - loads.length, at: now(), by: result.by ?? "ai" };
       // Parser raqamni matndan oladi (har yukka bir xil). Yo'q bo'lsa — so'raymiz
-      const stage = loads.every((load) => load.phones?.length) ? "confirm" : "phone";
-      return show(chatId, { ...next, stage }, user);
+      return show(chatId, { ...next, stage: stageOf(loads) }, user);
+    },
+
+    // Mashina tugmasi → ko'rinish yoki null (qoralama yo'q). Matnga ham yoziladi — guruhlarga shu matn tarqatiladi
+    pickTruck(chatId, id, user) {
+      const draft = current(chatId);
+      const truck = AI_TRUCK_CLASSES.find((t) => t.id === id);
+      if (!truck || draft?.stage !== "need") return null;
+      const loads = fillTruck(draft.loads, { truckClass: id });
+      return show(chatId, { ...draft, text: `${draft.text}\n🚚 ${truck.name}`, loads, stage: stageOf(loads) }, user);
     },
 
     // Raqam tugmasi (oldin yozgani) → ko'rinish yoki null (qoralama yo'q)
@@ -185,7 +217,8 @@ export function createLoadDesk({ store, parse, scope, now = Date.now, limit = nu
     // «✅ Yuborish». → { ok: true, id, loads } | { ok: false, reason: "stale" | "phone" | "limit" }
     send(chatId, user, { sender = null } = {}) {
       const draft = current(chatId);
-      if (!draft) return { ok: false, reason: "stale" };
+      // Shart ma'lumotsiz qoralama (yetishmagani hali yozilmagan) yuborilmaydi
+      if (!draft || missingLoadParts(draft.loads).length) return { ok: false, reason: "stale" };
       if (draft.stage !== "confirm" || !draft.loads.every((load) => load.phones?.length)) return { ok: false, reason: "phone" };
       if (store.shipperPostCount(chatId) >= limitFor(user)) return { ok: false, reason: "limit" };
       const { id } = store.addDirectPost({ chatId, text: draft.text, loads: draft.loads, via: "bot", sender });

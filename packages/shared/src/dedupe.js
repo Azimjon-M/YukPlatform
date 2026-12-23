@@ -25,10 +25,12 @@ export function loadKey(load) {
 // E'londagi barcha yuklarning kalitlari. Bitta e'londa bir xil yuk ikki marta yozilgan bo'lsa
 // (masalan, Farg'ona → Toshkent ploshatka ikki qatorda), ikkinchisiga "#2" qo'shiladi:
 // ular alohida yuk, lekin e'lon qayta tashlansa, yana o'sha kalitlar chiqadi.
-export function loadKeys(loads) {
+// truck: true — yuk beruvchining o'z yuki: og'irlik yozilmagan bo'lishi mumkin (2026-12-23), shunda mashina turi farqlaydi
+// (bitta yo'nalishga fura va isuzu — ikki xil yuk)
+export function loadKeys(loads, { truck = false } = {}) {
   const count = new Map();
   return loads.map((load) => {
-    const key = loadKey(load);
+    const key = loadKey(load) + (truck && load.weightT == null && load.truckClass ? load.truckClass : "");
     const n = (count.get(key) ?? 0) + 1;
     count.set(key, n);
     return n === 1 ? key : `${key}#${n}`;

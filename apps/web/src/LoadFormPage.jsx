@@ -1,7 +1,7 @@
 // «📦 Yuk berish» — yuk beruvchi o'z yukini mos haydovchilarga yuboradi (2026-11-10, Azimjon: «Forma va oddiy yozish
 // bo'lsin … raqam ulashish emas balki raqam yozish kerak»). Botdagi «📦 Yuk berish» tugmasi shu sahifani ochadi (?v=yuk);
 // botga yozilgan yukni «✏️ Formada tuzatish» bilan ochsa — ?d=1: forma o'sha qoralama bilan to'ldiriladi.
-// Majburiy: qayerdan, qayerga, og'irligi, telefon (1–2 ta, YOZILADI; oxirgi yukdagisi yoki o'zi ulashgani tayyor turadi).
+// Majburiy: qayerdan, qayerga, qanday mashina (turi yoki kuzovi; 2026-12-23), telefon (1–2 ta, YOZILADI; oxirgi yukdagisi yoki o'zi ulashgani tayyor turadi).
 // Qolgani ixtiyoriy. Tekshiruv @yuk/shared sanitizeShipperLoad da — server ham, bot ham xuddi shu bilan tekshiradi.
 // Yuborish: serverga (POST /pub/loads) → navbat → bot mos haydovchilarga yuboradi va natijani chatga yozadi.
 // Server bilan aloqa yo'q, lekin botning pastki menyusidan ochilgan — botga sendData bilan (bot o'zi tekshiradi).
@@ -49,7 +49,7 @@ const EMPTY = {
 };
 
 const ANY = "*";
-const CLASS_OPTIONS = [{ id: ANY, label: "Farqi yo'q" }, ...TRUCK_CLASSES.map((t) => ({ id: t.id, label: t.name, sub: capacityRangeText(t.capacityT) }))];
+const CLASS_OPTIONS = TRUCK_CLASSES.map((t) => ({ id: t.id, label: t.name, sub: capacityRangeText(t.capacityT) }));
 const BODY_OPTIONS = [{ id: ANY, label: "Farqi yo'q" }, ...BODY_TYPES.filter((b) => b.form !== false).map((b) => ({ id: b.id, label: b.name }))];
 const CURRENCY_LABEL = { UZS: "so'm", USD: "$", RUB: "₽", KZT: "₸" };
 const CURRENCY_OPTIONS = CURRENCIES.map((id) => ({ id, label: CURRENCY_LABEL[id] ?? id }));
@@ -61,7 +61,7 @@ const WHEN_OPTIONS = [
   { id: "Yuk tayyor", label: "Yuk tayyor" },
 ];
 // Xato maydoni → qaysi bo'limni ko'rsatamiz
-const SECTION_OF = { from: "lf-from", to: "lf-to", weight: "lf-cargo", vehicleCount: "lf-vehicle", price: "lf-price", phones: "lf-phones" };
+const SECTION_OF = { from: "lf-from", to: "lf-to", weight: "lf-cargo", truck: "lf-vehicle", vehicleCount: "lf-vehicle", price: "lf-price", phones: "lf-phones" };
 
 // Shahar maslahatlari: viloyat — ro'yxatimizdagi shaharlar, davlat — uning shaharlari
 function citiesOf(area) {
@@ -295,7 +295,7 @@ export function LoadFormPage({ me, scope, draft: wantDraft = false, onAuthLost }
 
   const update = (patch) => {
     setForm((f) => ({ ...f, ...patch }));
-    setError((e) => (e && Object.keys(patch).some((k) => k === e.field || (e.field === "weight" && k === "weightUnit")) ? null : e));
+    setError((e) => (e && Object.keys(patch).some((k) => k === e.field || (e.field === "weight" && k === "weightUnit") || (e.field === "truck" && (k === "truckClass" || k === "bodyType"))) ? null : e));
   };
 
   const fail = useCallback((problem) => {
@@ -411,7 +411,7 @@ export function LoadFormPage({ me, scope, draft: wantDraft = false, onAuthLost }
           <input maxLength={SHIPPER_LOAD_LIMITS.cargo} placeholder="masalan: un, sement, mebel" value={form.cargo} onChange={(e) => update({ cargo: e.target.value })} />
         </label>
         <label className="field">
-          <span>Og'irligi</span>
+          <span>Og'irligi <em className="ctrl-opt">ixtiyoriy</em></span>
           <input
             inputMode="decimal"
             placeholder={form.weightUnit === "kg" ? "masalan: 500" : "masalan: 20"}
@@ -433,11 +433,11 @@ export function LoadFormPage({ me, scope, draft: wantDraft = false, onAuthLost }
         </div>
       </Section>
 
-      <Section id="lf-vehicle" title="🚚 Qanday transport kerak?" hint="Ixtiyoriy. Tanlansa — faqat shunday transport haydovchilariga boradi." error={errorFor("vehicleCount")}>
+      <Section id="lf-vehicle" title="🚚 Qanday transport kerak?" hint="Turini yoki kuzovini tanlang — shunday transport haydovchilariga boradi." error={errorFor("truck") ?? errorFor("vehicleCount")}>
         <Chips
           options={CLASS_OPTIONS}
-          selected={(id) => (id === ANY ? !form.truckClass : form.truckClass === id)}
-          onPick={(id) => update({ truckClass: id === ANY ? null : id, ...(id !== ANY && !needsBodyType(id) ? { bodyType: null } : {}) })}
+          selected={(id) => form.truckClass === id}
+          onPick={(id) => update({ truckClass: form.truckClass === id ? null : id, ...(!needsBodyType(id) ? { bodyType: null } : {}) })}
         />
         {(!form.truckClass || needsBodyType(form.truckClass)) && (
           <>

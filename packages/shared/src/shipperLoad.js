@@ -43,6 +43,66 @@ function placeOf(area, city) {
   return { region: "xorij", country: area, city };
 }
 
+// --- E'londa SHART bo'lgan ma'lumotlar (2026-12-23, Azimjon: «Shartlarga og'irlik o'rniga qanday mashina kerakligi bo'lsin»):
+// qayerdan, qayerga, qanday mashina (transport turi YOKI kuzov), telefon. Og'irlik, yuk nomi, narx, vaqt — ixtiyoriy.
+// Bot chati (shipperLoads.js), ilova chati (loadChat.js) va forma (sanitizeShipperLoad) — uchalasida bitta qoida.
+// Telefon chatlarda alohida bosqichda so'raladi, shuning uchun bu ro'yxatda yo'q.
+export const LOAD_NEED_TEXT = { from: "📍 qayerdan", to: "🏁 qayerga", truck: "🚚 qanday mashina kerakligi" };
+const hasSide = (load, side) => Boolean(load?.[`${side}Region`] || load?.[`${side}Country`]);
+export const hasRoute = (load) => hasSide(load, "from") && hasSide(load, "to");
+export const hasTruck = (load) => Boolean(load?.truckClass || (load?.bodyType && load.bodyType !== "boshqa"));
+// → yetishmayotganlari: ["from", "to", "truck"] dan (hammasi bor — [])
+export function missingLoadParts(loads) {
+  const missing = [];
+  if (loads.some((l) => !hasSide(l, "from"))) missing.push("from");
+  if (loads.some((l) => !hasSide(l, "to"))) missing.push("to");
+  if (loads.some((l) => !hasTruck(l))) missing.push("truck");
+  return missing;
+}
+export const loadNeedsText = (missing) => {
+  const names = missing.map((id) => LOAD_NEED_TEXT[id]);
+  return names.length > 1 ? `${names.slice(0, -1).join(", ")} va ${names.at(-1)}` : (names[0] ?? "");
+};
+// Mashinasi yo'q yuklarga — aytilgan mashina (o'zida bori o'zgarmaydi)
+export const fillTruck = (loads, { truckClass = null, bodyType = null } = {}) =>
+  loads.map((load) => {
+    if (hasTruck(load)) return load;
+    const filled = { ...load, truckClass, bodyType };
+    return { ...filled, category: cargoCategory(filled) };
+  });
+// Qoidaviy parser lug'atida yo'q, lekin yuk beruvchi so'zlab beradigan nomlar
+const SMALL_TRUCK = /sprinter|спринтер/i;
+const truckOf = (loads, text) => loads.find(hasTruck) ?? (SMALL_TRUCK.test(text) ? { truckClass: "kichik", bodyType: null } : null);
+
+// Yuk beruvchi yozganini o'qish. draft — «yetishmayapti» deb so'ralgan qoralama ({ stage: "need", text, loads }) yoki null:
+// javobi («Toshkentdan», «fura») oldingi matnga qo'shilib qayta o'qiladi. Butun e'lonni qaytadan yozgan bo'lsa (qoralamada
+// bor tomonni yana yozgan) — yangi e'lon. rules(text) — parseByRules (tez), parse(text) — to'liq (AI ham) → natija | null.
+// → { text, result } — text: shu paytgacha yozgan hamma narsasi
+export async function readLoadText({ draft = null, text: written, parse, rules }) {
+  let text = written;
+  let quick = rules(text);
+  // «Qanday mashina?» ga «labo bor» deb javob berdi — bo'sh mashina e'loni emas, so'ralgan narsa
+  if (draft?.stage === "need" && !quick?.loads?.some(hasTruck)) {
+    text = text.replace(/(^|\s)(bor|бор)(?=[\s.,!]|$)/giu, "$1").trim();
+    quick = rules(text);
+  }
+  const said = quick?.loads ?? [];
+  const repeats = (side) => said.some((l) => hasSide(l, side)) && draft.loads.every((l) => hasSide(l, side));
+  const adding = draft?.stage === "need" && !repeats("from") && !repeats("to");
+  const full = adding ? `${draft.text}\n${text}` : text;
+  let result = await parse(full);
+  // Qo'shilgan matn boshqacha tushunilsa («labo bor» — bo'sh mashina) yoki AI band — oldin tushunilgan yuklar yo'qolmaydi
+  if (adding && !(result?.ok !== false && result?.postType === "yuk_bor" && result.loads?.length >= draft.loads.length)) {
+    result = { ok: true, postType: "yuk_bor", loads: draft.loads, by: draft.by };
+  }
+  if (result?.postType === "yuk_bor" && result.loads?.length) {
+    // Bir nechta yukli yangi e'londa birining mashinasi boshqasiga yozilmaydi — faqat so'ralgan javobda hammasiga
+    const truck = adding || result.loads.length === 1 ? truckOf(said, text) : null;
+    if (truck) result = { ...result, loads: fillTruck(result.loads, truck) };
+  }
+  return { text: full, result };
+}
+
 // Raqamlar: yozilganlari (bo'shlari tashlanadi) → ["+998901234567"] yoki { error }
 export function shipperPhones(list) {
   const raw = (Array.isArray(list) ? list : [list]).map((p) => String(p ?? "").trim()).filter(Boolean);
@@ -70,10 +130,15 @@ export function sanitizeShipperLoad(input, { scope } = {}) {
   if (!areas.has(input.from)) return { error: "Yuk qayerdan olinishini tanlang", field: "from" };
   if (!areas.has(input.to)) return { error: "Yuk qayerga borishini tanlang", field: "to" };
 
+  // Qanday mashina kerakligi — shart (transport turi yoki kuzov); og'irlik ixtiyoriy (Azimjon, 2026-12-23)
+  const truckClass = TRUCK_CLASS_IDS.includes(input.truckClass) ? input.truckClass : null;
+  const body = bodyId(input.bodyType);
+  const bodyType = BODY_TYPE_IDS.includes(body) && body !== "boshqa" ? body : null;
+  if (!truckClass && !bodyType) return { error: "Qanday mashina kerakligini tanlang", field: "truck" };
+
   const weight = number(input.weight);
-  if (weight == null) return { error: "Yuk og'irligini yozing", field: "weight" };
-  const weightT = input.weightUnit === "kg" ? weight / 1000 : weight;
-  if (Number.isNaN(weight) || !inRange(weightT, L.weightT)) return { error: "Og'irlik noto'g'ri (10 kg dan 100 tonnagacha)", field: "weight" };
+  const weightT = weight != null && input.weightUnit === "kg" ? weight / 1000 : weight;
+  if (weight != null && (Number.isNaN(weight) || !inRange(weightT, L.weightT))) return { error: "Og'irlik noto'g'ri (10 kg dan 100 tonnagacha)", field: "weight" };
 
   const price = number(input.price);
   if (Number.isNaN(price) || (price != null && !inRange(price, L.price))) return { error: "Narx noto'g'ri", field: "price" };
@@ -85,8 +150,6 @@ export function sanitizeShipperLoad(input, { scope } = {}) {
 
   const from = placeOf(input.from, text(input.fromCity, L.city));
   const to = placeOf(input.to, text(input.toCity, L.city));
-  const truckClass = TRUCK_CLASS_IDS.includes(input.truckClass) ? input.truckClass : null;
-  const body = bodyId(input.bodyType);
   const raw = {
     fromCity: from.city,
     fromPlace: null,
@@ -97,11 +160,11 @@ export function sanitizeShipperLoad(input, { scope } = {}) {
     toRegion: to.region,
     toCountry: to.country,
     cargo: text(input.cargo, L.cargo),
-    weightT: Math.round(weightT * 1000) / 1000,
+    weightT: weightT != null ? Math.round(weightT * 1000) / 1000 : null,
     volumeM3: null,
     pallets: null,
     truckClass,
-    bodyType: BODY_TYPE_IDS.includes(body) && body !== "boshqa" ? body : null,
+    bodyType,
     vehicleCount: count != null ? Math.round(count) : null,
     loadingSides: [],
     partial: false,

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { openStore } from "@yuk/store";
 import { CHAT_TEXT, chatParser, createLoadChat, postResult } from "../src/loadChat.js";
 
-const LOAD = { fromRegion: "andijon", fromCity: "Andijon", toRegion: "toshkent_sh", toCity: "Toshkent", weightT: 20, cargo: "un", phones: [] };
+const LOAD = { fromRegion: "andijon", fromCity: "Andijon", toRegion: "toshkent_sh", toCity: "Toshkent", weightT: 20, cargo: "un", truckClass: "fura", phones: [] };
 
 function setup(parsed) {
   const store = openStore({ file: ":memory:", now: () => 1_000 });
@@ -57,14 +57,16 @@ test("yuk chati: saqlangan raqamni tanlash, bekor qilish", async () => {
   store.close();
 });
 
-test("yuk chati: yo'nalish yoki yuk yozilmagan — nimasi yetishmasligi aytiladi, matni tahrirlash uchun qaytadi", async () => {
+test("yuk chati: yo'nalish yoki mashina yozilmagan — nimasi yetishmasligi aytiladi, matni tahrirlash uchun qaytadi", async () => {
   const { store, chat, user } = setup({ ok: true, postType: "yuk_bor", loads: [{ fromRegion: "andijon", phones: [] }] });
   const view = await chat.read(77, "Andijondan yuk bor", user());
   assert.equal(view.stage, null);
-  assert.match(view.text, /qayerdan → qayerga/);
-  assert.match(view.text, /nima yuk/);
+  assert.match(view.text, /🏁 qayerga va 🚚 qanday mashina/);
   assert.equal(view.editText, "Andijondan yuk bor");
-  assert.equal(chat.current(77, user()), null);
+  assert.equal(chat.current(77, user()).stage, null, "yetishmagani kutilyapti");
+  assert.equal(chat.waiting(77), true);
+  assert.equal(chat.setPhone(77, "90 123 45 67", user()), null, "raqam bilan chetlab o'tib bo'lmaydi");
+  assert.equal(chat.send(77, user()).ok, false);
   store.close();
 });
 
@@ -113,5 +115,24 @@ test("yuk chati: tanilmagan joy — aynan o'sha so'z so'raladi", async () => {
   assert.equal(view.stage, null);
   assert.match(view.text, /«xyzobodan» qaysi joy/);
   assert.equal(view.editText, "10 tonna shagʻal bor xyzobodan fargonaga");
+  store.close();
+});
+
+test("yuk chati: yetishmaganini alohida yozsa — oldingi matnga qo'shiladi; og'irlik shart emas; butun matn — yangi e'lon", async () => {
+  const { parseByRules } = await import("@yuk/parser");
+  const store = openStore({ file: ":memory:", now: () => 1_000 });
+  store.saveDriver(77, { name: "Ali", active: true });
+  const chat = createLoadChat({ store, scope: "qoshni", now: () => 1_000, parse: chatParser({ rules: parseByRules }) });
+  const say = (text) => chat.read(77, text, store.getDriver(77));
+  assert.match((await say("Samarqandga un bor 90 123 45 67")).text, /📍 qayerdan va 🚚 qanday mashina/);
+  assert.match((await say("Toshkentdan")).text, /E'londa 🚚 qanday mashina kerakligi yozilmagan/);
+  const view = await say("fura");
+  assert.equal(view.stage, "confirm");
+  assert.match(view.cards[0].join(" "), /Toshkent.*Samarqand.*Fura.*998901234567/);
+  chat.cancel(77);
+  await say("Samarqandga un bor");
+  const fresh = await say("Andijondan Buxoroga sement bor, isuzu kerak 90 123 45 67");
+  assert.equal(fresh.editText, "Andijondan Buxoroga sement bor, isuzu kerak 90 123 45 67");
+  assert.equal(fresh.cards.length, 1);
   store.close();
 });

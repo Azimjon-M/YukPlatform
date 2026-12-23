@@ -5,12 +5,16 @@
 //   → bot ishchisi mos haydovchilarga yuboradi → natija (ilova posts dan so'raydi; bot ham Telegram chatiga yozadi).
 // Qoralama o'sha joyda — drivers.load_draft: botda boshlangani ilovada ham ko'rinadi va aksincha.
 // Javoblar HTMLsiz oddiy matn: ilova o'zi chizadi.
-import { extractPhones } from "@yuk/parser";
+import { extractPhones, parseByRules } from "@yuk/parser";
 import {
   canSelectShareTargets,
   formatContactPhone,
+  hasRoute,
+  loadNeedsText,
+  missingLoadParts,
   placeText,
   planOf,
+  readLoadText,
   routeInScope,
   scopeCountries,
   shipperDailyLimit,
@@ -25,14 +29,15 @@ export const EXAMPLE = "Andijondan Toshkentga 20 tonna un bor, tent fura kerak, 
 export const CHAT_TEXT = {
   intro: `Yukingizni oddiy yozib yuboring — mos haydovchilar sizga o'zlari qo'ng'iroq qiladi.\n\nMasalan:\n${EXAMPLE}`,
   // Texnik gap yo'q (Azimjon, 2026-11-25: «"salom" … "AI band" … texnik gaplar kerak emas … boshidan yozing degan ma'noda»)
-  notLoad: `🙂 Bu yuk e'loniga o'xshamadi. Yukingiz haqida qaytadan yozing: qayerdan, qayerga, nima yuk va necha tonna.\n\nMasalan:\n${EXAMPLE}`,
-  truck: "🙂 Bu bo'sh mashina e'loniga o'xshaydi. Bu yerda yuk e'loni beriladi — yukingiz haqida yozing: qayerdan, qayerga, nima yuk va necha tonna.",
+  notLoad: `🙂 Bu yuk e'loniga o'xshamadi. Yukingiz haqida qaytadan yozing: qayerdan, qayerga, nima yuk va qanday mashina kerak.\n\nMasalan:\n${EXAMPLE}`,
+  truck: "🙂 Bu bo'sh mashina e'loniga o'xshaydi. Bu yerda yuk e'loni beriladi — yukingiz haqida yozing: qayerdan, qayerga, nima yuk va qanday mashina kerak.",
   // Tushunib bo'lmadi (AI ham javob bermadi) — foydalanuvchiga sabab emas, nima qilish kerakligi
-  busy: `🙂 Xabaringizni tushuna olmadim. Yukingiz haqida qaytadan, aniqroq yozing: qayerdan, qayerga, nima yuk va necha tonna.\n\nMasalan:\n${EXAMPLE}`,
+  busy: `🙂 Xabaringizni tushuna olmadim. Yukingiz haqida qaytadan, aniqroq yozing: qayerdan, qayerga, nima yuk va qanday mashina kerak.\n\nMasalan:\n${EXAMPLE}`,
   limit: (limit) => `⚠️ 24 soatda ${limit} ta yuk yubordingiz — bu chegara. Keyingisini birozdan keyin yuboring.`,
   askPhone: "📞 E'londa telefon raqami yo'q. Haydovchilar qaysi raqamga qo'ng'iroq qilsin? Raqamni tekshiring (o'zgartirsa bo'ladi) va «✅ Yuborish» ni bosing.",
-  // Ma'lumot yetishmaydi — yozgani qaytariladi, «✏️ Tahrirlash» bilan to'ldirib qayta yuboradi (Azimjon, 2026-11-25)
-  missing: (parts) => `✏️ E'londa ${parts.join(" va ")} yozilmagan. Pastdagi «✏️ Tahrirlash» ni bosing, qo'shib qayta yuboring.`,
+  // Shart ma'lumot yetishmaydi (shared missingLoadParts) — faqat o'shani yozsa kifoya, yoki «✏️ Tahrirlash» bilan to'ldiradi
+  missing: (missing) =>
+    `✏️ E'londa ${loadNeedsText(missing)} yozilmagan. Shuni yozib yuboring${missing.length === 1 && missing[0] === "truck" ? " (masalan: fura, isuzu, labo)" : ""} yoki «✏️ Tahrirlash» ni bosib to'ldiring.`,
   // Tanilmagan joy nomi («anjandan») — aynan shuni so'raymiz (umumiy «e'longa o'xshamadi» emas)
   unknownPlace: (words) =>
     `📍 «${words.join("», «")}» qaysi joy ekanini tushunmadim. Shahar yoki viloyat nomini to'liqroq yozing (masalan: Andijondan Farg'onaga). Pastdagi «✏️ Tahrirlash» ni bosing.`,
@@ -69,14 +74,6 @@ export function postResult(post) {
 }
 
 export const phonesIn = (text) => extractPhones(String(text ?? "")).slice(0, 2);
-// Yetishmayotgan asosiy ma'lumot: yo'nalish (ikkala tomoni) va yuk (nima yoki necha tonna)
-export function missingParts(loads) {
-  const parts = [];
-  if (loads.some((l) => !(l.fromRegion || l.fromCountry) || !(l.toRegion || l.toCountry))) parts.push("📍 qayerdan → qayerga");
-  if (loads.some((l) => !l.cargo && l.weightT == null && l.weightKg == null)) parts.push("📦 nima yuk, necha tonna");
-  return parts;
-}
-
 // Qoidaviy parser sabablaridan tanilmagan joy so'zlari: "noma'lum joy: anjandan, xyz" → ["anjandan", "xyz"]
 export const unknownPlaces = (reasons = []) =>
   reasons.flatMap((r) => r.match(/^noma'lum joy: (.+)$/)?.[1]?.split(/,\s*/) ?? []).filter(Boolean).slice(0, 3);
@@ -84,7 +81,7 @@ export const unknownPlaces = (reasons = []) =>
 // Ilova chatida matnni tushunish — doim bir xil natija berishi uchun tartib (Azimjon, 2026-11-25: bir xil matnga birinchi
 // safar «e'longa o'xshamadi», ikkinchi safar to'g'ri javob — AI'ning tasodifiy javobi edi):
 //   1) o'zimizning algoritm ishonchli → o'sha;  2) ishonchsiz, lekin qayerdan + qayerga topildi → o'sha (karta tasdiqlanadi);
-//   3) yuk e'loni emasligi aniq («salom») → AI'siz «boshqa»;  4) AI — faqat to'liq (yo'nalish + yuk) javobi qabul qilinadi;
+//   3) yuk e'loni emasligi aniq («salom») → AI'siz «boshqa»;  4) AI — faqat yo'nalishi to'liq javobi qabul qilinadi;
 //   5) AI yo'q yoki chala / «e'lon emas» dedi, algoritm esa yukni qisman topgan → algoritm natijasi + tanilmagan joylar
 //      (chat nima yetishmasligini yoki qaysi so'z tanilmaganini aniq aytadi). rules(text) — parseByRules, ai(text) → javob | null
 export function chatParser({ rules, ai = async () => null }) {
@@ -93,11 +90,11 @@ export function chatParser({ rules, ai = async () => null }) {
     const loads = quick.loads ?? [];
     if (quick.confident) return { ok: true, postType: quick.postType, loads, by: "rules" };
     const unknown = unknownPlaces(quick.reasons);
-    const placed = loads.filter((l) => (l.fromRegion || l.fromCountry) && (l.toRegion || l.toCountry));
+    const placed = loads.filter(hasRoute);
     if (quick.postType !== "mashina_bor" && placed.length) return { ok: true, postType: "yuk_bor", loads: placed, by: "rules" };
     if (!loads.length && !unknown.length && !/\d/.test(text) && text.trim().split(/\s+/).length < 6) return { ok: true, postType: "boshqa", loads: [], by: "rules" };
     const answer = await ai(text).catch(() => null);
-    if (answer?.ok && answer.postType === "yuk_bor" && answer.loads?.length && !missingParts(answer.loads).length) return { ...answer, by: "ai" };
+    if (answer?.ok && answer.postType === "yuk_bor" && answer.loads?.length && answer.loads.every(hasRoute)) return { ...answer, by: "ai" };
     if (answer?.ok && answer.postType === "mashina_bor" && !loads.length) return { ...answer, by: "ai" };
     if (loads.length && quick.postType !== "mashina_bor") return { ok: true, postType: "yuk_bor", loads, by: "rules", unknown };
     if (answer) return { ...answer, by: "ai", unknown };
@@ -119,6 +116,7 @@ export function createLoadChat({ store, parse, scope, now = Date.now, limit = nu
 
   // Qoralamaning «ko'rinishi»: { stage, text, cards, editText, phones? } — editText: yozgani («✏️ Tahrirlash»)
   function viewOf(draft, user) {
+    if (draft.stage === "need") return note(CHAT_TEXT.missing(missingLoadParts(draft.loads)), { editText: draft.text, failed: true });
     const cards = draft.loads.map(cardOf);
     if (draft.stage === "phone") return { stage: "phone", text: CHAT_TEXT.askPhone, cards, phones: phoneChoices(user), editText: draft.text };
     const text = CHAT_TEXT.confirm(draft.loads.length) + (draft.more > 0 ? `\n${CHAT_TEXT.more(draft.more)}` : "");
@@ -132,6 +130,9 @@ export function createLoadChat({ store, parse, scope, now = Date.now, limit = nu
   const note = (text, extra = {}) => ({ stage: null, text, ...extra });
 
   return {
+    // Yetishmayotgan ma'lumot kutilyaptimi (qisqa javob — «fura» — ham qabul qilinadi)
+    waiting: (chatId) => current(chatId)?.stage === "need",
+
     // Chat ochilganda: tugallanmagan qoralama (bot yoki ilovada boshlangan) — davom etadi
     current(chatId, user) {
       const draft = current(chatId);
@@ -146,21 +147,21 @@ export function createLoadChat({ store, parse, scope, now = Date.now, limit = nu
         if (text.trim().length < 25) return { ...viewOf(draft, user), text: CHAT_TEXT.badPhone };
       }
       if (store.shipperPostCount(chatId) >= limitFor(user)) return note(limitMsg(user));
-      const editText = text.slice(0, 2000);
-      const result = await parse(text);
+      const { text: full, result } = await readLoadText({ draft, text, parse, rules: parseByRules });
+      const editText = full.slice(0, 2000);
       if (!result) return note(CHAT_TEXT.busy, { editText });
       if (result.ok && result.postType === "mashina_bor") return note(CHAT_TEXT.truck, { editText });
       const unknown = result.unknown ?? [];
       if (!result.ok || result.postType !== "yuk_bor" || !result.loads?.length) {
         return note(unknown.length ? CHAT_TEXT.unknownPlace(unknown) : CHAT_TEXT.notLoad, { editText, failed: true });
       }
-      const missing = missingParts(result.loads);
-      if (missing.length) return note(unknown.length ? CHAT_TEXT.unknownPlace(unknown) : CHAT_TEXT.missing(missing), { editText, failed: true });
-      const inScope = result.loads.filter((load) => routeInScope(load, scope));
+      if (unknown.length && !result.loads.every(hasRoute)) return note(CHAT_TEXT.unknownPlace(unknown), { editText, failed: true });
+      // Yo'nalishi chala yuk hozircha qoladi — avval yetishmagani so'raladi
+      const inScope = result.loads.filter((load) => !hasRoute(load) || routeInScope(load, scope));
       if (!inScope.length) return note(scopeText(result.loads, scope), { editText });
       const loads = inScope.slice(0, MAX_DRAFT_LOADS);
-      const next = { text: text.slice(0, 2000), loads, more: inScope.length - loads.length, at: now(), by: result.by ?? "ai" };
-      const stage = loads.every((load) => load.phones?.length) ? "confirm" : "phone";
+      const next = { text: editText, loads, more: inScope.length - loads.length, at: now(), by: result.by ?? "ai" };
+      const stage = missingLoadParts(loads).length ? "need" : loads.every((load) => load.phones?.length) ? "confirm" : "phone";
       return show(chatId, { ...next, stage }, user);
     },
 
@@ -168,7 +169,7 @@ export function createLoadChat({ store, parse, scope, now = Date.now, limit = nu
     // { stage: "phone", text: badPhone, … } (raqam tushunilmadi)
     setPhone(chatId, phoneText, user) {
       const draft = current(chatId);
-      if (!draft) return null;
+      if (!draft || draft.stage === "need") return null;
       const phones = saved(user).includes(phoneText) ? [phoneText] : phonesIn(phoneText);
       if (!phones.length) return { ...viewOf(draft, user), text: CHAT_TEXT.badPhone };
       return show(chatId, withPhones(draft, phones), user);
@@ -177,7 +178,8 @@ export function createLoadChat({ store, parse, scope, now = Date.now, limit = nu
     // → { ok: true, id, shareQueued } | { ok: false, reason: "stale" | "phone" | "limit" }
     send(chatId, user, { sender = null, targets = null } = {}) {
       const draft = current(chatId);
-      if (!draft) return { ok: false, reason: "stale" };
+      // Shart ma'lumotsiz (qoida o'zgarishidan oldingi) qoralama ham o'tmaydi
+      if (!draft || missingLoadParts(draft.loads).length) return { ok: false, reason: "stale" };
       if (draft.stage !== "confirm" || !draft.loads.every((load) => load.phones?.length)) return { ok: false, reason: "phone" };
       if (store.shipperPostCount(chatId) >= limitFor(user)) return { ok: false, reason: "limit" };
       const picked = canSelectShareTargets(user) && Array.isArray(targets) ? targets : null;

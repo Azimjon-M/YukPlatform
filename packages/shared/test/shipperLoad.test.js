@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { SHIPPER_LOAD_PHONES, sanitizeShipperLoad, shipperLoadAreas, shipperLoadForm, shipperLoadText, shipperPhones, typedPhone } from "../src/index.js";
 
-const FORM = { from: "andijon", fromCity: "Asaka", to: "toshkent_sh", cargo: "un", weight: "20", weightUnit: "tonna", phones: ["90 000 00 01"] };
+const FORM = { from: "andijon", fromCity: "Asaka", to: "toshkent_sh", cargo: "un", weight: "20", weightUnit: "tonna", truckClass: "fura", phones: ["90 000 00 01"] };
 
 test("yozilgan raqam: bo'sh joy, +998, 8 bilan, qo'shni davlat — bitta ko'rinishga; noto'g'risi — null", () => {
   assert.equal(typedPhone("90 000 00 01"), "+998900000001");
@@ -43,7 +43,7 @@ test("forma → yuk: parser bergandek ko'rinish, shahar ro'yxatdan, toifa og'irl
   assert.deepEqual(load.phones, ["+998900000001"]);
   assert.equal(shipperLoadText(load), "Andijon, Asaka → Toshkent shahri · un · 20 tonna · Fura · plashatka · 3 000 000 so'm · kelishiladi · naqd · ertaga ertalab · <b>tez</b> · +998900000001");
 
-  const small = sanitizeShipperLoad({ ...FORM, weight: "700", weightUnit: "kg", price: "" }, { scope: "qoshni" }).load;
+  const small = sanitizeShipperLoad({ ...FORM, truckClass: "labo", weight: "700", weightUnit: "kg", price: "" }, { scope: "qoshni" }).load;
   assert.equal(small.weightT, 0.7);
   assert.equal(small.category, "yengil");
   assert.equal(small.price, null);
@@ -63,7 +63,9 @@ test("forma xatolari: qaysi maydon ekani bilan; doiradan tashqari va ichki doira
   };
   assert.deepEqual(error({ from: "" })[0], "from");
   assert.deepEqual(error({ to: "Rossiya" })[0], "to", "Rossiya — doirada yo'q");
-  assert.deepEqual(error({ weight: "" }), ["weight", "Yuk og'irligini yozing"]);
+  assert.deepEqual(error({ truckClass: null }), ["truck", "Qanday mashina kerakligini tanlang"]);
+  assert.equal(sanitizeShipperLoad({ ...FORM, truckClass: null, bodyType: "tent" }, { scope: "qoshni" }).load.bodyType, "tent", "kuzov ham yetadi");
+  assert.equal(sanitizeShipperLoad({ ...FORM, weight: "" }, { scope: "qoshni" }).load.weightT, null, "og'irlik ixtiyoriy");
   assert.deepEqual(error({ weight: "abc" })[0], "weight");
   assert.deepEqual(error({ weight: "500" })[0], "weight", "500 tonna — juda ko'p");
   assert.deepEqual(error({ price: "-5" })[0], "price");

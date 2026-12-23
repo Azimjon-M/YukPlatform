@@ -1509,6 +1509,34 @@ test("yuk beruvchi: matnda raqam yo'q — «Qaysi raqamga?»: oldingi raqami tug
   assert.deepEqual(store.shipperPosts(42)[0].direct[0].phones, ["+998900000005"]);
 });
 
+test("yuk beruvchi: shart ma'lumot yetishmasa — faqat o'sha so'raladi (qayerdan, qayerga, mashina); og'irliksiz o'tadi (2026-12-23)", async () => {
+  const { parseByRules } = await import("@yuk/parser");
+  const { store, calls, message, press } = shipperSetup((text) => ({ ok: true, ...parseByRules(text) }));
+  await message(PRIVATE, "Samarqandga un bor 90 000 00 01");
+  assert.match(lastSent(calls).text, /📍 qayerdan va 🚚 qanday mashina/);
+  assert.deepEqual(callbacks(lastSent(calls)), ["yb:no"]);
+  await press("yb:send");
+  assert.equal(store.shipperPosts(42).length, 0, "chala e'lon yuborilmaydi");
+  await message(PRIVATE, "Toshkentdan");
+  assert.match(lastSent(calls).text, /Qanday mashina kerak\?/);
+  assert.ok(callbacks(lastSent(calls)).includes("yb:tr:isuzu"));
+  await press("yb:tr:isuzu");
+  assert.deepEqual(callbacks(lastSent(calls)), ["yb:send", "yb:no"]);
+  await press("yb:send");
+  const [post] = store.shipperPosts(42);
+  assert.equal(post.direct[0].truckClass, "isuzu");
+  assert.equal(post.direct[0].fromRegion, "toshkent_sh");
+  assert.match(post.text, /Samarqandga un bor[\s\S]*Toshkentdan[\s\S]*Isuzu/, "tarqatiladigan matnda ham hammasi bor");
+  // Yozib ham aytadi; parser bilmagan nom ham
+  for (const [word, id] of [["tent fura", "fura"], ["Sprinter kerak", "kichik"], ["labo bor", "labo"]]) {
+    await message(PRIVATE, "Toshkentdan Buxoroga un bor 90 000 00 01");
+    await message(PRIVATE, word);
+    assert.deepEqual(callbacks(lastSent(calls)), ["yb:send", "yb:no"], word);
+    assert.equal(store.loadDraft(42).loads[0].truckClass, id);
+    await press("yb:no");
+  }
+});
+
 test("yuk beruvchi ovozli xabar yuboradi (2026-11-27): Telegram'dan olinadi → matnga → «🎤 Eshitdim» → odatdagi tasdiqlash", async () => {
   const heardFrom = [];
   let spoken = "Andijondan Toshkentga 20 tonna un bor 90 000 00 01";
@@ -1570,9 +1598,9 @@ test("«📦 Yuk berish»: tasdiqlashda formaga havola yo'q; ilova formasidan ke
   assert.ok(!lastSent(desk.calls).reply_markup.inline_keyboard.flat().some((b) => b.web_app));
 
   // Formadan (server bilan aloqa yo'q edi) — noto'g'risi rad etiladi, to'g'risi navbatga
-  await webAppData(JSON.stringify({ type: "load", load: { from: "andijon", to: "toshkent_sh", weight: "20", phones: [] } }));
+  await webAppData(JSON.stringify({ type: "load", load: { from: "andijon", to: "toshkent_sh", truckClass: "fura", phones: [] } }));
   assert.match(texts(calls).at(-1), /Yuborilmadi: Telefon raqamini yozing/);
-  await webAppData(JSON.stringify({ type: "load", load: { from: "andijon", to: "toshkent_sh", cargo: "un", weight: "20", phones: ["90 000 00 03"] } }));
+  await webAppData(JSON.stringify({ type: "load", load: { from: "andijon", to: "toshkent_sh", cargo: "un", truckClass: "fura", phones: ["90 000 00 03"] } }));
   assert.match(texts(calls).at(-1), /Yukingiz qabul qilindi/);
   const [post] = store.shipperPosts(42);
   assert.equal(post.via, "web");
@@ -1581,7 +1609,7 @@ test("«📦 Yuk berish»: tasdiqlashda formaga havola yo'q; ilova formasidan ke
   assert.equal(queued.length, 1);
   // Haydovchi formani yubora olmaydi
   store.saveDriver(42, { role: "haydovchi", profile: PROFILE });
-  await webAppData(JSON.stringify({ type: "load", load: { from: "andijon", to: "toshkent_sh", weight: "20", phones: ["90 000 00 03"] } }));
+  await webAppData(JSON.stringify({ type: "load", load: { from: "andijon", to: "toshkent_sh", truckClass: "fura", phones: ["90 000 00 03"] } }));
   assert.match(texts(calls).at(-1), /faqat yuk beruvchilar uchun/);
   assert.equal(store.shipperPosts(42).length, 1);
 });

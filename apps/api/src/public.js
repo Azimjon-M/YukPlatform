@@ -1349,7 +1349,7 @@ export function createPublicApp({ store, env = process.env, sessions, calls = nu
     const me = fromMe(chatId, "", { audio: file, durationMs });
     const heard = transcribeVoice ? await transcribeVoice(data, mime) : null;
     if (heard) store.setChatExtra(chatId, me.id, { transcript: heard });
-    const view = heard && heard.length >= 8 ? await chat.read(chatId, heard, req.driver) : null;
+    const view = heard && heard.length >= (chat.waiting(chatId) ? 3 : 8) ? await chat.read(chatId, heard, req.driver) : null;
     // Ovoz tushunilmadi (yoki undan yuk chiqmadi): ketma-ket 3-marta — yozib berishni namuna bilan taklif qilamiz
     if (!view || view.failed) {
       store.setChatExtra(chatId, me.id, { voiceFail: true });
@@ -1357,7 +1357,7 @@ export function createPublicApp({ store, env = process.env, sessions, calls = nu
       const fails = recent.findIndex((m) => !m.voiceFail);
       const streak = fails < 0 ? recent.length : fails;
       if (streak >= 3) say(chatId, CHAT_TEXT.voiceHelp);
-      else if (!view) say(chatId, "🙂 Ovozingizni tushuna olmadim. Qaytadan, aniqroq aytib ko'ring yoki yozib yuboring: qayerdan, qayerga, nima yuk va necha tonna.");
+      else if (!view) say(chatId, "🙂 Ovozingizni tushuna olmadim. Qaytadan, aniqroq aytib ko'ring yoki yozib yuboring: qayerdan, qayerga, nima yuk va qanday mashina kerak.");
       else said(chatId, view);
     } else said(chatId, view);
     res.json({ messages: chatView(chatId, store.chatMessages(chatId, 100)).filter((m) => m.id >= me.id), ...quota(req.driver) });

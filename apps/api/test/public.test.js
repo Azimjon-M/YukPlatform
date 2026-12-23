@@ -804,7 +804,7 @@ test("yuk berish: faqat yuk beruvchi; forma tekshiriladi; navbatga tushadi; raqa
   const shipper = { id: 600, first_name: "Yukchi", username: "yukchi_ali" };
   const initData = signWebAppData({ auth_date: nowS - 10, user: shipper }, BOT_TOKEN);
   const { token } = (await call("POST", "/pub/auth", { body: { initData } })).body;
-  const FORM = { from: "andijon", fromCity: "Asaka", to: "toshkent_sh", cargo: "un", weight: "20", weightUnit: "tonna", phones: ["90 000 00 01"] };
+  const FORM = { from: "andijon", fromCity: "Asaka", to: "toshkent_sh", cargo: "un", weight: "20", weightUnit: "tonna", truckClass: "fura", phones: ["90 000 00 01"] };
 
   // Rol yo'q / haydovchi — 409
   assert.equal((await call("POST", "/pub/loads", { token, body: { load: FORM } })).body.code, "no_role");

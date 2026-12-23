@@ -1719,6 +1719,20 @@ export function createBot({
     await showLoadView(ctx, view, driver, { edit: true });
   });
 
+  // [Fura] [Isuzu] … — e'londa yozilmagan mashina turi
+  bot.callbackQuery(LOAD_CALLBACKS.truck, async (ctx) => {
+    if (ctx.chat?.type !== "private") return ctx.answerCallbackQuery();
+    const driver = rememberUser(ctx);
+    const view = desk.pickTruck(ctx.chat.id, ctx.match[1], driver);
+    if (!view) {
+      await ctx.answerCallbackQuery({ text: LOAD_TEXT.stale, show_alert: true });
+      await ctx.editMessageReplyMarkup().catch(() => {});
+      return;
+    }
+    await ctx.answerCallbackQuery();
+    await showLoadView(ctx, view, driver, { edit: true });
+  });
+
   // Mini App formasi "Saqlash" bosilganda: { type: "profile", role?, profile }. Ma'lumotga ishonmaymiz — tekshiramiz.
   // role bo'lmasa (eski forma) — bazadagi rol; forma boshqa rolni yuborsa — rol ham almashadi.
   privateChat.on("message:web_app_data", async (ctx) => {
