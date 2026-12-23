@@ -788,8 +788,9 @@ export function openStore({ file = DEFAULT_DB_FILE, now = () => Date.now() } = {
       // Tashqi guruhlarga tarqatish navbati (shares.js; o'chiq bo'lsa hech narsa qilmaydi). Xatosi e'lonni to'xtatmaydi
       let shareQueued = 0;
       try {
-        shareQueued = this.enqueueShare?.(id, text, { chatId, plan, targets }) ?? 0;
-      } catch {
+        shareQueued = this.enqueueShare?.(id, text, { chatId, plan, targets, phones: loads.flatMap((load) => load?.phones ?? []) }) ?? 0;
+      } catch (error) {
+        console.error(`Tarqatish: e'lon #${id} navbatga qo'yilmadi — ${error.message}`);
         // navbatga qo'yilmadi — e'lon o'zimiznikilarga baribir ketadi
       }
       return { id, shareQueued };

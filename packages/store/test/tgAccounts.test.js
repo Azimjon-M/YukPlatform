@@ -196,7 +196,7 @@ test("e'lonlarni tarqatish (2026-12-05): akkaunt va guruh tugmalari, navbat, gur
   store.saveShareScan(A, "@katta_guruh", { title: "Katta guruh", slowSec: 1800, canSend: true });
   store.saveShareScan(A, CLOSED, { canSend: true });
 
-  const post1 = store.addDirectPost({ chatId: 5, text: "Toshkent → Samarqand · 5 t · +998900000001", loads: [{}] });
+  const post1 = store.addDirectPost({ chatId: 5, text: "Toshkent → Samarqand · 5 t · +998900000001", loads: [{ phones: ["+998900000001"] }] });
   assert.equal(store.shareHistory().length, 2, "bir guruh ikki akkauntda yoqilgan — baribir bir marta");
   assert.equal(store.nextShare(A), null, "3 daqiqa o'tmagan");
   now += 181_000;
@@ -211,9 +211,9 @@ test("e'lonlarni tarqatish (2026-12-05): akkaunt va guruh tugmalari, navbat, gur
   store.finishShare(second.id, { ok: true, messageId: 11 });
 
   // Yana ikki e'lon: sekin rejimli guruh (30 daqiqa) kutadi, 1 daqiqalik guruh — eng yangisini oladi
-  store.addDirectPost({ chatId: 5, text: "Andijon → Toshkent · 3 t", loads: [{}] });
+  store.addDirectPost({ chatId: 5, text: "Andijon → Toshkent · 3 t", loads: [{ phones: ["+998900000001"] }] });
   now += 30_000;
-  const post3 = store.addDirectPost({ chatId: 5, text: "Buxoro → Navoiy · 8 t", loads: [{}] });
+  const post3 = store.addDirectPost({ chatId: 5, text: "Buxoro → Navoiy · 8 t", loads: [{ phones: ["+998900000001"] }] });
   now += 181_000;
   const third = store.nextShare(A);
   assert.deepEqual([third.target, third.postId], [CLOSED, post3.id], "oralig'i o'tgan guruhga, eng yangi e'lon");
@@ -230,7 +230,7 @@ test("e'lonlarni tarqatish (2026-12-05): akkaunt va guruh tugmalari, navbat, gur
   assert.equal(closed.canSend, false);
   assert.equal(closed.queued, 0);
   // 2-bosqich: guruh o'chirildi — navbatdagisi bekor; akkaunt o'chirildi — undan yuborilmaydi
-  store.addDirectPost({ chatId: 5, text: "Nukus → Urganch · 2 t", loads: [{}] });
+  store.addDirectPost({ chatId: 5, text: "Nukus → Urganch · 2 t", loads: [{ phones: ["+998900000001"] }] });
   store.saveShareTarget(A, "@katta_guruh", { enabled: false });
   assert.equal(store.shareGroups(A).find((g) => g.name === "@katta_guruh").queued, 0);
   store.setShareAccount(A, false);
@@ -262,7 +262,7 @@ test("tarqatish: har guruhga bir marta; guruhimiz havolasi; kunlik chegara; to'x
     store.saveShareScan(A, name, { canSend: true });
   }
   assert.equal(store.shareActive(), true);
-  const first = store.addDirectPost({ chatId: 5, text: "Toshkent → Samarqand · 5 t", loads: [{}] });
+  const first = store.addDirectPost({ chatId: 5, text: "Toshkent → Samarqand · 5 t", loads: [{ phones: ["+998900000001"] }] });
   now += 61_000;
   const a = store.nextShare(A);
   assert.match(a.text, /👥 Guruhimiz — @Yuk_Ekspert_chat$/);
@@ -276,7 +276,7 @@ test("tarqatish: har guruhga bir marta; guruhimiz havolasi; kunlik chegara; to'x
   assert.equal(store.nextShare(A), null);
   assert.deepEqual(store.shareHistory().map((h) => [h.state, h.sentCount, h.times]), [["sent", 1, 1], ["sent", 1, 1]]);
   // kunlik chegara (3 ta yuborish): ikkinchi e'londan faqat bittasi ketadi
-  const second = store.addDirectPost({ chatId: 5, text: "Buxoro → Navoiy · 8 t", loads: [{}] });
+  const second = store.addDirectPost({ chatId: 5, text: "Buxoro → Navoiy · 8 t", loads: [{ phones: ["+998900000001"] }] });
   now += 61_000;
   const c = store.nextShare(A);
   store.finishShare(c.id, { ok: true, messageId: 3 });
@@ -320,12 +320,12 @@ test("tarqatish: guruh cheklovi (sekin rejim) — e'lon tashlanmaydi, cheklov tu
     }
     return out;
   };
-  const p1 = store.addDirectPost({ chatId: 5, text: "Toshkent → Samarqand · 5 t", loads: [{}] }).id;
+  const p1 = store.addDirectPost({ chatId: 5, text: "Toshkent → Samarqand · 5 t", loads: [{ phones: ["+998900000001"] }] }).id;
   now += 61_000;
   assert.deepEqual(sendAll().sort(), [`${p1}→@sekin_guruh`, `${p1}→@tez_guruh`]);
   // 10 daqiqadan keyin yangi e'lon: tez guruhga darhol, sekin guruh esa hali cheklovda
   now += 10 * 60_000;
-  const p2 = store.addDirectPost({ chatId: 5, text: "Andijon → Toshkent · 3 t", loads: [{}] }).id;
+  const p2 = store.addDirectPost({ chatId: 5, text: "Andijon → Toshkent · 3 t", loads: [{ phones: ["+998900000001"] }] }).id;
   now += 61_000;
   assert.deepEqual(sendAll(), [`${p2}→@tez_guruh`]);
   // 45 daqiqa o'tdi — cheklov hali tugamagan; e'lon navbatda turibdi, tashlanmagan
@@ -336,7 +336,7 @@ test("tarqatish: guruh cheklovi (sekin rejim) — e'lon tashlanmaydi, cheklov tu
   now += 5 * 60_000;
   assert.deepEqual(sendAll(), [`${p2}→@sekin_guruh`]);
   // Telegram baribir «yana 30 s kuting» desa — navbatda qoladi va keyin ketadi
-  const p3 = store.addDirectPost({ chatId: 5, text: "Buxoro → Navoiy · 8 t", loads: [{}] }).id;
+  const p3 = store.addDirectPost({ chatId: 5, text: "Buxoro → Navoiy · 8 t", loads: [{ phones: ["+998900000001"] }] }).id;
   now += 61_000;
   const tez = store.nextShare(A);
   store.finishShare(tez.id, { retryAfterSec: 30, error: "sekin rejim: 30 s kutish" });
@@ -373,12 +373,12 @@ test("obuna ta'siri tarqatishga: Free 2 daq va faqat free guruh, Pro 30 s va pro
   assert.equal(store.sharePlanOptions("max").canSelect, true);
 
   // 1. Free: faqat 1 ta guruh (freeMaxTargets=1) va 120 s kechikish
-  const freePost = store.addDirectPost({ chatId: 10, text: "A → B · free", loads: [{}] });
+  const freePost = store.addDirectPost({ chatId: 10, text: "A → B · free", loads: [{ phones: ["+998900000001"] }] });
   assert.equal(freePost.shareQueued, 1);
   assert.equal(store.nextShare(A), null, "Free uchun 120 s kutiladi");
 
   // 2. Max darhol (0 s) va faqat tanlangan guruhga (-100222)
-  const maxPost = store.addDirectPost({ chatId: 30, text: "A → B · max", loads: [{}], targets: ["-100222"] });
+  const maxPost = store.addDirectPost({ chatId: 30, text: "A → B · max", loads: [{ phones: ["+998900000001"] }], targets: ["-100222"] });
   assert.equal(maxPost.shareQueued, 1);
   const immediate = store.nextShare(A);
   assert.deepEqual([immediate.postId, immediate.target], [maxPost.id, "-100222"]);
@@ -386,8 +386,8 @@ test("obuna ta'siri tarqatishga: Free 2 daq va faqat free guruh, Pro 30 s va pro
 
   // 3. Bir vaqtda Pro va Free tayyor bo'lsa — Pro birinchi ketadi (ustuvorlik)
   now += 150_000;
-  const freeEarly = store.addDirectPost({ chatId: 10, text: "A → B · free2", loads: [{}] });
-  const proPost = store.addDirectPost({ chatId: 20, text: "A → B · pro", loads: [{}] });
+  const freeEarly = store.addDirectPost({ chatId: 10, text: "A → B · free2", loads: [{ phones: ["+998900000001"] }] });
+  const proPost = store.addDirectPost({ chatId: 20, text: "A → B · pro", loads: [{ phones: ["+998900000001"] }] });
   assert.equal(proPost.shareQueued, 2);
   now += 125_000;
   const first = store.nextShare(A);
@@ -443,7 +443,7 @@ test("yuk beruvchi tanlovi: saqlangan guruhlar bo'yicha ketadi; o'z akkauntidan 
   assert.equal(view.eligibleCount, 4);
   assert.deepEqual(store.setSharePrefs(11, { own: true, ownTargets: ["-1005550001"] }, "free").own.selected, [], "begona akkaunt guruhi");
 
-  const { id, shareQueued } = store.addDirectPost({ chatId: 10, text: "Toshkent → Samarqand · 5 t · +998901112233", loads: [{}] });
+  const { id, shareQueued } = store.addDirectPost({ chatId: 10, text: "Toshkent → Samarqand · 5 t · +998901112233", loads: [{ phones: ["+998900000001"] }] });
   assert.equal(shareQueued, 4);
   const ours = store.nextShare(A);
   assert.equal(ours.target, "@pub_uch");
@@ -471,20 +471,45 @@ test("yuk beruvchi tanlovi: saqlangan guruhlar bo'yicha ketadi; o'z akkauntidan 
   const owner = store.setSharePrefs(777, { targets: [], own: true, ownTargets: ["-1007770001", "@pub_bir"] }, "free");
   assert.deepEqual([owner.own.linked, owner.own.selected], [true, ["-1007770001"]]);
   now += 10 * 60_000;
-  assert.equal(store.addDirectPost({ chatId: 777, text: "Termiz → Denov · 1 t · +998901112233", loads: [{}] }).shareQueued, 1);
+  assert.equal(store.addDirectPost({ chatId: 777, text: "Termiz → Denov · 1 t · +998901112233", loads: [{ phones: ["+998900000001"] }] }).shareQueued, 1);
   assert.equal(store.nextShare(A).target, "-1007770001");
   store.finishShare(store.nextShare(A).id, { ok: true, messageId: 9 });
 
   // Rozilik olib tashlansa — keyingi e'lon faqat bizning akkauntdan
   store.setSharePrefs(10, { own: false }, "free");
   now += 10 * 60_000;
-  assert.equal(store.addDirectPost({ chatId: 10, text: "Buxoro → Navoiy · 3 t · +998901112233", loads: [{}] }).shareQueued, 1);
+  assert.equal(store.addDirectPost({ chatId: 10, text: "Buxoro → Navoiy · 3 t · +998901112233", loads: [{ phones: ["+998900000001"] }] }).shareQueued, 1);
   // «Hammasi»ga qaytarish
   assert.equal(store.setSharePrefs(10, { targets: null }, "free").selected, null);
   // Bosh sozlamada o'chirilsa — o'z akkauntidan yuborilmaydi
   store.setSharePrefs(10, { own: true, ownTargets: ["-1005550005"] }, "free");
   store.setShareSettings({ own: false });
   assert.equal(store.sharePlanOptions("free", 10).own.enabled, false);
-  assert.equal(store.addDirectPost({ chatId: 10, text: "Jizzax → Guliston · 2 t · +998901112233", loads: [{}] }).shareQueued, 2);
+  assert.equal(store.addDirectPost({ chatId: 10, text: "Jizzax → Guliston · 2 t · +998901112233", loads: [{ phones: ["+998900000001"] }] }).shareQueued, 2);
+  store.close();
+});
+
+test("tarqatish: raqam alohida berilgan bo'lsa ham guruhga chiqadi; raqamsiz e'lon hech qachon yozilmaydi (2026-12-23)", async () => {
+  const { shareHasPhone, shareText } = await import("../src/shares.js");
+  const phones = ["+998901234567"];
+  assert.equal(shareText("Yuk bor bagdoddan samarqandga", { footer: false, phones }), "📦 Yuk bor bagdoddan samarqandga\n📞 +998 90 123 45 67");
+  assert.equal(shareText("A → B · 90 123 45 67", { footer: false, phones }), "📦 A → B\n90 123 45 67", "matnda bor — takrorlanmaydi");
+  assert.ok(shareHasPhone(shareText("x".repeat(5000), { phones })), "uzun matnda ham raqam kesilmaydi");
+  assert.ok(shareHasPhone(shareText("A → B", { phones: ["+905321234567"] })), "chet el raqami");
+  assert.equal(shareHasPhone("📦 Toshkent → Samarqand\n20 tonna, 3 000 000 so'm"), false, "narx va vazn — raqam emas");
+  let now = 1_800_000_000_000;
+  const store = openStore({ file: ":memory:", now: () => now });
+  store.saveTgAccount("t", { userId: "777", status: "ok" });
+  store.setTgDialogs("t", [{ id: "-1001", title: "G", username: "guruh_a", type: "guruh", members: 5 }]);
+  store.setShareSettings({ enabled: true, delaySec: 0, gapSec: 5, defaultGapMin: 1 });
+  store.saveShareTarget("t", "@guruh_a", { enabled: true });
+  store.setShareAccount("t", true);
+  assert.equal(store.addDirectPost({ chatId: 5, text: "Yuk bor", loads: [{}] }).shareQueued, 0, "raqam yo'q — navbatga tushmaydi");
+  assert.equal(store.addDirectPost({ chatId: 5, text: "Yuk bor", loads: [{ phones }] }).shareQueued, 1);
+  now += 1000;
+  assert.match(store.nextShare("t").text, /📞 \+998 90 123 45 67/);
+  store.db.exec("UPDATE share_queue SET text = '📦 Yuk bor'"); // boshqa yo'l bilan raqamsiz tushib qolgan
+  assert.equal(store.nextShare("t"), null);
+  assert.deepEqual({ ...store.db.prepare("SELECT state, error FROM share_queue").get() }, { state: "skipped", error: "telefon raqamsiz — yuborilmadi" });
   store.close();
 });

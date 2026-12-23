@@ -11,7 +11,7 @@
 //                   akkaunt sessiyasi faqat o'sha jarayonda ochiq.
 // O'z e'lonimiz o'quvchi akkauntlar orqali qaytib yig'ilmasligi uchun: yuborgan akkauntning xabarlari o'qishda tashlanadi
 // (ownSenderIds → collector addMessage).
-import { PLAN_IDS, PLANS, isClosedSource, planRankOf } from "@yuk/shared";
+import { PLAN_IDS, PLANS, formatContactPhone, isClosedSource, planRankOf, typedPhone } from "@yuk/shared";
 import { OWNS_ACCOUNT_SQL } from "./tgAccounts.js";
 export const SHARES_SQL = `
 CREATE TABLE IF NOT EXISTS share_targets (
@@ -141,12 +141,26 @@ export const OUR_GROUP = "@Yuk_Ekspert_chat";
 const TARGET_RE = /^(@[A-Za-z][A-Za-z0-9_]{3,31}|-\d{5,20})$/;
 export const validShareTarget = (name) => typeof name === "string" && TARGET_RE.test(name.trim());
 
+// Matnda yozilgan telefonlar (aniq tanilganlari): "… 90 123 45 67" → ["+998901234567"]
+const phonesInText = (text) => (String(text ?? "").match(/\+?\d[\d\s().-]{7,}\d/g) ?? []).map(typedPhone).filter(Boolean);
+// Tashqi guruhga chiqadigan xabarda telefon bormi. 2026-12-23 hodisasi: yuk beruvchi raqamini alohida bergan (loads[].phones),
+// tarqatish esa faqat yozgan matnini olgan — 30 ta guruhga raqamsiz chiqib, odamlar tarqatuvchi akkauntga qo'ng'iroq qilgan.
+// Shuning uchun ikki joyda tekshiriladi: navbatga qo'yishda (enqueueShare) va yuborishdan oldin (nextShare)
+export const shareHasPhone = (text) => /^📞 \+?\d[\d ]{7,}/mu.test(text ?? "") || phonesInText(text).length > 0;
+export const NO_PHONE_SHARE = "telefon raqamsiz — yuborilmadi";
+
 // Yuk beruvchi e'lonining matni (posts.text — «A → B · yuk · mashina · narx · telefon») → guruhga yoziladigan ko'rinish:
-// har qism alohida qatorda, oxirida (xohlasa) bizning imzo
-export function shareText(postText, { footer = true, bot = null, group = "" } = {}) {
+// har qism alohida qatorda, oxirida (xohlasa) bizning imzo. phones — e'longa biriktirilgan raqamlar: matnda yo'qlari
+// «📞» qatori bo'lib qo'shiladi
+export function shareText(postText, { footer = true, bot = null, group = "", phones = [] } = {}) {
   const parts = String(postText ?? "").split(" · ").map((p) => p.trim()).filter(Boolean);
   if (!parts.length) return "";
-  const lines = [`📦 ${parts[0]}`, ...parts.slice(1)];
+  // Uzun matn qisqaradi — raqam va imzo hech qachon kesilmaydi
+  const body = [`📦 ${parts[0]}`, ...parts.slice(1)].join("\n").slice(0, 3000);
+  const written = new Set(phonesInText(body));
+  const missing = [...new Set(phones.filter(Boolean))].filter((p) => !written.has(p));
+  const lines = [body];
+  if (missing.length) lines.push(`📞 ${missing.map(formatContactPhone).join(", ")}`);
   if (footer || group) lines.push("");
   if (footer) lines.push(`✅ Yuk Ekspert orqali berildi${bot ? ` — @${String(bot).replace(/^@/, "")}` : ""}`);
   if (group) lines.push(`👥 Guruhimiz — ${group}`);
@@ -428,7 +442,8 @@ export function createShareQueries(db, now) {
     // foydalanuvchi tanlagan guruhlar bo'yicha navbatga qo'yiladi: bizning akkaunt a'zo guruhlarga — bizning akkauntdan;
     // foydalanuvchining o'zi a'zo guruhlarga (roziligi bo'lsa) — uning bog'lagan akkauntidan, havolalarsiz oddiy matn bilan
     // (guruh adminlari reklama havolasi uchun odamni chiqarib yuboradi). Har guruhga BIR MARTA. → nechta qo'yildi
-    enqueueShare(postId, postText, { chatId = null, plan = "free", targets = null } = {}) {
+    // phones — e'lonning raqamlari (loads[].phones); raqamsiz e'lon tashqi guruhlarga chiqmaydi (0)
+    enqueueShare(postId, postText, { chatId = null, plan = "free", targets = null, phones = [] } = {}) {
       const s = settings();
       if (!s.enabled) return 0;
       const norm = PLAN_IDS.includes(plan) ? plan : "free";
@@ -436,9 +451,13 @@ export function createShareQueries(db, now) {
       const p = planFor(s, norm, chatId, targets);
       const ours = s.accounts.length ? p.oursPicked : [];
       if (!ours.length && !p.ownPicked.length) return 0;
-      const text = shareText(postText, { footer: s.footer, bot: setting("bot_username"), group: s.groupLink ? ourGroup() : "" });
-      const plain = shareText(postText, { footer: false });
+      const text = shareText(postText, { footer: s.footer, bot: setting("bot_username"), group: s.groupLink ? ourGroup() : "", phones });
+      const plain = shareText(postText, { footer: false, phones });
       if (!text) return 0;
+      if (!shareHasPhone(text) || !shareHasPhone(plain)) {
+        console.error(`Tarqatish: e'lon #${postId} — ${NO_PHONE_SHARE}`);
+        return 0;
+      }
       if (chatId != null) db.prepare("INSERT OR IGNORE INTO share_posts (post_id, chat_id, mode, created_at) VALUES (?, ?, 'once', ?)").run(postId, chatId, now());
       const dueAt = now() + planDelay(s, norm) * 1000;
       const insert = db.prepare("INSERT OR IGNORE INTO share_queue (post_id, account, target, text, due_at, created_at, times, priority, own) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)");
@@ -470,15 +489,20 @@ export function createShareQueries(db, now) {
       const lastSent = db.prepare("SELECT MAX(at) AS at FROM share_sends WHERE account = ?").get(account).at ?? 0;
       if (time - lastSent < (ours ? s.gapSec : OWN_SHARE.gapSec) * 1000) return null;
       if (db.prepare("SELECT COUNT(*) AS n FROM share_sends WHERE account = ? AND at > ?").get(account, time - DAY).n >= (ours ? s.perDay : OWN_SHARE.perDay)) return null;
-      const row = db
-        .prepare(
+      const next = db.prepare(
           `SELECT q.id, q.target, q.text, q.post_id FROM share_queue q JOIN share_targets t ON t.account = q.account AND t.name = q.target
             WHERE q.account = ? AND q.state = 'queued' AND q.due_at <= ? AND (q.own = 1 OR (? = 1 AND t.enabled = 1)) AND COALESCE(t.can_send, 1) = 1
               AND COALESCE(t.wait_until, 0) <= ?
               AND COALESCE(t.last_sent_at, 0) + ${EFFECTIVE_GAP} <= ?
             ORDER BY q.sent_count, q.priority DESC, q.created_at DESC, q.id DESC LIMIT 1`,
-        )
-        .get(account, time, ours ? 1 : 0, time, time);
+        );
+      const pick = () => next.get(account, time, ours ? 1 : 0, time, time);
+      let row = pick();
+      // Oxirgi to'siq: raqamsiz xabar qaysi yo'l bilan navbatga tushgan bo'lmasin — guruhga yozilmaydi
+      while (row && !shareHasPhone(row.text)) {
+        db.prepare("UPDATE share_queue SET state = 'skipped', error = ? WHERE id = ?").run(NO_PHONE_SHARE, row.id);
+        row = pick();
+      }
       return row ? { id: row.id, target: row.target, text: row.text, postId: row.post_id } : null;
     },
 
