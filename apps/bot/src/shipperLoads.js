@@ -59,7 +59,7 @@ export const LOAD_TEXT = {
   // Shart ma'lumot yetishmaydi (shared missingLoadParts): e'lon rad etilmaydi, faqat yetishmagani so'raladi
   need: (missing) =>
     missing.length === 1 && missing[0] === "truck"
-      ? "🚚 <b>Qanday mashina kerak?</b>\nTanlang yoki yozing, masalan: <code>tent fura</code>"
+      ? "🚚 <b>Qanday mashina kerak?</b>\nTanlang yoki yozing, masalan: <code>tent fura</code>, <code>Kia Bongo</code>, <code>Volvo</code>"
       : `✍️ E'londa <b>${loadNeedsText(missing)}</b> yozilmagan.\nFaqat shuni yozib yuboring — qolganini eslab qoldim.`,
   askPhone:
     "📞 <b>Haydovchilar qaysi raqamga qo'ng'iroq qilsin?</b>\nRaqamni yozib yuboring, masalan: <code>90 123 45 67</code> " +
@@ -185,14 +185,14 @@ export function createLoadDesk({ store, parse, scope, now = Date.now, limit = nu
       tries.push(now());
       attempts.set(chatId, tries);
       if (attempts.size > 5000) attempts.delete(attempts.keys().next().value);
-      const { text: full, result } = await readLoadText({ draft, text, parse, rules: parseByRules });
+      const { text: full, plain, result } = await readLoadText({ draft, text, parse, rules: parseByRules });
       if (!result) return { text: LOAD_TEXT.busy() };
       if (result.ok && result.postType === "mashina_bor") return { text: LOAD_TEXT.truck };
       if (!result.ok || result.postType !== "yuk_bor" || !result.loads?.length) return { text: LOAD_TEXT.notLoad() };
       const inScope = result.loads.filter((load) => !hasRoute(load) || routeInScope(load, scope));
       if (!inScope.length) return { text: scopeText(result.loads, scope) };
       const loads = inScope.slice(0, MAX_DRAFT_LOADS);
-      const next = { text: full.slice(0, 2000), loads, more: inScope.length - loads.length, at: now(), by: result.by ?? "ai" };
+      const next = { text: full.slice(0, 2000), plain: plain.slice(0, 2000), loads, more: inScope.length - loads.length, at: now(), by: result.by ?? "ai" };
       // Parser raqamni matndan oladi (har yukka bir xil). Yo'q bo'lsa — so'raymiz
       return show(chatId, { ...next, stage: stageOf(loads) }, user);
     },
@@ -203,7 +203,7 @@ export function createLoadDesk({ store, parse, scope, now = Date.now, limit = nu
       const truck = AI_TRUCK_CLASSES.find((t) => t.id === id);
       if (!truck || draft?.stage !== "need") return null;
       const loads = fillTruck(draft.loads, { truckClass: id });
-      return show(chatId, { ...draft, text: `${draft.text}\n🚚 ${truck.name}`, loads, stage: stageOf(loads) }, user);
+      return show(chatId, { ...draft, text: `${draft.text}\n🚚 ${truck.name}`, plain: null, loads, stage: stageOf(loads) }, user);
     },
 
     // Raqam tugmasi (oldin yozgani) → ko'rinish yoki null (qoralama yo'q)

@@ -1528,7 +1528,7 @@ test("yuk beruvchi: shart ma'lumot yetishmasa — faqat o'sha so'raladi (qayerda
   assert.equal(post.direct[0].fromRegion, "toshkent_sh");
   assert.match(post.text, /Samarqandga un bor[\s\S]*Toshkentdan[\s\S]*Isuzu/, "tarqatiladigan matnda ham hammasi bor");
   // Yozib ham aytadi; parser bilmagan nom ham
-  for (const [word, id] of [["tent fura", "fura"], ["Sprinter kerak", "kichik"], ["labo bor", "labo"]]) {
+  for (const [word, id] of [["tent fura", "fura"], ["Sprinter kerak", "kichik"], ["labo bor", "labo"], ["Kia Bongo", "kichik"], ["man", "fura"], ["Вольво керак", "fura"]]) {
     await message(PRIVATE, "Toshkentdan Buxoroga un bor 90 000 00 01");
     await message(PRIVATE, word);
     assert.deepEqual(callbacks(lastSent(calls)), ["yb:send", "yb:no"], word);

@@ -86,7 +86,8 @@ export function vehicleText(load) {
   const cls = TRUCK_CLASSES.find((t) => t.id === load.truckClass)?.name;
   // "Plashatka / shalanda" → "plashatka": birinchi nomi yetadi (eski kodlar: bort → plashatka)
   const body = BODY_TYPES.find((b) => b.id === bodyId(load.bodyType))?.name.split(" / ")[0];
-  if (cls) parts.push(cls);
+  // Yuk beruvchi aytgan rusum (truckNames.js): "Kichik yuk mashinasi (Kia Bongo)"
+  if (cls) parts.push(load.truckName && !cls.toLowerCase().includes(load.truckName.toLowerCase()) ? `${cls} (${load.truckName})` : cls);
   if (body) parts.push(body.toLowerCase());
   if (load.loadingSides?.length) {
     parts.push(load.loadingSides.map((s) => LOADING_SIDES.find((x) => x.id === s)?.name.toLowerCase() ?? s).join("/"));

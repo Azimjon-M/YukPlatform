@@ -37,7 +37,7 @@ export const CHAT_TEXT = {
   askPhone: "📞 E'londa telefon raqami yo'q. Haydovchilar qaysi raqamga qo'ng'iroq qilsin? Raqamni tekshiring (o'zgartirsa bo'ladi) va «✅ Yuborish» ni bosing.",
   // Shart ma'lumot yetishmaydi (shared missingLoadParts) — faqat o'shani yozsa kifoya, yoki «✏️ Tahrirlash» bilan to'ldiradi
   missing: (missing) =>
-    `✏️ E'londa ${loadNeedsText(missing)} yozilmagan. Shuni yozib yuboring${missing.length === 1 && missing[0] === "truck" ? " (masalan: fura, isuzu, labo)" : ""} yoki «✏️ Tahrirlash» ni bosib to'ldiring.`,
+    `✏️ E'londa ${loadNeedsText(missing)} yozilmagan. Shuni yozib yuboring${missing.length === 1 && missing[0] === "truck" ? " (masalan: fura, Isuzu, Kia Bongo)" : ""} yoki «✏️ Tahrirlash» ni bosib to'ldiring.`,
   // Tanilmagan joy nomi («anjandan») — aynan shuni so'raymiz (umumiy «e'longa o'xshamadi» emas)
   unknownPlace: (words) =>
     `📍 «${words.join("», «")}» qaysi joy ekanini tushunmadim. Shahar yoki viloyat nomini to'liqroq yozing (masalan: Andijondan Farg'onaga). Pastdagi «✏️ Tahrirlash» ni bosing.`,
@@ -147,7 +147,7 @@ export function createLoadChat({ store, parse, scope, now = Date.now, limit = nu
         if (text.trim().length < 25) return { ...viewOf(draft, user), text: CHAT_TEXT.badPhone };
       }
       if (store.shipperPostCount(chatId) >= limitFor(user)) return note(limitMsg(user));
-      const { text: full, result } = await readLoadText({ draft, text, parse, rules: parseByRules });
+      const { text: full, plain, result } = await readLoadText({ draft, text, parse, rules: parseByRules });
       const editText = full.slice(0, 2000);
       if (!result) return note(CHAT_TEXT.busy, { editText });
       if (result.ok && result.postType === "mashina_bor") return note(CHAT_TEXT.truck, { editText });
@@ -160,7 +160,7 @@ export function createLoadChat({ store, parse, scope, now = Date.now, limit = nu
       const inScope = result.loads.filter((load) => !hasRoute(load) || routeInScope(load, scope));
       if (!inScope.length) return note(scopeText(result.loads, scope), { editText });
       const loads = inScope.slice(0, MAX_DRAFT_LOADS);
-      const next = { text: editText, loads, more: inScope.length - loads.length, at: now(), by: result.by ?? "ai" };
+      const next = { text: editText, plain: plain.slice(0, 2000), loads, more: inScope.length - loads.length, at: now(), by: result.by ?? "ai" };
       const stage = missingLoadParts(loads).length ? "need" : loads.every((load) => load.phones?.length) ? "confirm" : "phone";
       return show(chatId, { ...next, stage }, user);
     },

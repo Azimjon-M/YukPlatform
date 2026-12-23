@@ -10,6 +10,7 @@ import { normalizePlaces } from "./places.js";
 import { routeAreas } from "./route.js";
 import { routeInScope, scopeCountries } from "./scope.js";
 import { typedPhone } from "./contact.js";
+import { readTruckNames } from "./truckNames.js";
 import { cargoText, placeText, priceText, vehicleText } from "./loadText.js";
 
 // Bitta yuk beruvchidan 24 soatda ko'pi bilan shuncha e'lon (Azimjon: «Darhol, kunlik limit bilan» — spamga qarshi;
@@ -70,37 +71,47 @@ export const fillTruck = (loads, { truckClass = null, bodyType = null } = {}) =>
     const filled = { ...load, truckClass, bodyType };
     return { ...filled, category: cargoCategory(filled) };
   });
-// Qoidaviy parser lug'atida yo'q, lekin yuk beruvchi so'zlab beradigan nomlar
-const SMALL_TRUCK = /sprinter|спринтер/i;
-const truckOf = (loads, text) => loads.find(hasTruck) ?? (SMALL_TRUCK.test(text) ? { truckClass: "kichik", bodyType: null } : null);
-
 // Yuk beruvchi yozganini o'qish. draft — «yetishmayapti» deb so'ralgan qoralama ({ stage: "need", text, loads }) yoki null:
 // javobi («Toshkentdan», «fura») oldingi matnga qo'shilib qayta o'qiladi. Butun e'lonni qaytadan yozgan bo'lsa (qoralamada
 // bor tomonni yana yozgan) — yangi e'lon. rules(text) — parseByRules (tez), parse(text) — to'liq (AI ham) → natija | null.
 // → { text, result } — text: shu paytgacha yozgan hamma narsasi
-export async function readLoadText({ draft = null, text: written, parse, rules }) {
-  let text = written;
-  let quick = rules(text);
+// Mashina rusumlari (Kia Bongo, Volvo, ...) avval transport turiga o'giriladi (truckNames.js); nomi yukda truckName bo'lib qoladi
+export async function readLoadText({ draft = null, text, parse, rules }) {
+  const need = draft?.stage === "need";
+  let named = readTruckNames(text, { answer: need });
+  let quick = rules(named.text);
   // «Qanday mashina?» ga «labo bor» deb javob berdi — bo'sh mashina e'loni emas, so'ralgan narsa
-  if (draft?.stage === "need" && !quick?.loads?.some(hasTruck)) {
-    text = text.replace(/(^|\s)(bor|бор)(?=[\s.,!]|$)/giu, "$1").trim();
-    quick = rules(text);
+  if (need && !quick?.loads?.some(hasTruck)) {
+    named = { ...named, text: named.text.replace(/(^|\s)(bor|бор)(?=[\s.,!]|$)/giu, "$1").trim() };
+    quick = rules(named.text);
   }
   const said = quick?.loads ?? [];
   const repeats = (side) => said.some((l) => hasSide(l, side)) && draft.loads.every((l) => hasSide(l, side));
-  const adding = draft?.stage === "need" && !repeats("from") && !repeats("to");
-  const full = adding ? `${draft.text}\n${text}` : text;
-  let result = await parse(full);
-  // Qo'shilgan matn boshqacha tushunilsa («labo bor» — bo'sh mashina) yoki AI band — oldin tushunilgan yuklar yo'qolmaydi
+  const adding = need && !repeats("from") && !repeats("to");
+  // Yangi e'lon ekan — ikki ma'noli nomlar («man», «Nexia») javobdagidek o'qilmaydi
+  if (need && !adding) named = readTruckNames(text);
+  const before = adding ? (draft.plain ?? readTruckNames(draft.text).text) : null;
+  const plain = adding ? `${before}\n${named.text}` : named.text;
+  let result = await parse(plain);
+  // Qo'shilgan matn boshqacha tushunilsa yoki AI band — oldin tushunilgan yuklar yo'qolmaydi
   if (adding && !(result?.ok !== false && result?.postType === "yuk_bor" && result.loads?.length >= draft.loads.length)) {
     result = { ok: true, postType: "yuk_bor", loads: draft.loads, by: draft.by };
   }
   if (result?.postType === "yuk_bor" && result.loads?.length) {
     // Bir nechta yukli yangi e'londa birining mashinasi boshqasiga yozilmaydi — faqat so'ralgan javobda hammasiga
-    const truck = adding || result.loads.length === 1 ? truckOf(said, text) : null;
-    if (truck) result = { ...result, loads: fillTruck(result.loads, truck) };
+    const one = result.loads.length === 1;
+    const truck = adding || one ? said.find(hasTruck) : null;
+    let loads = truck ? fillTruck(result.loads, truck) : result.loads;
+    const kept = adding && one ? draft.loads[0]?.truckName : null;
+    if (one) loads = loads.map((load) => withTruckName(load, named.names, kept));
+    result = { ...result, loads };
   }
-  return { text: full, result };
+  return { text: adding ? `${draft.text}\n${text}` : text, plain, result };
+}
+// Aytilgan rusum yukning transport turiga mos bo'lsa — yozib qo'yiladi (haydovchi ko'radi)
+function withTruckName(load, names, kept) {
+  const name = names.find((n) => n.name && n.id === load.truckClass)?.name ?? kept ?? null;
+  return name ? { ...load, truckName: name } : load;
 }
 
 // Raqamlar: yozilganlari (bo'shlari tashlanadi) → ["+998901234567"] yoki { error }
