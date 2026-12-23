@@ -12,7 +12,7 @@
 // natijani o'qiydi; tayyor bo'lmaganiga ko'pi bilan BUDGET_MS sarflaydi va shu yergacha (eng yangilari) bilan javob
 // beradi (partial: true) — qolganini fon tahlili bir necha soniyada yetkazadi.
 import { extractPhones, fastLook } from "@yuk/parser";
-import { allWanted, appProfileOf, feedMode, feedTakesAll, filtersWanted, isClosedSource, maxAllSources, planAllows, planDelayMs, rawWanted } from "@yuk/shared";
+import { allWanted, appProfileOf, feedMode, feedTakesAll, filtersWanted, isClosedSource, maxAllSources, planAllows, planDelayMs, rawWanted, scopeWanted } from "@yuk/shared";
 
 const CACHE_MAX = 12_000;
 const SCAN_LONG = 5000; // 1 soatdan uzun oyna (ilova: 24 soat) — shuncha eng yangi e'lon
@@ -110,6 +110,7 @@ export function createFeedList({ store, now = Date.now, warm = true, clock = () 
       if (post.postedAt > visibleBefore) continue;
       if (guruhlarim && !rawWanted(profile, post.source)) continue;
       if (takesAll && !allWanted(profile, post.source, allLimit)) continue;
+      if (!scopeWanted(driver, profile, post.source, ownerOf)) continue; // «Hamma guruhlar» ichida tanlangan turlar
       const closed = isClosedSource(post.source);
       if (!takesAll && closed && !closedContact(post)) continue;
       // Obuna (roles.js): yopiq guruh — Max (hammasi) yoki Pro (o'ziniki); ovozli e'lon — faqat Pro/Max

@@ -16,6 +16,10 @@ import {
   FEED_MODES,
   REGIONS,
   FEED_MODE_CHOICES,
+  FEED_SCOPES,
+  activeScopes,
+  availableScopes,
+  toggleScope,
   FORM_SIDES,
   PLANS,
   SIDE_LABELS,
@@ -66,12 +70,15 @@ const SIDE_OPTIONS = FORM_SIDES.map((id) => ({ id, label: SIDE_LABELS[id] }));
 const REGION_OPTIONS = REGIONS.map((r) => ({ id: r.id, label: r.name }));
 const TRUCK_OPTIONS = TRUCK_FILTERS.map((t) => ({ id: t.id, label: `${t.icon} ${t.name}` }));
 const FEED_OPTIONS = FEED_MODE_CHOICES.map((id) => ({ id, label: `${FEED_MODES[id].icon} ${FEED_MODES[id].name}`, note: FEED_MODES[id].about }));
+// «Hamma guruhlar» ichidagi turlar; obunada yopig'i — qulflangan
+const SCOPE_NOTES = { ochiq: "Hammaga ochiq guruh va kanallar", yopiq_ozim: "O'z akkauntingiz a'zo bo'lgan yopiq guruhlar", yopiq: "Biz kuzatadigan qolgan yopiq guruhlar" };
+const SCOPE_PLAN = { yopiq_ozim: "⭐ Pro obunada", yopiq: "💎 Max obunada" };
 const className = (id) => TRUCK_CLASSES.find((t) => t.id === id)?.name ?? "";
 const dims = (b) => `${fmt(b.lengthM)} × ${fmt(b.widthM)} × ${fmt(b.heightM)} m`;
 
 // Ro'yxatdan o'tish qadamlari: sections — shu qadamda ko'rinadigan bo'limlar (Section id)
 const ALL_STEPS = [
-  { id: "rejim", title: "Rejim", sections: ["feed"] },
+  { id: "rejim", title: "Rejim", sections: ["feed", "scopes"] },
   { id: "guruhlar", title: "Guruhlar", sections: ["groups"] },
   { id: "filtr", title: "Filtr", sections: ["trucks", "regions"] },
   { id: "transport", title: "Transport", sections: ["class", "body", "capacity"] },
@@ -269,6 +276,25 @@ export function SettingsPage({ me, initialProfile, scope, onSaved, roleLine = nu
               if (fitted.cut) showAlert(`Bu rejimda ko'pi bilan ${fitted.max} ta guruh tanlash mumkin — birinchi ${fitted.max} tasi qoldirildi.`);
               // Bir sahifali filtrda: guruh rejimi tanlansa — ro'yxat chizilgach unga silliq suriladi
               if (!registering && FEED_MODES[id]?.groups) scrollToGroups();
+            }}
+          />
+        </Section>
+      )}
+
+      {show("scopes") && form.feed === "tezkor" && (
+        <Section id="scopes" title="🌐 Qaysi turdagi guruhlar?" hint="Bir nechtasini birga belgilash mumkin. Yangi guruh qo'shilsa — o'zi kiradi.">
+          <Chips
+            layout="list"
+            check
+            options={FEED_SCOPES.map((s) => {
+              const open = availableScopes(me?.plan).includes(s.id);
+              return { id: s.id, label: `${s.icon} ${s.name}`, note: open ? SCOPE_NOTES[s.id] : SCOPE_PLAN[s.id], disabled: !open };
+            })}
+            selected={(id) => activeScopes(me?.plan, form.feedScopes).includes(id)}
+            onPick={(id) => {
+              const next = toggleScope(me?.plan, form.feedScopes, id);
+              if (next) setForm((f) => ({ ...f, feedScopes: next }));
+              else showAlert(availableScopes(me?.plan).includes(id) ? "Kamida bittasi belgilangan bo'lsin." : `Bu guruhlar ${SCOPE_PLAN[id]} ochiladi.`);
             }}
           />
         </Section>

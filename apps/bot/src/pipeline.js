@@ -23,6 +23,7 @@ import {
   planAllows,
   byPlan,
   rawWanted,
+  scopeWanted,
   routeChosen,
   routeInScope,
   routeText,
@@ -158,6 +159,8 @@ export async function handleParsed(post, result, deps) {
       // «📍 Qayerdan» va «🚚 Transport» filtrlari — yuk beruvchining o'z yukida ham
       if (kind === "yuk" && !regionWanted(user.profile, load.fromRegion ? [load.fromRegion] : [])) continue;
       if (kind === "yuk" && !truckWanted(user.profile, load.truckClass ? [load.truckClass] : [])) continue;
+      // «Hamma guruhlar» ichida tanlangan turlar (ochiq / yopiq guruhlarim / boshqa yopiq); yuk beruvchining o'z yuki — hammaga
+      if (kind === "yuk" && post.shipper == null && !scopeWanted(user, user.profile, post.source, () => plan.owners)) continue;
       if (kind === "yuk" && rawFor(user.profile, post.source)) {
         // Shu guruhdagi hamma yuk unga kerak (tezkor / guruhlarim): asl matn bilan olgan bo'lsa — bo'ldi,
         // olmagan bo'lsa (AI'siz tekshiruv o'tkazib yuborgan, yuk beruvchining o'z yuki) — mashina va yo'nalishsiz, shu yerda
@@ -381,8 +384,10 @@ export function createWorker(
       }
       if (!quick.load) passes = false;
     }
+    let owners = null; // guruh egalari — kerak bo'lsa bir marta so'raladi
+    const ownersOf = (source) => (owners ??= store.sourceOwners?.(source) ?? []);
     // Shu haydovchi bu xabarni oladimi (yuborishdan oldin yangi profil bilan yana tekshiriladi)
-    const wants = (u) => takesAll(u) || (passes && !feedTakesAll(u.profile) && wantedFn(u.profile, post.source) && filtersWanted(u.profile, look));
+    const wants = (u) => takesAll(u) || (passes && !feedTakesAll(u.profile) && wantedFn(u.profile, post.source) && scopeWanted(u, u.profile, post.source, ownersOf) && filtersWanted(u.profile, look));
     const wanted = users.filter(wants);
     if (!wanted.length) return;
     // «⚡ Tezkor» (hamma guruh) — chet el (Rossiya, Yevropa…) yo'nalishi tashlanadi; o'zi tanlagan guruhdan esa hammasi.

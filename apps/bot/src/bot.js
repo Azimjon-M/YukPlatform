@@ -13,6 +13,7 @@ import {
   BLOCKED_TEXT,
   DEFAULT_DEDUPE_WINDOW_MS,
   FEED_MODES,
+  feedScopes,
   KIND_MATCHERS,
   ROLES,
   ROLE_IDS,
@@ -902,7 +903,8 @@ export function createBot({
   async function startFeed(ctx) {
     const driver = rememberUser(ctx);
     const prev = feedOf(driver.profile);
-    const feed = { mode: NEW_DRIVER_FEED_MODE, sources: [], ...(prev.regions.length ? { regions: prev.regions } : {}), ...(prev.trucks.length ? { trucks: prev.trucks } : {}) };
+    const scopes = feedScopes(driver.profile);
+    const feed = { mode: NEW_DRIVER_FEED_MODE, sources: [], ...(prev.regions.length ? { regions: prev.regions } : {}), ...(prev.trucks.length ? { trucks: prev.trucks } : {}), ...(scopes.length ? { scopes } : {}) };
     const updated = store.saveDriver(ctx.chat.id, { role: "haydovchi", profile: rawProfile(feed, driver.profile), draft: null, ...(driver.profile ? {} : { active: true }) });
     await feedSaved(ctx, updated);
   }

@@ -6,6 +6,8 @@
 // Admin — rol emas, qo'shimcha huquq: .env dagi ADMIN_IDS yoki boshqaruv markazida (localhost) yoqilgan belgi.
 // Haydovchi suhbati (docs/haydovchi-suhbati.md §6): haydovchilar ish beruvchi bilan to'g'ridan-to'g'ri bog'lanishni xohlaydi.
 
+import { FEED_SCOPE_IDS, feedScopes } from "./feed.js";
+
 export const ROLES = {
   haydovchi: {
     icon: "🚚",
@@ -184,6 +186,35 @@ export function planAllows(user, { kind, now, source = null, owners = null, medi
   if (plan === "max") return true;
   if (plan === "free") return false;
   return user?.chatId != null && (owners ?? []).some((id) => Number(id) === Number(user.chatId));
+}
+
+// «🌐 Hamma guruhlar» ichidagi turlar (feed.js FEED_SCOPES): obunaga qarab qaysilari ochiq (planAllows bilan bir qoida)
+const PLAN_SCOPES = { free: ["ochiq"], pro: ["ochiq", "yopiq_ozim"], max: FEED_SCOPE_IDS };
+export const availableScopes = (plan) => PLAN_SCOPES[plan] ?? PLAN_SCOPES[DEFAULT_PLAN];
+// Amalda ishlaydigan turlar. Obunasi tushib, tanlagani yopilib qolgan bo'lsa — ochiq turgan hammasi (lenta bo'shab qolmasin)
+export function activeScopes(plan, scopes) {
+  const open = availableScopes(plan);
+  const on = open.filter((id) => (scopes ?? []).includes(id));
+  return on.length ? on : [...open];
+}
+// Belgilash / olib tashlash → yangi scopes ([] — hammasi) yoki null (oxirgisini olib bo'lmaydi / obunada yopiq)
+export function toggleScope(plan, scopes, id) {
+  const open = availableScopes(plan);
+  if (!open.includes(id)) return null;
+  const on = activeScopes(plan, scopes);
+  const next = open.filter((x) => (x === id ? !on.includes(x) : on.includes(x)));
+  if (!next.length) return null;
+  return next.length === open.length ? [] : next;
+}
+// Shu manba foydalanuvchi tanlagan turga kiradimi. ownersOf(source) — store.sourceOwners (faqat yopiq guruhda so'raladi).
+// Obuna tekshiruvi emas — planAllows alohida
+export function scopeWanted(user, profile, source, ownersOf) {
+  const scopes = feedScopes(profile);
+  if (!scopes.length) return true;
+  const on = activeScopes(planOf(user), scopes);
+  if (!isClosedSource(source)) return on.includes("ochiq");
+  const own = user?.chatId != null && (ownersOf?.(source) ?? []).some((id) => Number(id) === Number(user.chatId));
+  return on.includes(own ? "yopiq_ozim" : "yopiq");
 }
 
 // Ro'yxat uchun (web «📋 Yuklar», xarita, botdagi «📋 Mos yuklar»): (source, media) → ko'rsatilsinmi.

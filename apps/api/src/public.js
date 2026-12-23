@@ -97,6 +97,7 @@ import {
   agoText,
   planFilter,
   rawLoadWanted,
+  scopeWanted,
   roleOf,
   appProfileOf,
   routeCounts,
@@ -1131,12 +1132,17 @@ export function createPublicApp({ store, env = process.env, sessions, calls = nu
 
     // Obuna (roles.js planAllows): yopiq guruh — Max yoki Pro'ning o'ziniki, ovozli e'lon — Pro/Max: «Hammasi» da ham
     const allowed = planFilter(req.driver, store.sourceOwners);
+    const ownerCache = new Map();
+    const ownersOf = (source) => {
+      if (!ownerCache.has(source)) ownerCache.set(source, store.sourceOwners?.(source) ?? []);
+      return ownerCache.get(source);
+    };
     let rows = store
       .recentLoads({ sinceMs: hours * HOUR, limit: 5000, kind })
       .filter(({ post }) => allowed(post.source, post.media))
       .filter(({ load }) => routeInScope(load, scope) && atArea(load, "from", from) && atArea(load, "to", to))
       // profile = null (ro'yxatdan o'tmagan) — matchTruck bo'sh profil bilan ishlaydi (cheklovlar yo'q)
-      .filter(({ load, post }) => view === "all" || (rawFeed ? rawLoadWanted(profile, load, post.source) : matches(load, profile ?? {}).ok));
+      .filter(({ load, post }) => view === "all" || (rawFeed ? rawLoadWanted(profile, load, post.source) && (post.fromShipper || scopeWanted(req.driver, profile, post.source, ownersOf)) : matches(load, profile ?? {}).ok));
     if (nearPoint) {
       // Yaqinligi noma'lum (joyi yozilmagan / bilmaymiz) e'lonlar ro'yxatga kirmaydi
       rows = rows

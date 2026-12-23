@@ -100,3 +100,14 @@ test("lenta: obuna tezligi (2026-12-05) — Max darhol, Pro 10 soniyadan keyin, 
   const count = (plan) => feed.list(driver({ mode: "tezkor", sources: [] }, { plan })).total;
   assert.deepEqual([count("max"), count("pro"), count("free")], [3, 2, 1]);
 });
+
+test("lenta: «Hamma guruhlar» ichida tanlangan turlar", () => {
+  const { add, feed } = setup();
+  add("@yuk_aaa", LOAD, 60_000);
+  add("-1001", LOAD.replace("01", "04"), 40_000);
+  const got = (plan, scopes) => feed.list(driver({ mode: "tezkor", sources: [], scopes }, { plan })).items.map((i) => i.post.source);
+  assert.deepEqual(got("max", ["yopiq"]), ["-1001"]);
+  assert.deepEqual(got("max", ["yopiq_ozim"]), []);
+  assert.deepEqual(got("max", ["ochiq"]), ["@yuk_aaa"]);
+  assert.deepEqual(got("free", ["yopiq"]), ["@yuk_aaa"]);
+});

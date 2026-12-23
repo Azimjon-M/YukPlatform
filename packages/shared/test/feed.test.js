@@ -193,3 +193,22 @@ test("«📣 hamma xabarlar» rejimi (2026-12-04): filtrsiz, faqat tanlangan gur
   assert.equal(maxFeedSources({ plan: "free" }), 30);
   assert.match(sourcesLimitText("free", "guruh_hammasi"), /3 ta guruh.*Pro — 10, Max — 20/);
 });
+
+test("«Hamma guruhlar» ichidagi turlar: ochiq / yopiq guruhlarim / boshqa yopiq — birga, obunaga qarab", async () => {
+  const { activeScopes, feedLabel, sanitizeFeed, scopeWanted, toggleScope } = await import("../src/index.js");
+  assert.deepEqual(sanitizeFeed({ mode: "tezkor", scopes: ["yopiq", "xato", "ochiq"] }).feed.scopes, ["ochiq", "yopiq"]);
+  assert.equal(sanitizeFeed({ mode: "tezkor", scopes: ["ochiq", "yopiq_ozim", "yopiq"] }).feed.scopes, undefined, "hammasi — yozilmaydi");
+  assert.equal(sanitizeFeed({ mode: "guruhlarim", sources: ["@aaaa1"], scopes: ["yopiq"] }).feed.scopes, undefined);
+  assert.deepEqual(toggleScope("max", [], "ochiq"), ["yopiq_ozim", "yopiq"]);
+  assert.deepEqual(toggleScope("max", ["yopiq_ozim", "yopiq"], "ochiq"), []);
+  assert.equal(toggleScope("max", ["yopiq"], "yopiq"), null, "oxirgisi");
+  assert.equal(toggleScope("pro", [], "yopiq"), null, "obunada yopiq");
+  assert.deepEqual(activeScopes("free", ["yopiq_ozim"]), ["ochiq"], "obuna tushgan — lenta bo'shamaydi");
+  const owners = (s) => (s === "-10011" ? [7] : [8]);
+  const got = (plan, scopes) => ["@yuk_aaa", "-10011", "-10022"].filter((s) => scopeWanted({ chatId: 7, plan }, { feed: { mode: "tezkor", scopes } }, s, owners));
+  assert.deepEqual(got("max", undefined), ["@yuk_aaa", "-10011", "-10022"]);
+  assert.deepEqual(got("max", ["yopiq_ozim"]), ["-10011"]);
+  assert.deepEqual(got("max", ["yopiq_ozim", "yopiq"]), ["-10011", "-10022"]);
+  assert.deepEqual(got("max", ["ochiq", "yopiq_ozim"]), ["@yuk_aaa", "-10011"]);
+  assert.equal(feedLabel({ feed: { mode: "tezkor", scopes: ["ochiq", "yopiq_ozim"] } }), "🌐 Ochiq guruhlar + 🔒 Yopiq guruhlarim");
+});

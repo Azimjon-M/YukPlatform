@@ -1,7 +1,7 @@
 // Haydovchining yetkazish rejimi botda (qoidalari — @yuk/shared feed.js; Azimjon, 2026-11-14: «yukni kim birinchi olsa,
 // yuk o'shaniki»). 2026-11-27 dan filtr (transport, qayerdan, guruhlar) FAQAT Mini App'da («🎛 Filtr» bo'limi, apps/web
 // FilterPage.jsx) — chatdagi oynalar olib tashlandi. Bu yerda: eski xabarlardagi tugmalar va saqlangandan keyingi matn.
-import { FEED_MODES, feedOf, regionsText, trucksText } from "@yuk/shared";
+import { FEED_MODES, feedModeTitle, feedOf, regionsText, trucksText } from "@yuk/shared";
 
 // Eski chat-filtr tugmalari: fm: (rejim), fg: (guruhlar), fr: (viloyatlar), ft: (transport) — bosilsa ilova ochiladi
 export const FILTER_CALLBACK = /^f[mgrt]:/;
@@ -16,7 +16,7 @@ export function feedSavedText(feed, { needsVehicle = false } = {}) {
   const filters = [
     `🚚 Mashina: <b>${trucksText(f.trucks)}</b>`,
     `📍 Qayerdan: <b>${regionsText(f.regions)}</b>`,
-    `📌 Guruhlar: <b>${mine ? `tanlangan ${f.sources.length} ta` : "Hamma guruhlar"}</b>`,
+    `📌 Guruhlar: <b>${mine ? `tanlangan ${f.sources.length} ta` : f.mode === "tezkor" ? feedModeTitle({ feed }).replace(/^🌐 /u, "") : "Hamma guruhlar"}</b>`,
   ].join("\n");
   // «📣 hamma xabarlar»: filtr yo'q — tanlangan guruhlarda nima yozilsa, hammasi
   if (f.mode === "guruh_hammasi") {

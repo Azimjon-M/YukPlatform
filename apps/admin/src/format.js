@@ -5,6 +5,7 @@ import {
   BODY_TYPES,
   CATEGORIES,
   FEED_MODES,
+  feedModeTitle,
   INTL_OPTIONS,
   LOADING_SIDES,
   PAYMENT_TYPES,
@@ -419,7 +420,7 @@ export function profileSummary(profile) {
   // Yetkazish rejimi (@yuk/shared feed.js, 2026-11-14): saralangandan boshqasi belgi bilan, guruhlari ro'yxat bilan
   const feed = feedOf(profile);
   const fm = FEED_MODES[feed.mode];
-  const mode = feed.mode === "saralangan" ? null : `${fm.icon} ${fm.name}${fm.groups ? ` (${feed.sources.length} ta guruh)` : ""}`;
+  const mode = feed.mode === "saralangan" ? null : `${feedModeTitle(profile)}${fm.groups ? ` (${feed.sources.length} ta guruh)` : ""}`;
   const groups = fm.groups ? feedGroupsText(feed.sources) : null;
   const v = profile.vehicle ?? {};
   const body = bodyTypeName(v.bodyType);

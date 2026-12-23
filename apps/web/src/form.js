@@ -3,6 +3,7 @@
 import {
   CAPACITY_LIMITS_KG,
   FEED_MODES,
+  feedScopes,
   FEED_SOURCES_MAX,
   PLANS,
   sourcesLimitText,
@@ -90,6 +91,7 @@ export function formFromProfile(profile) {
     // Filtrlar (2026-11-19): «📍 Qayerdan» va «🚚 Transport turi» — ixtiyoriy, bo'sh — hammasi
     feedRegions: [...(feed.regions ?? [])],
     feedTrucks: [...(feed.trucks ?? [])],
+    feedScopes: feedScopes(p), // «Hamma guruhlar» ichidagi turlar ([] — hammasi)
   };
 }
 
@@ -200,7 +202,7 @@ function intlFor(id, scope) {
 export function profileFromForm(form, scope) {
   const { intl } = intlFor(form.intl, scope);
   // Rejim birinchi tekshiriladi: ro'yxatdan o'tishda u birinchi qadam (guruhsiz «Mening guruhlarim» — o'sha qadamga qaytadi)
-  const feedPart = sanitizeFeed({ mode: form.feed ?? NEW_DRIVER_FEED_MODE, sources: form.feedSources ?? [], regions: form.feedRegions ?? [], trucks: form.feedTrucks ?? [] });
+  const feedPart = sanitizeFeed({ mode: form.feed ?? NEW_DRIVER_FEED_MODE, sources: form.feedSources ?? [], regions: form.feedRegions ?? [], trucks: form.feedTrucks ?? [], scopes: form.feedScopes ?? [] });
   if (feedPart.error) return feedPart;
   const common = { fromAreas: [], toAreas: [], domestic: intl.domestic, international: intl.international, feed: feedPart.feed };
   const result = vehicleProfile(form, scope, common);

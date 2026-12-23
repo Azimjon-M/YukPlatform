@@ -116,6 +116,29 @@ export function feedOf(profile) {
   return { mode, sources, regions: all ? [] : validRegions(feed?.regions), trucks: all ? [] : validTrucks(feed?.trucks) };
 }
 
+// «🌐 Hamma guruhlar» ichida qaysi turdagi guruhlar (2026-12-23, Azimjon: «hamma guruhlar bilan birgalikda yopiq guruhlar yoki
+// yopiq guruhlarimni birdaniga tanlab bo'lsin»): feed.scopes — bir nechtasi birga. Bo'sh / yo'q — obunadagi hammasi (eski
+// profillar). Ro'yxat emas, qoida: yangi guruh qo'shilsa o'zi kiradi. Kimga qaysi biri ochiq — roles.js availableScopes
+export const FEED_SCOPES = [
+  { id: "ochiq", icon: "🌐", name: "Ochiq guruhlar" },
+  { id: "yopiq_ozim", icon: "🔒", name: "Yopiq guruhlarim" },
+  { id: "yopiq", icon: "🔐", name: "Boshqa yopiq guruhlar" },
+];
+export const FEED_SCOPE_IDS = FEED_SCOPES.map((s) => s.id);
+const validScopes = (list) => {
+  const ids = Array.isArray(list) ? FEED_SCOPE_IDS.filter((id) => list.includes(id)) : [];
+  return ids.length === FEED_SCOPE_IDS.length ? [] : ids;
+};
+// Profilda saqlangan tanlov; faqat «Hamma guruhlar» rejimida ishlaydi ([] — hammasi)
+export const feedScopes = (profile) => (feedOf(profile).mode === "tezkor" ? validScopes(profile?.feed?.scopes) : []);
+// "🌐 Hamma guruhlar" / "🌐 Ochiq guruhlar + 🔒 Yopiq guruhlarim" / boshqa rejim nomi
+export function feedModeTitle(profile) {
+  const m = FEED_MODES[feedOf(profile).mode];
+  const scopes = feedScopes(profile);
+  if (!scopes.length) return `${m.icon} ${m.name}`;
+  return FEED_SCOPES.filter((s) => scopes.includes(s.id)).map((s) => `${s.icon} ${s.name}`).join(" + ");
+}
+
 // Rejim «tanlangan guruhlardagi hamma xabar»mi (rejim nomi yoki profil)
 export const feedTakesAll = (modeOrProfile) =>
   FEED_MODES[typeof modeOrProfile === "string" ? (validFeedMode(modeOrProfile) ?? DEFAULT_FEED_MODE) : feedOf(modeOrProfile).mode].all === true;
@@ -193,7 +216,10 @@ export function sanitizeFeed(input) {
   const regions = validRegions(input.regions);
   const trucks = validTrucks(input.trucks);
   const filters = FEED_MODES[mode].all ? {} : { ...(regions.length ? { regions } : {}), ...(trucks.length ? { trucks } : {}) };
-  if (!FEED_MODES[mode].groups) return { feed: { mode, sources: [], ...filters } };
+  if (!FEED_MODES[mode].groups) {
+    const scopes = mode === "tezkor" ? validScopes(input.scopes) : [];
+    return { feed: { mode, sources: [], ...filters, ...(scopes.length ? { scopes } : {}) } };
+  }
   const seen = new Set();
   const sources = [];
   for (const name of Array.isArray(input.sources) ? input.sources : []) {
@@ -265,7 +291,7 @@ export const regionsText = (regions) => (regions?.length ? regions.map(regionTit
 export function feedLabel(profile) {
   const { mode, sources, regions, trucks } = feedOf(profile);
   const m = FEED_MODES[mode];
-  const parts = [`${m.icon} ${m.name}${m.groups ? ` (${sources.length} ta guruh)` : ""}`];
+  const parts = [`${feedModeTitle(profile)}${m.groups ? ` (${sources.length} ta guruh)` : ""}`];
   if (trucks.length) parts.push(`🚚 ${trucksText(trucks)}`);
   if (regions.length) parts.push(`📍 ${regionsText(regions)}`);
   return parts.join(" · ");

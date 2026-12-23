@@ -1183,3 +1183,16 @@ test("catchUp (2026-11-20): e'lon olishni boshlagan haydovchiga oxirgi daqiqalar
   store.saveDriver(7, { active: false });
   assert.equal(worker.catchUp(7, now - 2 * 60_000), 0, "pauzada — hech narsa");
 });
+
+test("«Hamma guruhlar» ichidagi turlar: faqat yopiq tanlagan Max'ga ochiq guruhdan kelmaydi", async () => {
+  for (const sortingOff of [true, false]) {
+    const { store, deps, raw, post } = rawSetup();
+    deps.pool = noAi;
+    deps.sortingOff = sortingOff;
+    store.saveDriver(10, { role: "haydovchi", plan: "max", profile: { ...RAW_BASE, feed: { mode: "tezkor", sources: [], scopes: ["yopiq"] } }, active: true });
+    post("@yuk_guruh2", 1, LOAD_TEXT);
+    post("-1001234567", 2, LOAD_TEXT.replace(/\d{4}(?=\D*$)/, "7777"));
+    await createWorker(deps, { log: () => {} }).runOnce();
+    assert.deepEqual(raw.filter(([c]) => c === 10).map(([, id]) => id), [2], `sortingOff=${sortingOff}`);
+  }
+});
