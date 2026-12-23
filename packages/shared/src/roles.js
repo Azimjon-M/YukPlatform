@@ -6,7 +6,7 @@
 // Admin — rol emas, qo'shimcha huquq: .env dagi ADMIN_IDS yoki boshqaruv markazida (localhost) yoqilgan belgi.
 // Haydovchi suhbati (docs/haydovchi-suhbati.md §6): haydovchilar ish beruvchi bilan to'g'ridan-to'g'ri bog'lanishni xohlaydi.
 
-import { FEED_SCOPE_IDS, feedScopes, isPickedSource } from "./feed.js";
+import { FEED_SCOPE_IDS, feedScopes } from "./feed.js";
 
 export const ROLES = {
   haydovchi: {
@@ -210,7 +210,7 @@ export function toggleScope(plan, scopes, id) {
 // Obuna tekshiruvi emas — planAllows alohida
 export function scopeWanted(user, profile, source, ownersOf) {
   const scopes = feedScopes(profile);
-  if (!scopes.length || isPickedSource(profile, source)) return true; // o'zi tanlagan guruh — turi belgilanmagan bo'lsa ham
+  if (!scopes.length) return true;
   const on = activeScopes(planOf(user), scopes);
   if (!isClosedSource(source)) return on.includes("ochiq");
   const own = user?.chatId != null && (ownersOf?.(source) ?? []).some((id) => Number(id) === Number(user.chatId));

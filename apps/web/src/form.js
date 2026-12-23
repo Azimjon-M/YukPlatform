@@ -3,10 +3,7 @@
 import {
   CAPACITY_LIMITS_KG,
   FEED_MODES,
-  feedPartOn,
-  feedPickMode,
   feedScopes,
-  toggleFeedPart,
   FEED_SOURCES_MAX,
   PLANS,
   sourcesLimitText,
@@ -90,7 +87,6 @@ export function formFromProfile(profile) {
     // Yetkazish rejimi (@yuk/shared feed.js): saralangan | tezkor | guruhlarim | guruhlarim_plus va tanlangan guruhlar
     // 2026-11-19: faqat tezkor va guruhlarim tanlanadi — eski saralangan (va yangi foydalanuvchi) — tezkor
     feed: choiceMode(feed.mode),
-    feedExtra: feed.extra ?? null, // «Hamma guruhlar» bilan birga: 📌 guruhlarim | 📣 guruh_hammasi | null
     feedSources: [...feed.sources],
     // Filtrlar (2026-11-19): «📍 Qayerdan» va «🚚 Transport turi» — ixtiyoriy, bo'sh — hammasi
     feedRegions: [...(feed.regions ?? [])],
@@ -100,15 +96,7 @@ export function formFromProfile(profile) {
 }
 
 // Rejim tanlandi. Guruhlar tanlovi qoladi (rejim yana guruhlisiga qaytsa — qayta belgilash shart emas)
-export const selectFeed = (form, mode) => ({ ...form, feed: mode, feedExtra: null });
-// Belgilarni birga tanlash (2026-12-23): → yangi forma yoki null (oxirgi belgini olib bo'lmaydi)
-const feedState = (form) => ({ mode: form.feed, extra: form.feedExtra ?? null });
-export const formFeedOn = (form, part) => feedPartOn(feedState(form), part);
-export function toggleFeed(form, part) {
-  const next = toggleFeedPart(feedState(form), part);
-  return next && { ...form, feed: next.mode, feedExtra: next.extra };
-}
-export const formPickMode = (form) => feedPickMode(feedState(form));
+export const selectFeed = (form, mode) => ({ ...form, feed: mode });
 
 // Shu rejimda nechta guruh tanlash mumkin: «📣 hamma xabarlar» — Free 3, Pro 10, Max 20; boshqasida — 30 / 100 / 300
 export const feedSourcesLimit = (mode, plan = null) => {
@@ -117,7 +105,7 @@ export const feedSourcesLimit = (mode, plan = null) => {
 };
 // Rejim almashganda tanlangan guruhlar yangi chegaradan ko'p bo'lsa — boshidagilari qoladi. → { form, cut } (cut — nechta olib tashlandi)
 export function fitFeedSources(form, plan = null) {
-  const max = feedSourcesLimit(formPickMode(form), plan);
+  const max = feedSourcesLimit(form.feed, plan);
   const cut = Math.max(0, form.feedSources.length - max);
   return { form: cut ? { ...form, feedSources: form.feedSources.slice(0, max) } : form, cut, max };
 }
@@ -125,17 +113,17 @@ export function fitFeedSources(form, plan = null) {
 // Guruhni belgilash / olib tashlash → { form } yoki { error }. plan — obuna (free | pro | max): Free 30, Pro 100, Max 300 ta
 // (roles.js; noma'lum bo'lsa — eng kattasi, server baribir tekshiradi)
 export function toggleFeedSource(form, name, plan = null) {
-  const max = feedSourcesLimit(formPickMode(form), plan);
+  const max = feedSourcesLimit(form.feed, plan);
   const key = name.toLowerCase();
   const has = form.feedSources.some((n) => n.toLowerCase() === key);
   if (has) return { form: { ...form, feedSources: form.feedSources.filter((n) => n.toLowerCase() !== key) } };
-  if (form.feedSources.length >= max) return { error: plan ? sourcesLimitText(plan, formPickMode(form)) : `Ko'pi bilan ${max} ta guruh tanlash mumkin` };
+  if (form.feedSources.length >= max) return { error: plan ? sourcesLimitText(plan, form.feed) : `Ko'pi bilan ${max} ta guruh tanlash mumkin` };
   return { form: { ...form, feedSources: [...form.feedSources, name] } };
 }
 
 // Rejimga mashina kerakmi (saralangan va «+ saralangan» — ha; tezkor va guruhlarim — yo'q)
 export const formNeedsVehicle = (form) => FEED_MODES[form.feed]?.vehicle ?? true;
-export const formUsesGroups = (form) => formPickMode(form) != null;
+export const formUsesGroups = (form) => Boolean(FEED_MODES[form.feed]?.groups);
 // Filtrlar (qayerdan, transport turi) — mashinasiz (tezkor) rejimlarda
 // («📣 hamma xabarlar» rejimida filtr yo'q — guruhda nima yozilsa, hammasi keladi)
 export const formUsesFilters = (form) => !formNeedsVehicle(form) && !FEED_MODES[form.feed]?.all;
@@ -214,7 +202,7 @@ function intlFor(id, scope) {
 export function profileFromForm(form, scope) {
   const { intl } = intlFor(form.intl, scope);
   // Rejim birinchi tekshiriladi: ro'yxatdan o'tishda u birinchi qadam (guruhsiz «Mening guruhlarim» — o'sha qadamga qaytadi)
-  const feedPart = sanitizeFeed({ mode: form.feed ?? NEW_DRIVER_FEED_MODE, sources: form.feedSources ?? [], regions: form.feedRegions ?? [], trucks: form.feedTrucks ?? [], scopes: form.feedScopes ?? [], extra: form.feedExtra ?? null });
+  const feedPart = sanitizeFeed({ mode: form.feed ?? NEW_DRIVER_FEED_MODE, sources: form.feedSources ?? [], regions: form.feedRegions ?? [], trucks: form.feedTrucks ?? [], scopes: form.feedScopes ?? [] });
   if (feedPart.error) return feedPart;
   const common = { fromAreas: [], toAreas: [], domestic: intl.domestic, international: intl.international, feed: feedPart.feed };
   const result = vehicleProfile(form, scope, common);

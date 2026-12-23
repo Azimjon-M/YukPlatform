@@ -45,11 +45,9 @@ import {
   toggleFeedTruck,
   manyClassesPicked,
   profileFromForm,
+  selectFeed,
   fitFeedSources,
   feedSourcesLimit,
-  formFeedOn,
-  formPickMode,
-  toggleFeed,
   toggleFeedSource,
   toggleClass,
   showSides,
@@ -139,8 +137,8 @@ export function SettingsPage({ me, initialProfile, scope, onSaved, roleLine = nu
   const usesGroups = formUsesGroups(form);
   const sorted = FEED_MODES[form.feed]?.sorted ?? true;
   const steps = useMemo(
-    () => driverSteps({ truckClass: form.truckClass, bodyType: form.bodyType, feed: form.feed, feedExtra: form.feedExtra }),
-    [form.truckClass, form.bodyType, form.feed, form.feedExtra],
+    () => driverSteps({ truckClass: form.truckClass, bodyType: form.bodyType, feed: form.feed }),
+    [form.truckClass, form.bodyType, form.feed],
   );
   const stepOfField = useCallback((field) => Math.max(0, steps.findIndex((s) => s.sections.includes(field))), [steps]);
 
@@ -226,26 +224,24 @@ export function SettingsPage({ me, initialProfile, scope, onSaved, roleLine = nu
   // «📣 hamma xabarlar» tavsifida FAQAT shu foydalanuvchining obunasi bo'yicha chegara yoziladi (Azimjon, 2026-12-12)
   const feedOption = (o) => {
     const plan = PLANS[me?.plan];
-    const label = o.id === "guruhlarim" ? "📌 Men tanlagan guruhlar" : o.label;
-    const note = o.id === "guruhlarim" ? "Ro'yxatdan o'zingiz belgilagan guruh va kanallar" : FEED_MODES[o.id].all && plan ? `${o.note}. Sizning obunangizda (${[plan.icon, plan.name].filter(Boolean).join(" ")}) — ${plan.maxAllSources} tagacha guruh` : o.note;
-    return { ...o, label, note };
+    if (o.id === "guruhlarim") return { ...o, label: "📌 Men tanlagan guruhlar", note: "Faqat ro'yxatdan o'zingiz belgilagan guruh va kanallar" };
+    if (!FEED_MODES[o.id]?.all || !plan) return o;
+    return { ...o, note: `${o.note}. Sizning obunangizda (${[plan.icon, plan.name].filter(Boolean).join(" ")}) — ${plan.maxAllSources} tagacha guruh` };
   };
+  // Uchala rejimdan FAQAT bittasi tanlanadi (Azimjon, 2026-12-23: «shu uchalasidan bittasigina tanlansin»)
   const pickFeed = (id) => {
-    const next = toggleFeed(form, id);
-    if (!next) return showAlert("Kamida bittasi belgilangan bo'lsin.");
     setProblem(null);
-    // «📣 hamma xabarlar» da guruhlar soni kichik (Free 3, Pro 10, Max 20) — ortiqchasi olib tashlanadi
-    const fitted = formUsesGroups(next) ? fitFeedSources(next, me?.plan ?? null) : { form: next };
+    // «📣 hamma xabarlar» rejimida guruhlar soni kichik (Free 3, Pro 10, Max 20) — ortiqchasi olib tashlanadi
+    const fitted = fitFeedSources(selectFeed(form, id), me?.plan ?? null);
     setForm(fitted.form);
     if (fitted.cut) showAlert(`Bu rejimda ko'pi bilan ${fitted.max} ta guruh tanlash mumkin — birinchi ${fitted.max} tasi qoldirildi.`);
-    // Bir sahifali filtrda: guruh tanlash ochilsa — ro'yxat chizilgach unga silliq suriladi
-    if (!registering && id !== "tezkor" && formFeedOn(next, id)) scrollToGroups();
+    // Bir sahifali filtrda: guruh rejimi tanlansa — ro'yxat chizilgach unga silliq suriladi
+    if (!registering && FEED_MODES[id]?.groups) scrollToGroups();
   };
   const pickScope = (id) => {
     const next = toggleScope(me?.plan, form.feedScopes, id);
-    if (next) return setForm((f) => ({ ...f, feedScopes: next }));
-    if (!availableScopes(me?.plan).includes(id)) return showAlert(`Bu guruhlar ${SCOPE_PLAN[id]} ochiladi.`);
-    pickFeed("tezkor"); // oxirgi turi olindi — tanlangan guruhlar bo'lsa, faqat ular qoladi
+    if (next) setForm((f) => ({ ...f, feedScopes: next }));
+    else showAlert(availableScopes(me?.plan).includes(id) ? "Kamida bittasi belgilangan bo'lsin." : `Bu guruhlar ${SCOPE_PLAN[id]} ochiladi.`);
   };
   const pickGroup = (name) => {
     const result = toggleFeedSource(form, name, me?.plan ?? null); // obuna limiti: Free 30, Pro 100, Max 300
@@ -288,11 +284,11 @@ export function SettingsPage({ me, initialProfile, scope, onSaved, roleLine = nu
       {!online && inTelegram && !canSendData && <div className="notice">{OPEN_FROM_MENU}</div>}
 
       {show("feed") && (
-        <Section id="feed" title="🎛 Qaysi guruhlardan kelsin?" hint="Bir nechtasini birga belgilash mumkin." error={errorFor("feed")}>
+        <Section id="feed" title="🎛 Qaysi guruhlardan kelsin?" hint="Uchtadan bittasini tanlang." error={errorFor("feed")}>
           {FEED_OPTIONS.map((o) => (
             <Fragment key={o.id}>
-              <Chips layout="list" check options={[feedOption(o)]} selected={(id) => formFeedOn(form, id)} onPick={pickFeed} />
-              {/* «Hamma guruhlar» ichidagi turlar */}
+              <Chips layout="list" options={[feedOption(o)]} selected={(id) => form.feed === id} onPick={pickFeed} />
+              {/* «Hamma guruhlar» ichidagi turlar — bir nechtasi birga belgilanadi */}
               {o.id === "tezkor" && form.feed === "tezkor" && (
                 <div className="chips-nested">
                   <Chips
@@ -315,7 +311,7 @@ export function SettingsPage({ me, initialProfile, scope, onSaved, roleLine = nu
       {/* Guruhlar — rejim ostida (2026-11-27, Azimjon: «Faqat mening guruhlarimdan» tanlansa guruh tanlash pastda qolib
           topilmasdi); rejim tanlanganda shu bo'limga silliq suriladi */}
       {show("groups") && (
-        <FeedGroups online={online} chosen={form.feedSources} limit={feedSourcesLimit(formPickMode(form), me?.plan ?? null)} onToggle={pickGroup} error={errorFor("groups")} onList={setGroupList} onConnectTg={onConnectTg} />
+        <FeedGroups online={online} chosen={form.feedSources} limit={feedSourcesLimit(form.feed, me?.plan ?? null)} onToggle={pickGroup} error={errorFor("groups")} onList={setGroupList} onConnectTg={onConnectTg} />
       )}
 
       {show("trucks") && (

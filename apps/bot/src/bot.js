@@ -23,7 +23,6 @@ import {
   isAdmin,
   feedMode,
   feedLabel,
-  feedPickMode,
   feedOf,
   isOwnContact,
   maxFeedSources,
@@ -905,7 +904,7 @@ export function createBot({
     const driver = rememberUser(ctx);
     const prev = feedOf(driver.profile);
     const scopes = feedScopes(driver.profile);
-    const feed = { mode: NEW_DRIVER_FEED_MODE, sources: [], ...(prev.regions.length ? { regions: prev.regions } : {}), ...(prev.trucks.length ? { trucks: prev.trucks } : {}), ...(scopes.length ? { scopes } : {}), ...(prev.extra ? { extra: prev.extra, sources: prev.sources } : {}) };
+    const feed = { mode: NEW_DRIVER_FEED_MODE, sources: [], ...(prev.regions.length ? { regions: prev.regions } : {}), ...(prev.trucks.length ? { trucks: prev.trucks } : {}), ...(scopes.length ? { scopes } : {}) };
     const updated = store.saveDriver(ctx.chat.id, { role: "haydovchi", profile: rawProfile(feed, driver.profile), draft: null, ...(driver.profile ? {} : { active: true }) });
     await feedSaved(ctx, updated);
   }
@@ -1495,12 +1494,11 @@ export function createBot({
     try {
       const driver = store.getDriver(chatId);
       const feed = feedOf(driver?.profile);
-      const pickMode = feedPickMode(feed);
-      if (roleOf(driver) !== "haydovchi" || !pickMode) return "";
+      if (roleOf(driver) !== "haydovchi" || !FEED_MODES[feed.mode].groups) return "";
       if (feed.sources.some((name) => name.toLowerCase() === source.name.toLowerCase())) return "";
       const sources = store.allowedFeedSources(chatId, [...feed.sources, source.name], { plan: planOf(driver) });
-      if (sources.length === feed.sources.length || sources.length > maxFeedSources(driver, pickMode)) return "";
-      store.saveDriver(chatId, { profile: { ...driver.profile, feed: { ...driver.profile.feed, sources } } });
+      if (sources.length === feed.sources.length || sources.length > maxFeedSources(driver, feed.mode)) return "";
+      store.saveDriver(chatId, { profile: { ...driver.profile, feed: { ...feed, sources } } });
       return `\n\n📌 «${MENU.groups}» ga qo'shildi — undagi yuk e'lonlari darhol keladi.`;
     } catch (error) {
       log(`Guruh tanlovga qo'shilmadi (${chatId}): ${error.message}`);
@@ -1750,11 +1748,10 @@ export function createBot({
     // Rejimni yubormagan (eski) forma — rejim eskisicha (withPrevFeed). Guruhlar — faqat shu odamga ko'rinadiganlari
     const input = role === "haydovchi" ? withPrevFeed(data?.profile, driver.profile) : data?.profile;
     let { profile, error } = data?.type === "profile" ? sanitizeProfileFor(role, input, { scope }) : { error: "noma'lum ma'lumot keldi" };
-    const pickMode = profile?.feed ? feedPickMode(profile.feed) : null;
-    if (pickMode) {
+    if (profile?.feed && FEED_MODES[profile.feed.mode].groups) {
       const sources = store.allowedFeedSources(ctx.chat.id, profile.feed.sources, { plan: planOf(driver) });
       if (!sources.length) error = "tanlangan guruhlar ro'yxatda topilmadi";
-      else if (sources.length > maxFeedSources(driver, pickMode)) error = sourcesLimitText(planOf(driver), pickMode);
+      else if (sources.length > maxFeedSources(driver, profile.feed.mode)) error = sourcesLimitText(planOf(driver), profile.feed.mode);
       else profile = { ...profile, feed: { ...profile.feed, sources } };
     }
     if (error) {

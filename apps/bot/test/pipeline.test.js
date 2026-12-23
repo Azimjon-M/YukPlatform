@@ -820,21 +820,6 @@ test("«📣 hamma xabarlar» (2026-12-04): tanlangan guruhdagi quruq gap va alo
   }
 });
 
-test("«Hamma guruhlar» + 📣 tanlangan guruh birga (2026-12-23): tanlangandan hammasi, qolganidan faqat yuk e'lonlari", async () => {
-  for (const sortingOff of [false, true]) {
-    const { store, deps, raw, post } = rawSetup();
-    deps.pool = noAi;
-    deps.sortingOff = sortingOff;
-    store.saveDriver(10, { role: "haydovchi", profile: { ...RAW_BASE, feed: { mode: "tezkor", extra: "guruh_hammasi", sources: ["@yuk_guruh2"] } }, active: true });
-    post("@yuk_guruh2", 1, CHAT_TEXT);
-    post("@yuk_guruh2", 2, "Bugun yo'l yopiq ekan");
-    post("@g", 3, CHAT_TEXT.replace("0003", "0009"));
-    post("@g", 4, LOAD_TEXT);
-    await createWorker(deps, { log: () => {} }).runOnce();
-    assert.deepEqual(raw.filter(([c]) => c === 10).map(([, id]) => id).sort(), [1, 2, 4], `sortingOff=${sortingOff}`);
-  }
-});
-
 test("obuna tezligi (2026-12-05): Max darhol, Pro va Free — e'lon guruhda chiqqanidan belgilangan vaqtdan keyin; guruhimiz — Free", async () => {
   const { store, deps, post } = rawSetup();
   deps.pool = noAi;

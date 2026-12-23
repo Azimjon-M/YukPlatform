@@ -71,7 +71,7 @@ import {
   canSendVoiceChat,
   canSelectShareTargets,
   BLOCKED_TEXT,
-  feedPickMode,
+  FEED_MODES,
   FEED_SOURCES_MAX,
   KIND_MATCHERS,
   KIND_ROLE,
@@ -926,13 +926,13 @@ export function createPublicApp({ store, env = process.env, sessions, calls = nu
     const result = sanitizeProfileFor(role, input, { scope });
     if (result.error) return res.status(400).json({ error: result.error, field: result.field ?? null });
     // «📌 Mening guruhlarim»: faqat shu odamga ko'rinadigan guruhlar (yozilishi — ro'yxatdagidek); hech biri qolmasa — xato
-    const pickMode = result.profile?.feed ? feedPickMode(result.profile.feed) : null; // guruh rejimi yoki «Hamma guruhlar» ga qo'shimcha
-    if (pickMode) {
+    if (result.profile?.feed && FEED_MODES[result.profile.feed.mode].groups) {
       const sources = store.allowedFeedSources(req.driver.chatId, result.profile.feed.sources, { plan: planOf(req.driver) });
       if (!sources.length) return res.status(400).json({ error: "Tanlangan guruhlar ro'yxatda topilmadi — qaytadan tanlang", field: "groups" });
       // «📣 hamma xabarlar» rejimining chegarasi kichik (Free 3, Pro 10, Max 20)
-      const limit = maxFeedSources(req.driver, pickMode);
-      if (sources.length > limit) return res.status(400).json({ error: sourcesLimitText(planOf(req.driver), pickMode), field: "groups" });
+      const mode = result.profile.feed.mode;
+      const limit = maxFeedSources(req.driver, mode);
+      if (sources.length > limit) return res.status(400).json({ error: sourcesLimitText(planOf(req.driver), mode), field: "groups" });
       result.profile = { ...result.profile, feed: { ...result.profile.feed, sources } };
     }
     // Ilova: faqat filtr saqlanadi — botning roli va yuborishi (active) o'zgarmaydi
