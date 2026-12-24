@@ -40,10 +40,8 @@ test("tarix qatori: e'lon bir qatorda, natija qisqa, turganlari tepada", () => {
   assert.deepEqual([text("sent", "queued"), text("failed"), text("gone")], ["⏳ 1/2 guruh", "yuborilmadi", "o'chirilgan"]);
 });
 
-test("kimdan olingan: yuk beruvchi yoki guruh", () => {
-  assert.deepEqual(adFrom({ type: "shipper", name: "Ali", username: "ali_1", id: 5 }), { text: "Yuk beruvchi: Ali (@ali_1)", url: "https://t.me/ali_1" });
-  assert.deepEqual(adFrom({ type: "shipper", id: 5 }), { text: "Yuk beruvchi: ID 5", url: null });
-  assert.equal(adFrom({ type: "group", name: "Yuk", username: "yuk_a", sender: "vali" }).text, "Guruh: Yuk (@yuk_a) · yozgan: @vali");
-  assert.deepEqual(adFrom({ type: "group", username: "-1001" }), { text: "Guruh: yopiq guruh", url: null });
+test("kimdan olingan: guruh va yozgan odam", () => {
+  assert.deepEqual(adFrom({ name: "Yuk", username: "yuk_a", sender: "vali" }), { text: "Yuk (@yuk_a) · yozgan: @vali", url: "https://t.me/yuk_a" });
+  assert.deepEqual(adFrom({ username: "-1001" }), { text: "yopiq guruh", url: null });
   assert.equal(adFrom(null), null);
 });

@@ -1,4 +1,4 @@
-// Tarqatish tarixi (2026-12-24, Azimjon: «list qil, unda asosiy e'lon bo'lsin, batafsili ochilsa keyin kimdan olingani, qaysi
+// Soatlik e'lonlar tarixi (umumiy yuk e'lonlari kirmaydi; 2026-12-24, Azimjon: «list qil, unda asosiy e'lon bo'lsin, batafsili ochilsa keyin kimdan olingani, qaysi
 // guruhlarga, sana nechida jo'natilgani»): ro'yxatda faqat e'lon, vaqti va natija; qolgan hammasi qator bosilganda ochiladi.
 import { useState } from "react";
 import { formatDateTime } from "../format.js";
@@ -6,7 +6,6 @@ import { adFrom, adSummary, sendStatus } from "../hourlyPick.js";
 import { Badge, Button } from "../ui.jsx";
 
 const PAGE = 10;
-const KINDS = { soatlik: "Soatlik e'lon", yuk: "Yuk beruvchining e'loni", reklama: "Reklama (xato yuborilgan)", boshqa: "Boshqa e'lon" };
 
 function GroupRow({ g }) {
   const st = sendStatus(g);
@@ -55,8 +54,6 @@ function AdDetails({ ad, sum, who, busy, onCheck, onRemove }) {
         )}
         <dt>Tarqatilgan</dt>
         <dd>{sum.firstAt ? `${formatDateTime(sum.firstAt)}${sum.lastAt - sum.firstAt >= 60_000 ? ` — ${formatDateTime(sum.lastAt)}` : ""} · ${who}` : "hali yuborilmagan"}</dd>
-        <dt>Turi</dt>
-        <dd>{KINDS[ad.kind] ?? KINDS.boshqa}</dd>
       </dl>
       {sum.out.length > 0 && (
         <>
@@ -92,11 +89,9 @@ function AdDetails({ ad, sum, who, busy, onCheck, onRemove }) {
               Turibdimi, tekshirish
             </Button>
           )}
-          {ad.kind === "soatlik" && (
-            <Button disabled={busy} onClick={() => onRemove(ad)}>
-              Guruhlardan olish
-            </Button>
-          )}
+          <Button disabled={busy} onClick={() => onRemove(ad)}>
+            Guruhlardan olish
+          </Button>
         </div>
       )}
     </div>
@@ -126,13 +121,13 @@ export function HourlyHistory({ ads, day, who, busy, onCheck, onRemove }) {
   const [limit, setLimit] = useState(PAGE);
   return (
     <details className="share-more" open>
-      <summary>Tarix ({ads.length})</summary>
+      <summary>Soatlik e'lonlar tarixi ({ads.length})</summary>
       {day && (
         <p className="muted small">
-          24 soatda: {day.messages} ta xabar, {day.groups} ta guruh. {who}ga yozganlar: {day.people} kishi.
+          24 soatda: {day.messages} ta xabar, {day.groups} ta guruh.
         </p>
       )}
-      {ads.length === 0 && <p className="muted small">Hali e'lon tarqatilmagan.</p>}
+      {ads.length === 0 && <p className="muted small">Hali soatlik e'lon tarqatilmagan.</p>}
       <ul className="history-list">
         {ads.slice(0, limit).map((ad) => (
           <AdRow key={ad.id} ad={ad} who={who} busy={busy} onCheck={onCheck} onRemove={onRemove} />

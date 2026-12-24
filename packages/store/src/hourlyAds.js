@@ -187,26 +187,19 @@ export function createHourlyAdQueries(db, now) {
       );
       const ads = db
         .prepare(
-          // Akkaunt tarqatgan HAMMA e'lonlar: soatlik va yuk beruvchilarniki (own = 1 — egasining o'z akkauntidan, bu yerga kirmaydi)
-          `SELECT a.post_id, a.at, a.text, p.source, p.link, p.shipper, p.sender, p.posted_at, src.title AS source_title, d.name AS shipper_name, d.username AS shipper_username, EXISTS (SELECT 1 FROM hourly_ads h WHERE h.post_id = a.post_id) AS hourly
-             FROM (SELECT post_id, MIN(created_at) AS at, text FROM share_queue WHERE account = ? AND own = 0 GROUP BY post_id ORDER BY at DESC LIMIT ?) a
-             LEFT JOIN posts p ON p.id = a.post_id LEFT JOIN sources src ON src.name = p.source LEFT JOIN drivers d ON d.chat_id = p.shipper ORDER BY a.at DESC`,
+          // Faqat soatlik e'lonlar (2026-12-24, Azimjon: «umumiy e'lonlar emas») — yuk beruvchilarniki bu tarixga kirmaydi
+          `SELECT a.post_id, a.at, a.text, p.source, p.link, p.sender, p.posted_at, src.title AS source_title
+             FROM (SELECT post_id, MIN(created_at) AS at, text FROM share_queue WHERE account = ? AND own = 0 AND post_id IN (SELECT post_id FROM hourly_ads) GROUP BY post_id ORDER BY at DESC LIMIT ?) a
+             LEFT JOIN posts p ON p.id = a.post_id LEFT JOIN sources src ON src.name = p.source ORDER BY a.at DESC`,
         )
         .all(account, limit)
         .map((h) => ({
           id: h.post_id,
           at: h.at,
-          // reklama — bazadagi e'lon emas (id manfiy): 2026-12-24 da xato yuborilgan matn
-          kind: h.hourly ? "soatlik" : h.shipper != null ? "yuk" : h.post_id < 0 ? "reklama" : "boshqa",
-          // Kimdan olingan: yuk beruvchi (ism, @username) yoki guruh (nomi va e'lonni yozgan odam)
-          from:
-            h.shipper != null
-              ? { type: "shipper", name: h.shipper_name ?? null, username: h.shipper_username ?? h.sender ?? null, id: h.shipper }
-              : h.source
-                ? { type: "group", name: h.source_title ?? null, username: h.source.replace(/^@/, ""), sender: h.sender ?? null }
-                : null,
+          // Kimdan olingan: guruh nomi va e'lonni yozgan odam
+          from: h.source ? { name: h.source_title ?? null, username: h.source.replace(/^@/, ""), sender: h.sender ?? null } : null,
           postedAt: h.posted_at ?? null,
-          source: h.shipper != null ? null : (h.source ?? null),
+          source: h.source ?? null,
           text: h.text ?? null,
           link: h.link ?? null, // asl e'lon
           groups: groups.all(h.post_id, account).map((g) => ({
@@ -238,8 +231,8 @@ export function createHourlyAdQueries(db, now) {
         out.last = { state: r.gone_at != null ? "gone" : r.state, note: r.gone_note ?? r.error ?? null, at: r.at };
       }
       const scanning = db.prepare("SELECT name FROM share_targets WHERE account = ? AND rescan = 1").all(account).map((r) => r.name);
-      // Oxirgi sutka: nechta xabar nechta guruhga ketdi va akkauntga necha kishi yozdi
-      const day = db.prepare("SELECT COUNT(*) AS messages, COUNT(DISTINCT x.target) AS groups, MAX(x.at) AS lastAt FROM share_sends x JOIN share_queue q ON q.id = x.queue_id WHERE x.account = ? AND q.own = 0 AND x.at > ?").get(account, time - DAY);
+      // Oxirgi sutka: soatlik e'londan nechta xabar nechta guruhga ketdi va akkauntga necha kishi yozdi
+      const day = db.prepare("SELECT COUNT(*) AS messages, COUNT(DISTINCT x.target) AS groups, MAX(x.at) AS lastAt FROM share_sends x JOIN share_queue q ON q.id = x.queue_id WHERE x.account = ? AND q.own = 0 AND x.at > ? AND q.post_id IN (SELECT post_id FROM hourly_ads)").get(account, time - DAY);
       const people = db.prepare("SELECT COUNT(*) AS n FROM agent_contacts WHERE last_at > ?").get(time - DAY).n;
       return { account, day: { ...day, people }, results, scanning, ownGroup: ownGroup(), settings: s, pausedUntil: paused > time ? paused : null, searching: wantedAt > 0 && time - wantedAt < RUN_NOW_MS, nextAt, ads };
     },

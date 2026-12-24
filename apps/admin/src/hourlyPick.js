@@ -105,7 +105,7 @@ export function adSummary(ad) {
 export function adFrom(from) {
   if (!from) return null;
   const at = from.username && !/^-?\d/.test(from.username) ? `@${from.username}` : null;
-  const name = from.name ?? at ?? (from.type === "shipper" ? `ID ${from.id}` : "yopiq guruh");
-  const text = [from.type === "shipper" ? "Yuk beruvchi:" : "Guruh:", name, at && at !== name ? `(${at})` : null, from.sender ? `· yozgan: @${from.sender.replace(/^@/, "")}` : null].filter(Boolean).join(" ");
+  const name = from.name ?? at ?? "yopiq guruh";
+  const text = [name, at && at !== name ? `(${at})` : null, from.sender ? `· yozgan: @${from.sender.replace(/^@/, "")}` : null].filter(Boolean).join(" ");
   return { text, url: at ? `https://t.me/${at.slice(1)}` : null };
 }
