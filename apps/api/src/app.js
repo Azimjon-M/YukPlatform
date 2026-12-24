@@ -609,6 +609,7 @@ export function createApp({
     res.json({ ok: true, balance });
   });
   api.get("/inviters", (req, res) => res.json({ totals: store.inviteTotals(), items: store.listInviters({ limit: 100 }) }));
+  const SHARE_GAP_SEC = 5;
   // «📣 E'lonlarni tashqi guruhlarga tarqatish» (store shares.js). Ikki bosqichli boshqaruv (Azimjon, 2026-12-05): ulangan
   // akkauntlar — har biri «shu akkauntdan foydalanish» tugmasi bilan; foydalanilayotgan akkaunt ostida — u a'zo bo'lgan
   // guruhlar, har biri «shu guruhga jo'natilsin» tugmasi bilan. Yuboradigan — collector (o'sha akkaunt jarayoni)
@@ -623,6 +624,7 @@ export function createApp({
         return { name: a.name, username: a.username ?? null, firstName: a.firstName ?? null, status: a.status ?? null, use, groups: use ? store.shareGroups(a.name) : [] };
       }),
       history: store.shareHistory({ limit: 40 }),
+      hourly: settings.accounts[0] ? store.hourlyAdView(settings.accounts[0]) : null, // «🕐 Soatlik e'lon» (store hourlyAds.js)
     };
   };
   const shareAccount = (req) => {
@@ -730,7 +732,31 @@ export function createApp({
     res.json({ ...appView(), sentUsers: users });
   });
   api.put("/share/settings", (req, res) => {
-    store.setShareSettings(req.body ?? {});
+    // Ketma-ket ikki xabar orasi o'zgarmas (Azimjon, 2026-12-24: «5 soniyadan o'zgarmasin») — so'rovdagi qiymat olinmaydi
+    store.setShareSettings({ ...(req.body ?? {}), gapSec: SHARE_GAP_SEC });
+    res.json(shareView());
+  });
+  // «🕐 Soatlik e'lon»: sozlama, hozir yuborish, pauza, bitta e'lonni guruhlardan olish
+  api.put("/share/hourly", (req, res) => {
+    if (!store.setHourlyAd(req.body ?? {})) throw httpError(400, "Boshlanish soati tugash soatidan oldin bo'lsin");
+    res.json(shareView());
+  });
+  api.post("/share/hourly/run", (req, res) => {
+    const result = store.runHourlyAdNow(shareAccount(req));
+    if (result.off) throw httpError(409, "Avval tarqatishni va shu akkauntni yoqing");
+    if (!result.ok) throw httpError(409, "Tarqatish pauzada — avval «Pauzani olish»ni bosing");
+    res.json(shareView());
+  });
+  api.delete("/share/hourly/ads/:id", (req, res) => {
+    if (store.removeHourlyAd(Number(req.params.id)) == null) throw httpError(404, "Bunday soatlik e'lon yo'q");
+    res.json(shareView());
+  });
+  // hours: 1–168 — shuncha to'xtatish; 0 — davom ettirish. Hamma tarqatishga tegishli (yuk beruvchilarniki ham)
+  api.post("/share/pause", (req, res) => {
+    const account = shareAccount(req);
+    const hours = Number(req.body?.hours);
+    if (!Number.isFinite(hours) || hours < 0 || hours > 168) throw httpError(400, "Pauza 0 dan 168 soatgacha bo'lsin");
+    store.setSharePause(account, hours ? Date.now() + hours * 3_600_000 : null);
     res.json(shareView());
   });
   api.put("/share/accounts", (req, res) => {

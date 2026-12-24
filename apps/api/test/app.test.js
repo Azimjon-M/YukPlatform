@@ -267,3 +267,31 @@ test("obuna sozlamalari va to'lovlar (2026-11-27): narx/rekvizit saqlanadi; to'l
   const month = (await send("PATCH", "/api/drivers/880", { plan: "pro", days: 30 })).body;
   assert.ok(month.plan === "pro" && month.planUntil > Date.now() + 29 * 86_400_000);
 });
+
+test("soatlik e'lon boshqaruvi: sozlama, 5 soniya o'zgarmas, pauza, hozir yuborish, guruhlardan olish", async () => {
+  assert.equal((await get("/api/share")).body.hourly, null, "akkaunt tanlanmagan");
+  store.saveTgAccount("sh", { userId: "9", status: "ok" });
+  store.setShareAccount("sh", true);
+  store.saveShareTarget("sh", "@guruh_a", { enabled: true });
+  const gap = await send("PUT", "/api/share/settings", { enabled: true, gapSec: 60 });
+  assert.equal(gap.body.settings.gapSec, 5);
+  const saved = await send("PUT", "/api/share/hourly", { enabled: true, everyHours: 2, fromHour: 0, toHour: 24, maxGroups: 999, minGroups: 1, begona: 1 });
+  assert.deepEqual(saved.body.hourly.settings, { enabled: true, everyHours: 2, fromHour: 0, toHour: 24, maxGroups: 50, minGroups: 1 });
+  assert.equal((await send("PUT", "/api/share/hourly", { fromHour: 23, toHour: 9 })).status, 400);
+  const paused = await send("POST", "/api/share/pause", { account: "sh", hours: 24 });
+  assert.ok(paused.body.hourly.pausedUntil > Date.now() && paused.body.hourly.nextAt >= paused.body.hourly.pausedUntil);
+  assert.equal((await send("POST", "/api/share/hourly/run", { account: "sh" })).status, 409);
+  assert.equal((await send("POST", "/api/share/pause", { account: "sh", hours: 999 })).status, 400);
+  assert.equal((await send("POST", "/api/share/pause", { account: "sh", hours: 0 })).body.hourly.pausedUntil, null);
+  assert.equal((await send("POST", "/api/share/hourly/run", { account: "yoq" })).status, 400);
+  assert.equal((await send("POST", "/api/share/hourly/run", { account: "sh" })).body.hourly.searching, true);
+  store.addPost({ source: "@manba", messageId: 77, text: "Toshkentdan Buxoroga 20 tonna 901234567", postedAt: Date.now() });
+  const plan = store.planHourlyAd("sh", () => ["+998901234567"]);
+  const job = store.nextShare("sh");
+  store.finishShare(job.id, { ok: true, messageId: 5 });
+  const view = (await get("/api/share")).body.hourly;
+  assert.deepEqual([view.searching, view.ads[0].source, view.ads[0].groups], [false, "@manba", [{ name: "@guruh_a", state: "sent", note: null, messageId: 5 }]]);
+  assert.equal((await send("DELETE", `/api/share/hourly/ads/${plan.postId}`)).body.hourly.ads[0].groups[0].state, "removing");
+  assert.deepEqual(store.nextShareRemoval("sh"), { id: 1, target: "@guruh_a", messageId: 5 });
+  assert.equal((await send("DELETE", "/api/share/hourly/ads/424242")).status, 404);
+});

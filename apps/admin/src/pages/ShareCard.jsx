@@ -9,6 +9,7 @@ import { foldText } from "@yuk/shared";
 import { get, post, put } from "../api.js";
 import { formatDateTime, formatNumber } from "../format.js";
 import { useApi } from "../hooks.js";
+import { HourlyAdCard } from "./HourlyAdCard.jsx";
 import { Badge, Button, Card, Field, TimeAgo, Toggle, useToast } from "../ui.jsx";
 
 const who = (a) => [a.firstName, a.username ? `@${a.username}` : null].filter(Boolean).join(" ") || a.name;
@@ -56,7 +57,7 @@ function MasterSwitch({ settings: s, summary, onSaved }) {
   );
 }
 
-function SettingsForm({ settings: s, ourGroup, bot, onSaved }) {
+function SettingsForm({ settings: s, onSaved }) {
   const notify = useToast();
   const [form, setForm] = useState({
     ...s,
@@ -73,12 +74,10 @@ function SettingsForm({ settings: s, ourGroup, bot, onSaved }) {
     Number(form.maxDelaySec) !== (s.maxDelaySec ?? 0) ||
     Number(form.freeMaxTargets) !== (s.freeMaxTargets ?? 5) ||
     Number(form.proMaxTargets) !== (s.proMaxTargets ?? 20) ||
-    Number(form.gapSec) !== s.gapSec ||
     Number(form.perDay) !== s.perDay ||
     Number(form.defaultGapMin) !== s.defaultGapMin ||
     form.footer !== s.footer ||
-    Boolean(form.own ?? true) !== Boolean(s.own ?? true) ||
-    Boolean(form.groupLink) !== Boolean(s.groupLink);
+    Boolean(form.own ?? true) !== Boolean(s.own ?? true);
   async function save(event) {
     event.preventDefault();
     setBusy(true);
@@ -89,8 +88,6 @@ function SettingsForm({ settings: s, ourGroup, bot, onSaved }) {
         maxDelaySec: Number(form.maxDelaySec),
         freeMaxTargets: Number(form.freeMaxTargets),
         proMaxTargets: Number(form.proMaxTargets),
-        groupLink: Boolean(form.groupLink),
-        gapSec: Number(form.gapSec),
         perDay: Number(form.perDay),
         defaultGapMin: Number(form.defaultGapMin),
         footer: form.footer,
@@ -124,7 +121,13 @@ function SettingsForm({ settings: s, ourGroup, bot, onSaved }) {
       </section>
       <section>
         <h5>🛡 Akkaunt bloklanmasligi uchun</h5>
-        <Row label="Har xil ikki e'lon orasi" note="Bir akkaunt istalgan ikki xabarni shundan tez yozmaydi" value={form.gapSec} onChange={set("gapSec")} unit="soniya" min={5} />
+        <div className="share-set">
+          <span className="share-set-text">
+            <b>Ketma-ket ikki xabar orasi</b>
+            <span className="muted small">O'zgarmas</span>
+          </span>
+          <b>🔒 5 soniya</b>
+        </div>
         <Row label="Bitta akkaunt 24 soatda" note="Shundan oshsa, ertagacha to'xtaydi" value={form.perDay} onChange={set("perDay")} unit="ta xabar" min={1} />
       </section>
       <section>
@@ -137,11 +140,9 @@ function SettingsForm({ settings: s, ourGroup, bot, onSaved }) {
       <section>
         <h5>✍️ Xabar matni</h5>
         <label className="check">
-          <input type="checkbox" checked={form.footer} onChange={(e) => setForm((f) => ({ ...f, footer: e.target.checked }))} /> Oxirida «✅ Yuk Ekspert orqali berildi — {bot ? `@${bot}` : "@bot"}» yozilsin
+          <input type="checkbox" checked={form.footer} onChange={(e) => setForm((f) => ({ ...f, footer: e.target.checked }))} /> Oxirida «✅ Yuk Ekspert orqali berildi» yozilsin
         </label>
-        <label className="check">
-          <input type="checkbox" checked={Boolean(form.groupLink)} onChange={(e) => setForm((f) => ({ ...f, groupLink: e.target.checked }))} /> Oxirida «👥 Guruhimiz — {ourGroup ?? "@Yuk_Ekspert_chat"}» yozilsin
-        </label>
+        <p className="muted small">🔒 @username va havolalar guruhga ketadigan xabardan har doim olib tashlanadi — guruhlar ularni reklama deb bloklaydi.</p>
       </section>
       <div>
         <Button type="submit" variant="primary" disabled={busy || !changed}>
@@ -316,8 +317,11 @@ export function ShareCard() {
   if (!Array.isArray(data.accounts) || !Array.isArray(s?.accounts)) return null;
   const used = data.accounts.filter((a) => a.use);
   const groups = used.reduce((n, a) => n + (a.groups ?? []).filter((g) => g.enabled).length, 0);
+  const main = used[0] ?? null;
   const hint = `${s.enabled ? "yoqilgan" : "o'chiq"} · ${used.length} ta akkaunt · ${groups} ta guruh`;
   return (
+    <>
+    {data.hourly && main && <HourlyAdCard key={JSON.stringify(data.hourly.settings)} hourly={data.hourly} who={who(main)} shareOn={s.enabled} groups={(main.groups ?? []).filter((g) => g.enabled)} onChange={update} />}
     <Card title="📣 E'lonlarni guruhlarga tarqatish" collapsible hint={hint}>
       <MasterSwitch settings={s} summary={`${used.length} ta akkauntdan ${groups} ta guruhga yuboriladi`} onSaved={update} />
 
@@ -342,7 +346,7 @@ export function ShareCard() {
 
       <details className="share-more">
         <summary>⚙️ Sozlamalar (vaqt, chegaralar, matn)</summary>
-        <SettingsForm key={JSON.stringify(s)} settings={s} ourGroup={data.ourGroup} bot={data.bot} onSaved={update} />
+        <SettingsForm key={JSON.stringify(s)} settings={s} onSaved={update} />
       </details>
 
       {(data.history ?? []).length > 0 && (
@@ -361,5 +365,6 @@ export function ShareCard() {
         </details>
       )}
     </Card>
+    </>
   );
 }

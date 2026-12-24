@@ -5236,3 +5236,10 @@ form.list-toolbar {
   margin: 0 0 12px;
   padding-left: 18px;
 }
+
+/* «🕐 Soatlik e'lon» */
+.hourly-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+.hourly-pause { padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border-strong); margin-top: 10px; }
+.hourly-ad { display: grid; gap: 6px; }
+.hourly-ad-text { white-space: pre-line; overflow-wrap: anywhere; }
+.hourly-groups { display: flex; flex-wrap: wrap; gap: 6px; }
