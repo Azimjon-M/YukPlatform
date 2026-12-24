@@ -848,6 +848,12 @@ test("soatlik e'lon tarixi: havola, turgani qayta so'raladi, guruh natijalari va
   assert.deepEqual([at(sent).state, at(sent).note], ["gone", "yozish pullik"]);
   const { results } = store.hourlyAdView("s");
   assert.deepEqual([results[sent].sent, results[sent].gone, results[refused].failed, results[refused].last.note], [1, 1, 1, "USER_BANNED_IN_CHANNEL"]);
+  // Limit, o'chirilgani va sababi guruh qayta tekshirilgandan keyin ham saqlanadi — keyingi tanlovda ko'rinadi
+  store.db.prepare("UPDATE share_sends SET gone_note = 'yozish pullik' WHERE target = ? AND gone_at IS NOT NULL").run(sent);
+  store.saveShareScan("s", sent, { canSend: true, slowSec: 900 });
+  const again = store.hourlyAdView("s");
+  assert.deepEqual([again.results[sent].goneNote, again.results[sent].last.state, again.ads[0].groups.find((x) => x.name === sent).slowSec], ["yozish pullik", "gone", 900]);
+  assert.ok(again.results[sent].goneAt);
   // Cheklov tekshiruvi: hammasi navbatga; tarqatish va soatlik ro'yxat o'zgarmaydi
   const lists = () => JSON.stringify(store.shareGroups("s").filter((g) => g.enabled || g.hourly).map((g) => g.name).sort());
   const before = lists();

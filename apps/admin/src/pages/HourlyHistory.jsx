@@ -2,7 +2,7 @@
 // guruhlarga, sana nechida jo'natilgani»): ro'yxatda faqat e'lon, vaqti va natija; qolgan hammasi qator bosilganda ochiladi.
 import { useState } from "react";
 import { formatDateTime } from "../format.js";
-import { adFrom, adSummary, sendStatus } from "../hourlyPick.js";
+import { adFrom, adSummary, sendStatus, slowText } from "../hourlyPick.js";
 import { Badge, Button } from "../ui.jsx";
 
 const PAGE = 10;
@@ -17,6 +17,7 @@ function GroupRow({ g }) {
         <span className="muted small">
           {g.sentAt ? `${formatDateTime(g.sentAt)} · ` : ""}
           {st.text}
+          {g.slowSec ? ` · limit: ${slowText(g.slowSec)}` : ""}
         </span>
       </div>
       {g.state === "sent" && g.url && (

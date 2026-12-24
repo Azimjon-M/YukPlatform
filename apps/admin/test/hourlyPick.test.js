@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { adFrom, adSummary, groupHealth, nextPick, pickList, reasonText, sendStatus, slowText } from "../src/hourlyPick.js";
+import { adFrom, adSummary, groupHealth, limitText, nextPick, pickList, reasonText, resultText, sendStatus, slowText } from "../src/hourlyPick.js";
 
 const groups = [
   { name: "@a", title: "Тошкент юк", members: 10, lastSentAt: 5 },
@@ -44,4 +44,19 @@ test("kimdan olingan: guruh va yozgan odam", () => {
   assert.deepEqual(adFrom({ name: "Yuk", username: "yuk_a", sender: "vali" }), { text: "Yuk (@yuk_a) · yozgan: @vali", url: "https://t.me/yuk_a" });
   assert.deepEqual(adFrom({ username: "-1001" }), { text: "yopiq guruh", url: null });
   assert.equal(adFrom(null), null);
+});
+
+test("guruh tanlash oldingi tajribani ko'radi: rad etgani, pullik, o'chirgani va limit", () => {
+  const now = 10 * 24 * 60 * 60 * 1000;
+  const g = (name, o = {}) => ({ name, title: name, canSend: true, members: 1, ...o });
+  const last = (state, note, at = now) => ({ sent: 1, failed: 0, gone: Number(state === "gone"), goneNote: state === "gone" ? note : null, last: { state, note, at } });
+  const list = [g("@toza"), g("@pullik"), g("@ochirgan"), g("@taqiq"), g("@eski_taqiq"), g("@limit", { slowSec: 900 })];
+  const results = { "@pullik": last("gone", "yozish pullik"), "@ochirgan": last("gone", null), "@taqiq": last("failed", "USER_BANNED_IN_CHANNEL"), "@eski_taqiq": last("failed", "USER_BANNED_IN_CHANNEL", 1) };
+  assert.deepEqual(nextPick(list, new Set(), 10, results, now), ["@toza", "@eski_taqiq", "@limit", "@ochirgan"]);
+  assert.deepEqual(pickList(list, { view: "blocked", results }).map((x) => x.name), ["@pullik", "@taqiq", "@eski_taqiq"]);
+  assert.match(groupHealth(list[1], results["@pullik"]).text, /o'chirgan: yozish pullik/);
+  assert.equal(groupHealth(list[5]).text, "limit: 15 daqiqada 1 ta xabar");
+  assert.equal(limitText({ slowSec: 60 }, { id: "blocked" }), "limit: 1 daqiqada 1 ta xabar");
+  assert.equal(resultText({ sent: 4, failed: 1, gone: 2 }), "4 ta yuborilgan, 1 ta rad etilgan, 2 tasi o'chirilgan");
+  assert.equal(resultText({ sent: 0, failed: 5, gone: 0 }), "5 ta rad etilgan");
 });

@@ -1,14 +1,15 @@
 // Guruhlar holati: qayerda yozib bo'lmaydi va nega, qayerda «sekin rejim» bor, shu paytgacha nechta xabarimiz o'tgan.
-// Ma'lumot ikki joydan: Telegram'dagi guruh sozlamasi (collector tekshiradi) va o'z urinishlarimiz natijasi (30 kun).
+// Ma'lumot ikki joydan: Telegram'dagi guruh sozlamasi (collector tekshiradi) va o'z urinishlarimiz natijasi (bir yil).
 import { useState } from "react";
-import { groupHealth, pickList, PICK_PAGE } from "../hourlyPick.js";
+import { groupHealth, limitText, pickList, PICK_PAGE, resultText } from "../hourlyPick.js";
 import { Badge, Button, TimeAgo } from "../ui.jsx";
 
 const VIEWS = [
   ["picked", "Tanlangan"],
   ["all", "Hammasi"],
   ["blocked", "⛔ Yozib bo'lmaydi"],
-  ["slow", "⏱ Cheklovi bor"],
+  ["gone", "🗑 O'chirgan"],
+  ["slow", "⏱ Limiti bor"],
   ["ok", "✅ Yozsa bo'ladi"],
   ["unknown", "❔ Tekshirilmagan"],
 ];
@@ -67,7 +68,8 @@ export function HourlyHealth({ groups, results, scanning, busy, onScan }) {
                   </Badge>
                 </div>
                 <span className="muted small">
-                  {result ? `30 kunda: ${result.sent} ta yuborildi, ${result.failed} ta rad etildi, ${result.gone} tasini guruh o'chirdi` : "Bu guruhga hali yozmaganmiz"}
+                  {limitText(g, health) ? `${limitText(g, health)} · ` : ""}
+                  {resultText(result)}
                   {g.scannedAt ? (
                     <>
                       {" "}

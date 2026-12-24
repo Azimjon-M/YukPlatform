@@ -5278,3 +5278,6 @@ form.list-toolbar {
   .history-title { flex: none; }
   .history-meta { justify-content: space-between; }
 }
+.hourly-pick-state { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 4px; }
+.hourly-pick, .hourly-pick-list { grid-template-columns: minmax(0, 1fr); }
+.hourly-pick-state .badge, .hourly-rows .badge { white-space: normal; text-align: left; max-width: 100%; height: auto; }

@@ -8,10 +8,10 @@ export const PICK_VIEWS = [
   ["fresh", "Hali yozilmagan"],
   ["blocked", "Yozib bo'lmaydi"],
 ];
-const blocked = (g) => g.canSend === false;
 
 // Ko'rinadigan guruhlar: bo'lim + qidiruv (nomi yoki @username, lotin/kirill farqsiz); a'zosi ko'pi tepada
-export function pickList(groups, { view = "all", query = "", picked = new Set() } = {}) {
+export function pickList(groups, { view = "all", query = "", picked = new Set(), results = {} } = {}) {
+  const blocked = (g) => groupHealth(g, results[g.name]).id === "blocked";
   const q = foldText(query.trim());
   return groups
     .filter((g) => (view === "picked" ? picked.has(g.name) : view === "fresh" ? !g.lastSentAt && !blocked(g) : view === "blocked" ? blocked(g) : true))
@@ -19,11 +19,18 @@ export function pickList(groups, { view = "all", query = "", picked = new Set() 
     .sort((a, b) => (b.members ?? 0) - (a.members ?? 0));
 }
 
-// «Boshqa N tasi»: hozir tanlanmaganlardan — avval hech yozilmagani, keyin eng oldin yozilgani; yozib bo'lmaydigani olinmaydi
-export function nextPick(groups, picked, max) {
+// «Boshqa N tasi»: hozir tanlanmaganlardan — avval hech yozilmagani, keyin eng oldin yozilgani; xabarimizni o'chirgan guruhlar
+// oxirida. Yozib bo'lmaydigani olinmaydi, lekin «taqiqlangan» javobi 3 kundan keyin qayta sinaladi (akkaunt cheklovi vaqtincha)
+const RETRY_MS = 3 * 24 * 60 * 60 * 1000;
+export function nextPick(groups, picked, max, results = {}, now = Date.now()) {
+  const usable = (g) => {
+    const h = groupHealth(g, results[g.name]);
+    return h.id !== "blocked" || (h.refused && now - h.at > RETRY_MS);
+  };
+  const gone = (g) => Number(groupHealth(g, results[g.name]).id === "gone");
   return groups
-    .filter((g) => !picked.has(g.name) && !blocked(g) && !g.closed)
-    .sort((a, b) => (a.lastSentAt ?? 0) - (b.lastSentAt ?? 0) || (b.members ?? 0) - (a.members ?? 0))
+    .filter((g) => !picked.has(g.name) && !g.closed && usable(g))
+    .sort((a, b) => gone(a) - gone(b) || (a.lastSentAt ?? 0) - (b.lastSentAt ?? 0) || (b.members ?? 0) - (a.members ?? 0))
     .slice(0, max)
     .map((g) => g.name);
 }
@@ -58,16 +65,25 @@ export function sendStatus(g) {
   }[g.state] ?? { tone: "neutral", icon: "•", text: g.state };
 }
 
-// Guruhning umumiy holati: ok | slow | blocked | unknown. Telegram «yozsa bo'ladi» desa ham oxirgi urinish rad etilgan bo'lsa — blocked
+// Guruhning umumiy holati: ok | slow | gone | blocked | unknown. Telegram «yozsa bo'ladi» desa ham oxirgi urinish rad etilgan yoki
+// guruh xabarimizni sababi bilan (pullik, odam qo'shish) o'chirgan bo'lsa — blocked. at — o'sha voqea vaqti
 export function groupHealth(g, result) {
   const last = result?.last;
-  const refused = last?.state === "failed" && /BANNED|FORBIDDEN|RESTRICTED|ADMIN_REQUIRED/.test(last.note ?? "");
   if (g.canSend === false) return { id: "blocked", tone: "critical", icon: "⛔", text: reasonText(g.note) ?? "yozib bo'lmaydi" };
-  if (refused) return { id: "blocked", tone: "critical", icon: "⛔", text: `oxirgi urinish: ${reasonText(last.note)}` };
+  if (last?.state === "failed" && /BANNED|FORBIDDEN|RESTRICTED|ADMIN_REQUIRED/.test(last.note ?? "")) return { id: "blocked", refused: true, at: last.at, tone: "critical", icon: "⛔", text: /BANNED/.test(last.note) ? "Telegram yozdirmadi (cheklov yoki taqiq)" : reasonText(last.note) };
+  if (last?.state === "gone") {
+    const at = result.goneAt ?? last.at;
+    return result.goneNote
+      ? { id: "blocked", at, tone: "critical", icon: "🗑", text: `o'chirgan: ${reasonText(result.goneNote)}` }
+      : { id: "gone", at, tone: "warning", icon: "🗑", text: "oxirgi xabarimizni o'chirgan" };
+  }
   if (g.canSend == null) return { id: "unknown", tone: "neutral", icon: "❔", text: "hali tekshirilmagan" };
-  if (g.slowSec) return { id: "slow", tone: "neutral", icon: "⏱", text: `cheklov: ${slowText(g.slowSec)}` };
-  return { id: "ok", tone: "good", icon: "✅", text: "yozsa bo'ladi, cheklov yo'q" };
+  if (g.slowSec) return { id: "slow", tone: "neutral", icon: "⏱", text: `limit: ${slowText(g.slowSec)}` };
+  return { id: "ok", tone: "good", icon: "✅", text: "yozsa bo'ladi, limit yo'q" };
 }
+// Limit alohida ham ko'rinsin: holat boshqa sabab bilan band bo'lsa (⛔ / 🗑)
+export const limitText = (g, health) => (g.slowSec && health.id !== "slow" ? `limit: ${slowText(g.slowSec)}` : null);
+export const resultText = (r) => (r ? [r.sent && `${r.sent} ta yuborilgan`, r.failed && `${r.failed} ta rad etilgan`, r.gone && `${r.gone} tasi o'chirilgan`].filter(Boolean).join(", ") : "hali yozmaganmiz");
 
 // Tarix ro'yxatidagi bitta qator: e'lon matni bir qatorda va qisqa natija. on — o'chgani ma'lum bo'lmagani,
 // sure — turgani Telegram'dan tasdiqlangani, out — yuborilgani,

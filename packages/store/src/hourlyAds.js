@@ -186,7 +186,7 @@ export function createHourlyAdQueries(db, now) {
         }
       }
       const groups = db.prepare(
-        `SELECT q.target, q.state, q.error, x.message_id, x.at, x.gone_at, x.gone_note, x.remove, x.checked_at, x.check_at, t.title
+        `SELECT q.target, q.state, q.error, x.message_id, x.at, x.gone_at, x.gone_note, x.remove, x.checked_at, x.check_at, t.title, t.slow_s
            FROM share_queue q LEFT JOIN share_sends x ON x.queue_id = q.id LEFT JOIN share_targets t ON t.account = q.account AND t.name = q.target WHERE q.post_id = ? AND q.account = ? AND q.own = 0 ORDER BY q.id, x.id`,
       );
       const ads = db
@@ -213,6 +213,7 @@ export function createHourlyAdQueries(db, now) {
             note: g.gone_note ?? g.error ?? null,
             messageId: g.message_id ?? null,
             title: g.title ?? null,
+            slowSec: g.slow_s ?? null, // guruhdagi limit: shuncha soniyada 1 ta xabar
             url: messageUrl(g.target, g.message_id),
             sentAt: g.at ?? null,
             goneAt: g.gone_at ?? null,
@@ -227,11 +228,15 @@ export function createHourlyAdQueries(db, now) {
            FROM share_queue q LEFT JOIN share_sends x ON x.queue_id = q.id
           WHERE q.account = ? AND q.own = 0 AND q.state IN ('sent', 'failed') AND q.created_at > ? ORDER BY at`,
       );
-      for (const r of rows.all(account, time - 30 * DAY)) {
-        const out = (results[r.target] ??= { sent: 0, failed: 0, gone: 0, last: null });
+      for (const r of rows.all(account, time - 365 * DAY)) {
+        const out = (results[r.target] ??= { sent: 0, failed: 0, gone: 0, goneNote: null, goneAt: null, last: null });
         if (r.state === "failed") out.failed++;
         else out.sent++;
-        if (r.gone_at != null) out.gone++;
+        if (r.gone_at != null) {
+          out.gone++;
+          out.goneAt = r.gone_at;
+          out.goneNote = r.gone_note ?? out.goneNote; // sababi (pullik, odam qo'shish) — guruh qayta tekshirilsa ham yo'qolmaydi
+        }
         out.last = { state: r.gone_at != null ? "gone" : r.state, note: r.gone_note ?? r.error ?? null, at: r.at };
       }
       const scanning = db.prepare("SELECT name FROM share_targets WHERE account = ? AND rescan = 1").all(account).map((r) => r.name);

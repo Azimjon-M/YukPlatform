@@ -122,6 +122,7 @@ export function HourlyAdCard({ hourly, who, shareOn, groups, onChange }) {
       <HourlyGroups
         key={chosen.map((g) => g.name).join()}
         groups={groups.filter((g) => g.member !== false && g.freight !== false && g.name.toLowerCase() !== hourly.ownGroup)} // filtrdan o'tmagan guruhlar tanlovda yo'q
+        results={hourly.results ?? {}}
         max={s.maxGroups}
         busy={busy}
         onSave={(names) => run(() => put("/api/share/hourly/groups", { account, groups: names }), `${names.length} ta guruh saqlandi`)}
