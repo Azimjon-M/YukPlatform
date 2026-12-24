@@ -7,8 +7,9 @@ import { chmod, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { openStore } from "@yuk/store";
+import { createMentionReplier, mentionText } from "../src/opsMentions.js";
 import { VOICE_TEXT, audioOf } from "../src/opsVoice.js";
-import { USER_DAILY, agySettingsFor, cleanAgentEnv, createResponder, limitText, plansText, receptionDeny, receptionPrompt, runAgent, runWithSession } from "../src/opsResponder.js";
+import { GUEST_LIMIT_TEXT, USER_DAILY, agySettingsFor, cleanAgentEnv, createResponder, limitText, plansText, receptionDeny, receptionPrompt, runAgent, runWithSession } from "../src/opsResponder.js";
 
 const OWNER = "1000";
 const HOUR = 3_600_000;
@@ -43,20 +44,22 @@ test("limit obunaga qarab: Free 3, Pro 20, Max 50; Free'ga — qisqa javob va ti
   assert.deepEqual(USER_DAILY, { free: 3, pro: 20, max: 50 });
   const { store, sent, prompts, say, settle, to } = setup({ replies: ["1", "2", '3 <<TIKET>>{"kind":"muammo","title":"x","details":"y"}<</TIKET>>'] });
   store.saveDriver(7, { name: "Ali", role: "haydovchi" });
-  for (let i = 0; i < 5; i++) await say(7, `savol ${i}`);
+  for (let i = 0; i < 3; i++) await say(7, `savol ${i}`);
+  for (let i = 0; i < 12; i++) await say(7, "salom");
   await settle();
-  assert.equal(prompts.length, 3, "4- va 5-xabar Claude'ga bormaydi");
+  assert.equal(prompts.length, 13, "3 savol + 10 oddiy suhbat, qolgan 2 tasi Claude'ga bormaydi");
+  assert.ok(!prompts[2].system.includes("LIMITI TUGAGAN") && prompts[3].system.includes("LIMITI TUGAGAN"));
   assert.match(prompts[0].system, /Free foydalanuvchi: javobing QISQA[\s\S]*Tiket ochma/);
   assert.ok(!prompts[0].system.includes("<<TIKET>>"));
   assert.equal(to(7).filter((t) => t.startsWith("Bugungi bepul savollar (3 ta) tugadi")).length, 1, "limit haqida bir marta");
   assert.match(to(7).find((t) => t.startsWith("Bugungi bepul")), /Pro obunada kuniga 20 ta[\s\S]*Obuna olish: Click: 8600/);
-  assert.deepEqual(to(7).filter((t) => !t.startsWith("Bugungi")), ["1", "2", "3"], "tiket bloki foydalanuvchiga ko'rinmaydi");
+  assert.deepEqual(to(7).filter((t) => !t.startsWith("Bugungi")), ["1", "2", "3", ...Array(10).fill("Javob.")], "tiket bloki foydalanuvchiga ko'rinmaydi");
   assert.equal(to(OWNER).length, 0, "Free tiketi egasiga bormaydi");
   // Limit tugagan bo'lsa ham chek qabul qilinadi
   await say(7, "", { receipt: "apps/collector/receipts/7/9.jpg" });
   await settle();
-  assert.equal(prompts.length, 4);
-  assert.match(prompts[3].prompt, /\[CHEK: apps\/collector\/receipts\/7\/9\.jpg\]/);
+  assert.equal(prompts.length, 14);
+  assert.match(prompts[13].prompt, /\[CHEK: apps\/collector\/receipts\/7\/9\.jpg\]/);
   void sent;
 });
 
@@ -456,4 +459,58 @@ test("audioOf: ovozli, dumaloq video va audio fayl; rasm, oddiy video va PDF —
   assert.equal(audioOf(doc("video/mp4", { className: "DocumentAttributeVideo", roundMessage: true, duration: 4 })).kind, "round");
   assert.equal(audioOf(doc("audio/mpeg")).kind, "audio");
   for (const m of [doc("video/mp4", { className: "DocumentAttributeVideo" }), doc("application/pdf"), { media: { photo: {} } }, {}]) assert.equal(audioOf(m), null);
+});
+
+test("oddiy suhbat savollar limitini yemaydi; limitdan keyin loyiha savoli — limit matni", async () => {
+  const { store, prompts, say, settle, to } = setup({ replies: ["Salom! <<SUHBAT>>", "1", "2", "3", "<<LIMIT>>"] });
+  store.saveDriver(7, { name: "Ali", role: "haydovchi" });
+  await say(7, "salom");
+  await settle();
+  for (let i = 0; i < 4; i++) await say(7, `savol ${i}`);
+  await settle();
+  assert.equal(prompts.length, 5);
+  assert.deepEqual(to(7).slice(0, 4), ["Salom!", "1", "2", "3"]);
+  assert.match(to(7)[4], /^Bugungi bepul savollar \(3 ta\) tugadi/);
+});
+
+test("mehmon (2026-12-24): o'zini tanishtiradi, e'lonlarni biladi, vositalarsiz; kuniga 5 ta; foydalanuvchi bo'lgach — odatdagi yo'l", async () => {
+  const { store, prompts, say, settle, to } = setup();
+  store.setShareSettings({ enabled: true });
+  store.setShareAccount("s", true);
+  store.saveShareTarget("s", "@guruh_a", { enabled: true });
+  store.saveDriver(5, { role: "yuk_beruvchi", plan: "max", active: true });
+  store.addDirectPost({ chatId: 5, text: "Toshkent → Buxoro · 20 t", loads: [{ fromCity: "Toshkent", toCity: "Buxoro", phones: ["+998901234567"] }] });
+  for (let i = 0; i < 7; i++) await say(77, "Yuk egasimisiz?");
+  await settle();
+  assert.equal(prompts.length, 5);
+  assert.match(prompts[0].system, /BIRINCHI xabari[\s\S]*Toshkent → Buxoro[\s\S]*90 123 45 67/);
+  assert.match(prompts[1].system, /qayta tanishtirma/);
+  assert.deepEqual(prompts[0].allowed, []);
+  assert.equal(to(77).filter((t) => t === GUEST_LIMIT_TEXT).length, 1);
+  store.saveDriver(77, { name: "Endi bizniki", role: "haydovchi" });
+  await say(77, "savol");
+  await settle();
+  assert.match(prompts[5].system, /yordam xizmatisan/);
+});
+
+test("guruhdagi murojaat: lichkaga taklif; bir odamga 12 soatda bir marta, guruhda daqiqada bitta; bot va begona guruh — jim", async () => {
+  let time = 1_800_000_000_000;
+  const out = [];
+  const reply = createMentionReplier({
+    client: { getMe: async () => ({ username: "sarvar" }), sendMessage: async (peer, { message, replyTo }) => out.push([peer, message, replyTo]) },
+    store: { isShareGroup: (t) => t !== "@begona", shareMessageKind: (_t, id) => ({ 1: "ad", 2: "promo" })[id] ?? null },
+    now: () => time,
+  });
+  const say = (from, { chat = "yuk", replyTo = 1, mentioned = true, bot = false, className = "User" } = {}) =>
+    reply({ id: 50, mentioned, senderId: from, replyTo: { replyToMsgId: replyTo }, getChat: async () => ({ username: chat }), getSender: async () => ({ className, bot }), getInputChat: async () => chat });
+  assert.equal(await say(1), true);
+  assert.deepEqual(out[0], ["yuk", mentionText("ad", "sarvar"), 50]);
+  assert.match(out[0][1], /egasi men emasman[\s\S]*@sarvar/);
+  assert.equal(await say(2, { replyTo: 2 }), false, "shu guruhda bir daqiqa o'tmadi");
+  time += 61_000;
+  assert.equal(await say(1), false, "shu odamga aytilgan");
+  assert.equal(await say(2, { replyTo: 2 }), true);
+  assert.equal(out[1][1], mentionText("promo", "sarvar"));
+  time += 61_000;
+  assert.deepEqual([await say(3, { bot: true }), await say(4, { chat: "begona" }), await say(5, { mentioned: false }), await say(6, { className: "Channel" })], [false, false, false, false]);
 });

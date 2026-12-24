@@ -656,6 +656,8 @@ export async function runLive({
       nextShareAt = now() + 2_000;
       return;
     }
+    const promo = store.planPromo?.(shareAccount);
+    if (promo) log(promo.stopped ? `Reklama ertagacha to'xtatildi: oxirgi safar ${promo.sent} tadan ${promo.gone} tasini guruhlar o'chirdi` : `Reklama: ${promo.groups} ta guruhga navbatga qo'yildi`);
     const job = store.nextShare(shareAccount);
     if (!job) return shareCheck();
     // pace() siz: yozishning o'z oralig'i bor; guruhlarni o'qish navbatini kutsa, 20 ta guruh 2 daqiqaga sig'maydi
@@ -665,7 +667,7 @@ export async function runLive({
       const messageId = await call(reader.sendText(normalizeSource(job.target), job.text));
       ok();
       store.finishShare(job.id, { ok: true, messageId });
-      log(`Tarqatish: e'lon #${job.postId} → ${job.target}`);
+      log(`Tarqatish: ${job.postId < 0 ? "reklama" : `e'lon #${job.postId}`} → ${job.target}`);
     } catch (error) {
       const code = errorText(error);
       const seconds = floodSeconds(error) ?? (Number(/SLOWMODE_WAIT_(\d+)/.exec(code)?.[1]) || null);

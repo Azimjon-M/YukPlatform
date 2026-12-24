@@ -30,6 +30,7 @@ import { authErrorAction } from "./authErrors.js";
 import { ask } from "./prompt.js";
 import { createGroupResponder } from "./opsGroup.js";
 import { createResponder } from "./opsResponder.js";
+import { createMentionReplier } from "./opsMentions.js";
 import { audioOf } from "./opsVoice.js";
 import { createClient, sendLoginCode, signInWithCode, signInWithPassword } from "./telegram.js";
 
@@ -498,6 +499,7 @@ async function listen(name) {
     ? createResponder({ client, name, ownerId, opsDir: OPS_DIR, root: ROOT, audit, groups, store, receiptsDir: RECEIPTS_DIR, transcribe })
     : null;
   responder?.start?.();
+  const mentions = store ? createMentionReplier({ client, store, audit: (line) => audit(`[${name}] ${line}`) }) : null;
   // YukApp shaxsiy chatida Sarvarga kelgan xabarlarni o'qib javob berish (har 2,5 s)
   if (responder && store) {
     const self = await client.getMe().catch(() => null);
@@ -518,6 +520,7 @@ async function listen(name) {
   }
   client.addEventHandler(async (event) => {
     const m = event.message;
+    if (event.isGroup && !m.out && m.mentioned && mentions) mentions(m).catch((e) => console.error(`Guruhdagi murojaat xatosi: ${e.message}`));
     if (event.isGroup && !m.out && groups) {
       return groups.handle(m).catch((e) => console.error(`Guruh xabari xatosi: ${e.message}`));
     }

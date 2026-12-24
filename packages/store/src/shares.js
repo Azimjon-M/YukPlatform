@@ -553,18 +553,19 @@ export function createShareQueries(db, now) {
       if (time < pausedUntil(account)) return null;
       const lastSent = db.prepare("SELECT MAX(at) AS at FROM share_sends WHERE account = ?").get(account).at ?? 0;
       if (time - lastSent < (ours ? s.gapSec : OWN_SHARE.gapSec) * 1000) return null;
-      if (db.prepare("SELECT COUNT(*) AS n FROM share_sends WHERE account = ? AND at > ?").get(account, time - DAY).n >= (ours ? s.perDay : OWN_SHARE.perDay)) return null;
+      // E'lonlarning sutkalik chegarasi to'lgan — faqat soatlik reklama (post_id < 0, o'z chegarasi bor: sharePromo.js)
+      const adsFull = db.prepare("SELECT COUNT(*) AS n FROM share_sends x JOIN share_queue q ON q.id = x.queue_id WHERE x.account = ? AND x.at > ? AND q.post_id > 0").get(account, time - DAY).n >= (ours ? s.perDay : OWN_SHARE.perDay);
       const next = db.prepare(
           `SELECT q.id, q.target, q.text, q.post_id FROM share_queue q JOIN share_targets t ON t.account = q.account AND t.name = q.target
-            WHERE q.account = ? AND q.state = 'queued' AND q.due_at <= ? AND (q.own = 1 OR (? = 1 AND t.enabled = 1)) AND COALESCE(t.can_send, 1) = 1
+            WHERE q.account = ? AND q.state = 'queued' AND q.due_at <= ? AND (q.post_id < 0 OR ? = 0) AND (q.own = 1 OR (? = 1 AND (t.enabled = 1 OR (q.post_id < 0 AND t.promo = 1)))) AND COALESCE(t.can_send, 1) = 1
               AND COALESCE(t.wait_until, 0) <= ?
               AND COALESCE(t.last_sent_at, 0) + ${EFFECTIVE_GAP} <= ?
             ORDER BY q.sent_count, q.priority DESC, q.created_at DESC, q.id ASC LIMIT 1`,
         );
-      const pick = () => next.get(account, time, ours ? 1 : 0, time, time);
+      const pick = () => next.get(account, time, adsFull ? 1 : 0, ours ? 1 : 0, time, time);
       let row = pick();
       // Oxirgi to'siq: raqamsiz xabar qaysi yo'l bilan navbatga tushgan bo'lmasin — guruhga yozilmaydi
-      while (row && !shareHasPhone(row.text)) {
+      while (row && row.post_id > 0 && !shareHasPhone(row.text)) {
         db.prepare("UPDATE share_queue SET state = 'skipped', error = ? WHERE id = ?").run(NO_PHONE_SHARE, row.id);
         row = pick();
       }
@@ -701,8 +702,9 @@ export function createShareQueries(db, now) {
     // alive: true — turibdi, false — o'chirilgan, null — tekshirib bo'lmadi. reason — admin botining javobidan aniqlangan
     // sabab («yozish pullik», «odam qo'shish kerak») — guruh darhol o'chiriladi. → { disabled: guruh ro'yxatdan chiqdimi }
     finishShareCheck(id, { alive = null, reason = null } = {}) {
-      const row = db.prepare("SELECT account, target, at, check_step FROM share_sends WHERE id = ?").get(id);
+      const row = db.prepare("SELECT x.account, x.target, x.at, x.check_step, q.post_id FROM share_sends x LEFT JOIN share_queue q ON q.id = x.queue_id WHERE x.id = ?").get(id);
       if (!row) return { disabled: false };
+      const promo = row.post_id < 0; // soatlik reklama (sharePromo.js)
       if (alive !== false) {
         const step = row.check_step + 1;
         const nextAt = SHARE_CHECKS_MS[step] == null ? null : Math.max(row.at + SHARE_CHECKS_MS[step], now());
@@ -711,6 +713,9 @@ export function createShareQueries(db, now) {
         return { disabled: false };
       }
       db.prepare("UPDATE share_sends SET check_at = NULL, gone_at = ?, gone_note = ? WHERE id = ?").run(now(), reason, id);
+      // O'chirgan guruhga reklama boshqa yozilmaydi; sababi noma'lum bo'lsa — yuk e'lonlari davom etadi (balki faqat reklama yoqmagan)
+      if (promo || reason) db.prepare("UPDATE share_targets SET promo = 0 WHERE account = ? AND name = ?").run(row.account, row.target);
+      if (promo && !reason) return { disabled: false };
       db.prepare("UPDATE share_targets SET gone_count = gone_count + 1, note = ? WHERE account = ? AND name = ?").run(reason ?? "xabar guruhdan o'chirildi", row.account, row.target);
       const target = getTarget(row.account, row.target);
       const disabled = target?.enabled === 1 && (reason != null || target.gone_count >= GONE_LIMIT);
