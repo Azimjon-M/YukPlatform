@@ -6,8 +6,8 @@ const GROUP_MS = 60_000;
 const DAY = 24 * 60 * 60_000;
 export const MENTION_DAILY = 80;
 
-export const mentionText = (kind, agent) =>
-  kind === "ad"
+export const mentionText = (ad, agent) =>
+  ad
     ? `Assalomu alaykum! Yuk egasi men emasman — egasining raqami e'londa (📞). Savolingiz bo'lsa, lichkaga yozing: @${agent}`
     : `Assalomu alaykum! Lichkaga yozing — yuk topish yoki yukingizni tarqatishda yordam beraman: @${agent}`;
 
@@ -34,7 +34,7 @@ export function createMentionReplier({ client, store, audit = async () => {}, no
     sent.push(time);
     agent ??= (await client.getMe()).username;
     const replyTo = m.replyTo?.replyToMsgId ?? null;
-    await client.sendMessage(await m.getInputChat(), { message: mentionText(replyTo ? store.shareMessageKind(target, replyTo) : null, agent), replyTo: m.id });
+    await client.sendMessage(await m.getInputChat(), { message: mentionText(replyTo != null && store.isShareMessage(target, replyTo), agent), replyTo: m.id });
     await audit(`group mention → ${target}`);
     return true;
   };

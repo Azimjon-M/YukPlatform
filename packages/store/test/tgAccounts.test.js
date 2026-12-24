@@ -693,62 +693,6 @@ test("bir xil e'lon (2026-12-24): 1 daqiqada 2 tagacha; guruhlarga 5 daqiqa oral
   store.close();
 });
 
-test("soatlik reklama (2026-12-24): 09–23, soatiga bir marta; o'z guruhidan olingan yuk yozilmaydi; e'lon oldin; o'chirgan guruhga boshqa yozilmaydi; ko'p o'chirilsa — ertagacha", () => {
-  const { clock, store, post } = shareSetup(10, { perDay: 3 });
-  const at = (day, hour) => Date.UTC(2027, 0, day, hour - 5, 1); // Toshkent vaqti
-  clock.t = at(20, 8);
-  store.setSetting("bot_username", "test_bot");
-  store.saveTgAccount("s", { userId: "9", username: "sarvar", status: "ok" });
-  store.saveShareTarget("s", "@guruh_9", { enabled: false }); // e'lon ro'yxatida emas, lekin reklama boradi
-  let n = 0;
-  const loads = () => {
-    for (const [i, to] of ["Qarshi", "Buxoro", "Navoiy", "Termiz"].entries()) {
-      const id = store.addPost({ source: i ? "@boshqa" : "@guruh_1", messageId: ++n, text: `yuk ${n}`, postedAt: clock.t }).id ?? n;
-      store.addLoad({ postId: id, key: `k${n}`, load: { fromCity: "Toshkent", toCity: to, weightT: 20, truckClass: "fura", phones: ["+998901234567"] } });
-    }
-  };
-  loads();
-  assert.equal(store.planPromo("s"), null, "yoqilmagan");
-  store.setPromoSettings({ enabled: true });
-  assert.equal(store.planPromo("s"), null, "soat 08");
-  clock.t = at(20, 9);
-  loads();
-  assert.deepEqual(store.planPromo("s"), { groups: 10 });
-  assert.equal(store.planPromo("s"), null, "shu soatda ikkinchi marta yo'q");
-  const ad = post();
-  const jobs = [];
-  for (let job; (job = store.nextShare("s")); clock.t += 5_000) {
-    store.finishShare(job.id, { ok: true, messageId: 100 + jobs.length });
-    jobs.push(job);
-  }
-  assert.ok(jobs.slice(0, 3).every((j) => j.postId === ad), "yuk beruvchining e'loni oldin");
-  const promos = jobs.filter((j) => j.postId < 0);
-  assert.ok(promos.length >= 7, "reklama e'lonlarning kunlik chegarasiga bog'liq emas");
-  assert.ok(promos.every((j) => !/\+?998/.test(j.text) && j.text.includes("@test_bot") && j.text.includes("Toshkent → Buxoro · 20 t")));
-  assert.ok(!promos.find((j) => j.target === "@guruh_1")?.text.includes("Qarshi"), "guruhning o'z e'loni o'ziga qaytmaydi");
-  const kindOf = (j) => store.shareMessageKind(j.target.toUpperCase(), 100 + jobs.indexOf(j));
-  assert.deepEqual([kindOf(jobs[0]), kindOf(promos[0]), store.shareMessageKind("@guruh_1", 9999)], ["ad", "promo", null]);
-  assert.equal(store.recentShareAds()[0].stopped, false);
-
-  // Hamma reklama o'chirildi: guruhlar e'lon ro'yxatida qoladi, reklama ularga yozilmaydi, keyingi soat to'xtaydi
-  clock.t += 20_000;
-  const bad = new Set(promos.map((j) => 100 + jobs.indexOf(j)));
-  for (let check; (check = store.nextShareCheck("s")); ) store.finishShareCheck(check.id, { alive: !bad.has(check.messageId) });
-  assert.ok(store.promoStats().refused >= 7);
-  assert.equal(store.shareGroups("s").length + store.sharePlanOptions("max").totalTargets > 0, true);
-  assert.equal(store.sharePlanOptions("max").totalTargets, 9);
-  clock.t = at(20, 10);
-  assert.equal(store.planPromo("s").stopped, true);
-  clock.t = at(20, 12);
-  assert.equal(store.planPromo("s"), null);
-  clock.t = at(21, 9);
-  loads();
-  assert.ok(store.planPromo("s").groups <= 3, "faqat o'chirmaganlar");
-  clock.t = at(21, 23);
-  assert.equal(store.planPromo("s"), null);
-  store.close();
-});
-
 test("Sarvarga yozganlar: begona keyin botga kirsa — sanaladi", () => {
   const clock = { t: 1_800_000_000_000 };
   const store = openStore({ file: ":memory:", now: () => clock.t });
@@ -757,7 +701,9 @@ test("Sarvarga yozganlar: begona keyin botga kirsa — sanaladi", () => {
   assert.deepEqual([store.touchAgentContact("2"), store.touchAgentContact("2"), store.touchAgentContact(3)].map((x) => x.first), [true, false, true]);
   clock.t += 1000;
   store.saveDriver(2, { name: "Yangi" });
-  const { people, guests, joined } = store.promoStats();
-  assert.deepEqual([people, guests, joined], [3, 2, 1]);
+  assert.equal(store.agentPitchDue(2), true);
+  store.markAgentPitched(2);
+  assert.deepEqual([store.agentPitchDue(2), store.agentPitchDue(3)], [false, true]);
+  assert.deepEqual({ ...store.agentContactStats() }, { people: 3, guests: 2, pitched: 1, joined: 1 });
   store.close();
 });

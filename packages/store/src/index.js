@@ -26,7 +26,7 @@ import { createDirectChatQueries } from "./directChats.js";
 import { createReferralQueries } from "./referrals.js";
 import { createStarQueries } from "./stars.js";
 import { createShareQueries } from "./shares.js";
-import { createSharePromoQueries } from "./sharePromo.js";
+import { createAgentContactQueries } from "./agentContacts.js";
 import { createPromoQueries } from "./promos.js";
 
 export { acquireRunLock, BEAT_MS, isAlive, readRunLock, removeRunLock, RUN_DIR } from "./lock.js";
@@ -688,7 +688,7 @@ export function openStore({ file = DEFAULT_DB_FILE, now = () => Date.now() } = {
     ...createReferralQueries(db, now, stars),
     ...stars,
     ...createShareQueries(db, now),
-    ...createSharePromoQueries(db, now),
+    ...createAgentContactQueries(db, now),
     // Aksiyalar va chegirmalar: rejalashtirilgan bot xabari, sovg'a obuna, vaqtinchalik narx (promos.js)
     ...createPromoQueries(db, now, NOT_BANNED),
     // Yulduz hisob-kitobi tekshiruvi (audit.js): har bir yulduz yozuvi o'z asosi bilan solishtiriladi

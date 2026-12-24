@@ -9,7 +9,7 @@ import path from "node:path";
 import { openStore } from "@yuk/store";
 import { createMentionReplier, mentionText } from "../src/opsMentions.js";
 import { VOICE_TEXT, audioOf } from "../src/opsVoice.js";
-import { GUEST_LIMIT_TEXT, USER_DAILY, agySettingsFor, cleanAgentEnv, createResponder, limitText, plansText, receptionDeny, receptionPrompt, runAgent, runWithSession } from "../src/opsResponder.js";
+import { GUEST_LIMIT_TEXT, GUEST_PITCH, USER_DAILY, agySettingsFor, cleanAgentEnv, createResponder, limitText, plansText, receptionDeny, receptionPrompt, runAgent, runWithSession } from "../src/opsResponder.js";
 
 const OWNER = "1000";
 const HOUR = 3_600_000;
@@ -474,7 +474,7 @@ test("oddiy suhbat savollar limitini yemaydi; limitdan keyin loyiha savoli — l
 });
 
 test("mehmon (2026-12-24): o'zini tanishtiradi, e'lonlarni biladi, vositalarsiz; kuniga 5 ta; foydalanuvchi bo'lgach — odatdagi yo'l", async () => {
-  const { store, prompts, say, settle, to } = setup();
+  const { store, prompts, say, settle, to } = setup({ replies: [new Error("AI band")] });
   store.setShareSettings({ enabled: true });
   store.setShareAccount("s", true);
   store.saveShareTarget("s", "@guruh_a", { enabled: true });
@@ -483,8 +483,10 @@ test("mehmon (2026-12-24): o'zini tanishtiradi, e'lonlarni biladi, vositalarsiz;
   for (let i = 0; i < 7; i++) await say(77, "Yuk egasimisiz?");
   await settle();
   assert.equal(prompts.length, 5);
-  assert.match(prompts[0].system, /BIRINCHI xabari[\s\S]*Toshkent → Buxoro[\s\S]*90 123 45 67/);
-  assert.match(prompts[1].system, /qayta tanishtirma/);
+  assert.match(prompts[0].system, /TANISHTIRMA[\s\S]*Toshkent → Buxoro[\s\S]*90 123 45 67/);
+  assert.match(prompts[1].system, /TANISHTIRMA/, "birinchi javob xato bo'ldi — taklif keyingisida");
+  assert.match(prompts[2].system, /takrorlama/);
+  assert.deepEqual(to(77).filter((t) => t.includes(GUEST_PITCH)), [`Javob.\n\n${GUEST_PITCH}`], "taklif bir marta");
   assert.deepEqual(prompts[0].allowed, []);
   assert.equal(to(77).filter((t) => t === GUEST_LIMIT_TEXT).length, 1);
   store.saveDriver(77, { name: "Endi bizniki", role: "haydovchi" });
@@ -493,24 +495,35 @@ test("mehmon (2026-12-24): o'zini tanishtiradi, e'lonlarni biladi, vositalarsiz;
   assert.match(prompts[5].system, /yordam xizmatisan/);
 });
 
+test("mehmon yozmang desa — taklif qo'shilmaydi; foydalanuvchimizga ham taklif yo'q", async () => {
+  const { store, say, settle, to } = setup({ replies: ["Uzr, boshqa yozmayman. <<TAKLIFSIZ>>"] });
+  store.saveDriver(8, { name: "Ali", role: "haydovchi" });
+  await say(78, "Menga yozmang");
+  await settle();
+  await say(78, "Yuk bormi?");
+  await say(8, "Yuk bormi?");
+  await settle();
+  assert.deepEqual([to(78), to(8)], [["Uzr, boshqa yozmayman.", "Javob."], ["Javob."]]);
+});
+
 test("guruhdagi murojaat: lichkaga taklif; bir odamga 12 soatda bir marta, guruhda daqiqada bitta; bot va begona guruh — jim", async () => {
   let time = 1_800_000_000_000;
   const out = [];
   const reply = createMentionReplier({
     client: { getMe: async () => ({ username: "sarvar" }), sendMessage: async (peer, { message, replyTo }) => out.push([peer, message, replyTo]) },
-    store: { isShareGroup: (t) => t !== "@begona", shareMessageKind: (_t, id) => ({ 1: "ad", 2: "promo" })[id] ?? null },
+    store: { isShareGroup: (t) => t !== "@begona", isShareMessage: (_t, id) => id === 1 },
     now: () => time,
   });
   const say = (from, { chat = "yuk", replyTo = 1, mentioned = true, bot = false, className = "User" } = {}) =>
     reply({ id: 50, mentioned, senderId: from, replyTo: { replyToMsgId: replyTo }, getChat: async () => ({ username: chat }), getSender: async () => ({ className, bot }), getInputChat: async () => chat });
   assert.equal(await say(1), true);
-  assert.deepEqual(out[0], ["yuk", mentionText("ad", "sarvar"), 50]);
+  assert.deepEqual(out[0], ["yuk", mentionText(true, "sarvar"), 50]);
   assert.match(out[0][1], /egasi men emasman[\s\S]*@sarvar/);
   assert.equal(await say(2, { replyTo: 2 }), false, "shu guruhda bir daqiqa o'tmadi");
   time += 61_000;
   assert.equal(await say(1), false, "shu odamga aytilgan");
   assert.equal(await say(2, { replyTo: 2 }), true);
-  assert.equal(out[1][1], mentionText("promo", "sarvar"));
+  assert.equal(out[1][1], mentionText(false, "sarvar"));
   time += 61_000;
   assert.deepEqual([await say(3, { bot: true }), await say(4, { chat: "begona" }), await say(5, { mentioned: false }), await say(6, { className: "Channel" })], [false, false, false, false]);
 });

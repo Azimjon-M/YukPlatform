@@ -276,12 +276,20 @@ const LIMIT_MARK = "<<LIMIT>>";
 const BOT_NAME = "Yuk_Ekspert_agent";
 export const GUEST_LIMIT_TEXT = `Bugungi javoblarim tugadi, ertaga yana yozing. Yuk topish yoki yukingizni tarqatish uchun botimiz doim ochiq: @${BOT_NAME}`;
 
-// Mehmon: guruhdagi e'lon yoki reklamani ko'rib yozgan. ctx: { first, ads: [{ at, stopped, text }], settings, now }
-export const guestPrompt = (entry, ctx = {}) => `Sen Sarvarsan — «Yuk Ekspert» loyihasining sun'iy intellekt yordamchisi (Telegram akkaunting @YukExperti). ${STYLE}
-Senga ${entry.from} yozdi. U hali botimizdan foydalanmaydi: odatda sening nomingdan guruhga chiqqan yuk e'lonini yoki reklamani ko'rib yozgan haydovchi yoki yuk beruvchi.
+// Tarqatilgan e'londan kelgan odamga reklama (2026-12-24, Azimjon: «men shu Yuk eksperti loyihasi sun'iy intellekt Sarvarman,
+// e'lon berish yoki yuk olmoqchi bo'lsangiz botimizdan foydalanib ko'ring»). Birinchi javob oxiriga kod qo'shadi — bir marta
+export const GUEST_PITCH = `🤖 Men — Yuk Ekspert loyihasining sun'iy intellekt yordamchisi Sarvarman. E'lon bermoqchi yoki yuk olmoqchi bo'lsangiz, botimizdan foydalanib ko'ring: @${BOT_NAME}`;
+const NO_PITCH_MARK = "<<TAKLIFSIZ>>";
 
-${ctx.first ? "Bu uning BIRINCHI xabari: salomlash va o'zingni bir jumlada tanishtir (ismingni va sun'iy intellekt ekaningni ayt)." : "Oldin tanishgansizlar — qayta tanishtirma."}
-Maqsad: savoliga aniq javob ber va botga (@${BOT_NAME}) kirib ko'rishga tabiiy taklif qil. Taklifni suhbatda bir marta ayt, majburlama, 2–5 jumladan oshirma.
+// Mehmon: guruhdagi yuk e'lonini ko'rib yozgan. ctx: { pitch, ads: [{ at, stopped, text }], now }
+export const guestPrompt = (entry, ctx = {}) => `Sen Sarvarsan — «Yuk Ekspert» loyihasining sun'iy intellekt yordamchisi (Telegram akkaunting @YukExperti). ${STYLE}
+Senga ${entry.from} yozdi. U hali botimizdan foydalanmaydi: odatda sening nomingdan guruhga chiqqan yuk e'lonini ko'rib yozgan haydovchi yoki yuk beruvchi.
+
+${ctx.pitch
+    ? `Javobing oxiriga tizim o'zi shu matnni qo'shadi: «${GUEST_PITCH}» — shuning uchun O'ZINGNI TANISHTIRMA va botga taklif qilma, faqat salomlash va savoliga javob ber.
+U yozmaslikni so'rasa yoki jahli chiqqan bo'lsa — javobing oxiriga ${NO_PITCH_MARK} qo'sh (u ko'rmaydi, taklif qo'shilmaydi).`
+    : `Oldin tanishgansizlar, botga taklif ham aytilgan — ikkalasini ham takrorlama. Botni faqat o'zi so'rasa yoki savoliga javob shu bo'lsa ayt (@${BOT_NAME}).`}
+Maqsad: savoliga aniq javob ber, 1–4 jumla.
 
 Bot haqida (faqat shu faktlar, ortig'ini va'da qilma):
 - Haydovchi: yo'nalishi va mashinasini tanlaydi — ko'plab guruhlardagi mos yuklar raqami bilan o'ziga kelib turadi. Boshlash bepul.
@@ -750,19 +758,13 @@ export function createResponder({ client, name, ownerId, opsDir, root, audit, gr
       await toOwner(`Guruhlar: ${groups.enabled ? "✅ yoqiq" : "⏸ o'chiq"}\n${groups.usageText() || "ro'yxat bo'sh"}\n\n/guruh on · /guruh off · /guruh yangila`);
       return true;
     }
-    // /reklama [on|off] — guruhlardagi soatlik reklama (store sharePromo.js) va Sarvarga yozganlar hisobi
-    if (c === "/reklama" && store?.promoStats) {
-      const a = String(arg ?? "").toLowerCase();
-      if (/^(on|yoq)$/.test(a)) store.setPromoSettings({ enabled: true });
-      else if (/^(off|o'?chir|stop)$/.test(a)) store.setPromoSettings({ enabled: false });
-      const s = store.promoStats();
+    // /reklama — Sarvarga yozganlar va bot taklifi natijasi (store agentContacts.js)
+    if (c === "/reklama" && store?.agentContactStats) {
+      const s = store.agentContactStats();
       await toOwner(
         [
-          `📣 Reklama: ${s.enabled ? (s.stoppedUntil ? "⏸ ertagacha to'xtagan (ko'p guruh o'chirdi)" : "✅ yoqiq") : "⏸ o'chiq"} · har soatda, ${s.fromHour}:00–${s.toHour}:00, ${s.maxGroups} tagacha guruh`,
-          `Oxirgi 24 soat: ${s.runs} marta, ${s.sent} ta xabar, ${s.gone} tasi o'chirildi. Reklama yozilmaydigan guruhlar: ${s.refused}`,
-          `Sarvarga yozganlar: ${s.people} kishi, ${s.guests} tasi begona, ulardan ${s.joined} tasi botga kirdi`,
-          "",
-          "/reklama on · /reklama off",
+          "📣 Bot taklifi: Sarvarning shaxsiy chatiga yozgan begona odamga birinchi javobda bir marta aytiladi. Guruhlarga reklama yozilmaydi.",
+          `Oxirgi 24 soat: ${s.people} kishi yozdi, ${s.guests} tasi begona, ${s.pitched} tasiga taklif aytildi, ${s.joined} tasi botga kirdi`,
         ].join("\n"),
       );
       return true;
@@ -1062,7 +1064,7 @@ To'lov: ${settings.payInfo}` : ""}`,
     });
   }
 
-  function reception(entry, plan, { deliver = null, inApp = false, mode = "project", first = false } = {}) {
+  function reception(entry, plan, { deliver = null, inApp = false, mode = "project" } = {}) {
     const reply = deliver ?? ((body) => sendTo(entry.fromId, body));
     const runTask = async () => {
       await mkdir(usersDir, { recursive: true, mode: 0o700 });
@@ -1070,9 +1072,10 @@ To'lov: ${settings.payInfo}` : ""}`,
       const otherIds = await otherReceiptDirs();
       const snapshot = receptionUserSnapshot(entry.fromId);
       const userPrompt = snapshot ? `${receptionText(entry)}\n\n<foydalanuvchi_holati>\n${snapshot}\n</foydalanuvchi_holati>` : receptionText(entry);
+      const pitch = mode === "guest" && (store?.agentPitchDue?.(entry.fromId) ?? false);
       const result = await chat(path.join(usersDir, String(entry.fromId)), {
         prompt: userPrompt,
-        system: mode === "guest" ? guestPrompt(entry, { first, ads: store?.recentShareAds?.() ?? [], now: now() }) : receptionPrompt(entry, {
+        system: mode === "guest" ? guestPrompt(entry, { pitch, ads: store?.recentShareAds?.() ?? [], now: now() }) : receptionPrompt(entry, {
           chatOnly: mode === "chat",
           // Narxlar shu odam uchun: umumiy chegirma + o'zining faol promokodi (store plans.js planSettingsFor)
           plan, planUntil: user?.planUntil ?? null, gift: user?.gift ?? null, next: user?.next ?? null, paidPlan: user?.paidPlan ?? null, paidUntil: user?.paidUntil ?? null, settings: store?.planSettingsFor?.(Number(entry.fromId)) ?? store?.planSettings?.() ?? null,
@@ -1097,7 +1100,7 @@ To'lov: ${settings.payInfo}` : ""}`,
       }
       if (mode === "chat" && result.text.includes(LIMIT_MARK)) return reply(limitText(plan, USER_DAILY[plan] ?? USER_DAILY.free, store?.planSettings?.() ?? null));
       if (mode === "project" && !inApp && !entry.receipt && result.text.includes(CHAT_MARK)) countAsChat(entry.fromId);
-      const promo = takeBlock(result.text.split(CHAT_MARK).join("").split(LIMIT_MARK).join("").trim(), "PROMOKOD");
+      const promo = takeBlock(result.text.split(CHAT_MARK).join("").split(NO_PITCH_MARK).join("").split(LIMIT_MARK).join("").trim(), "PROMOKOD");
       const pay = takeBlock(promo.text, "TOLOV");
       const { text: rawText, block } = takeBlock(pay.text, "TIKET");
       // Obunalar ro'yxatini kod qo'yadi — har doim bir xil, tartibli (plansCard)
@@ -1109,7 +1112,9 @@ To'lov: ${settings.payInfo}` : ""}`,
           : rawText;
       const settingsNow = store?.planSettings?.() ?? null;
       const out = pay.block ? { text, card: null } : withPayInfo(text, settingsNow?.payInfo, knownPrices(settingsNow, store?.starCash?.() ?? null));
-      await reply(out.text);
+      const withPitch = pitch && !result.text.includes(NO_PITCH_MARK);
+      await reply(withPitch ? `${out.text}\n\n${GUEST_PITCH}`.trim() : out.text);
+      if (pitch) store.markAgentPitched(entry.fromId); // aytildi yoki o'zi istamadi — qayta aytilmaydi
       if (out.card) await reply(out.card); // faqat raqam — ustiga bosib nusxalanadi
       // Avval promokod (o'sha javobda chek ham bo'lsa — to'lov kod narxi bilan hisoblanadi)
       if (promo.block) await reply(promoCodeAnswer(entry, promo.block));
@@ -1346,7 +1351,7 @@ To'lov: ${settings.payInfo}` : ""}`,
       // Chek (to'lov) limitga kirmaydi — Free foydalanuvchi obuna sotib ola olishi kerak
       const limit = USER_DAILY[plan] ?? USER_DAILY.free;
       const isUser = Boolean(user) && user.deletedAt == null;
-      const { first = false } = store?.touchAgentContact?.(entry.fromId, { user: isUser }) ?? {};
+      store?.touchAgentContact?.(entry.fromId, { user: isUser });
       // Chek yuborgan mehmon ham odatdagi to'lov yo'lidan boradi
       const mode = entry.receipt ? "project" : takeTurn(entry.fromId, limit, Boolean(store) && !isUser);
       if (!mode) {
@@ -1356,7 +1361,7 @@ To'lov: ${settings.payInfo}` : ""}`,
         return;
       }
       const heard = await listenTo(entry);
-      if (heard) reception(heard, plan, { mode, first });
+      if (heard) reception(heard, plan, { mode });
       else if (!entry.receipt) usageOf(entry.fromId)[mode] -= 1; // eshita olmadik — hisobga kirmaydi
     },
     // YukApp ichki chatidan Sarvarga (agent) kelgan xabar — shu reception yo'lidan javob yozadi
