@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { nextPick, pickList } from "../src/hourlyPick.js";
+import { groupHealth, nextPick, pickList, reasonText, sendStatus, slowText } from "../src/hourlyPick.js";
 
 const groups = [
   { name: "@a", title: "Тошкент юк", members: 10, lastSentAt: 5 },
@@ -17,4 +17,16 @@ test("guruh tanlash: qidiruv, bo'limlar va «boshqa N tasi»", () => {
   assert.deepEqual([names({ view: "fresh" }), names({ view: "blocked" })], [["-1001", "@b"], ["@d"]]);
   assert.deepEqual(nextPick(groups, new Set(["@a"]), 10), ["@b", "@c"]);
   assert.deepEqual(nextPick(groups, new Set(), 1), ["@b"]);
+});
+
+test("tarix va guruh holati matnlari", () => {
+  assert.match(sendStatus({ state: "sent", checkedAt: 1 }).text, /guruhda turibdi/);
+  assert.match(sendStatus({ state: "sent" }).text, /hali tekshirilmagan/);
+  assert.match(sendStatus({ state: "gone", note: "yozish pullik" }).text, /o'chirdi: yozish pullik/);
+  assert.match(sendStatus({ state: "failed", note: "USER_BANNED_IN_CHANNEL" }).text, /yozdirmadi/);
+  assert.equal(reasonText("boshqa sabab"), "boshqa sabab");
+  assert.deepEqual([slowText(30), slowText(300), slowText(3600), slowText(0)], ["30 soniyada 1 ta xabar", "5 daqiqada 1 ta xabar", "1 soatda 1 ta xabar", null]);
+  const refused = { last: { state: "failed", note: "USER_BANNED_IN_CHANNEL" } };
+  const ids = [[{ canSend: true }], [{ canSend: true, slowSec: 60 }], [{ canSend: false }], [{ canSend: null }], [{ canSend: true }, refused]].map((a) => groupHealth(...a).id);
+  assert.deepEqual(ids, ["ok", "slow", "blocked", "unknown", "blocked"]);
 });

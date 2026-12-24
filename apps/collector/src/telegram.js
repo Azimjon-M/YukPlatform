@@ -729,7 +729,20 @@ export function createReader(client) {
         const chat = full.chats?.find((c) => String(c.id) === String(entity.id)) ?? entity;
         const admin = Boolean(chat.creator || chat.adminRights);
         const banned = Boolean(chat.bannedRights?.sendMessages || chat.defaultBannedRights?.sendMessages);
-        const note = chat.left ? "akkaunt bu guruhga a'zo emas" : chat.broadcast && !admin ? "bu kanal — faqat admin yoza oladi" : banned && !admin ? "guruhda yozish cheklangan" : null;
+        // Aynan bizga qo'yilgan cheklov (muddati bilan) — umumiy taqiqdan alohida aytiladi
+        const mine = chat.bannedRights?.sendMessages ? Number(chat.bannedRights.untilDate ?? 0) : null;
+        const until = mine > 0 && mine < 2 ** 31 - 1 ? new Date(mine * 1000).toLocaleString("ru-RU", { timeZone: "Asia/Tashkent", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : null;
+        const note = chat.left
+          ? "akkaunt bu guruhga a'zo emas"
+          : admin
+            ? null
+            : chat.broadcast
+              ? "bu kanal — faqat admin yoza oladi"
+              : mine != null
+                ? `guruh bizga yozishni taqiqlagan${until ? ` — ${until} gacha` : " (muddatsiz)"}`
+                : banned
+                  ? "guruhda yozish hammaga yopiq"
+                  : null;
         return {
           title: chat.title ?? null,
           members: full.fullChat?.participantsCount ?? null,

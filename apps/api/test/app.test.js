@@ -297,7 +297,10 @@ test("soatlik e'lon boshqaruvi: sozlama, 5 soniya o'zgarmas, pauza, hozir yubori
   const job = store.nextShare("sh");
   store.finishShare(job.id, { ok: true, messageId: 5 });
   const view = (await get("/api/share")).body.hourly;
-  assert.deepEqual([view.searching, view.ads[0].source, view.ads[0].groups], [false, "@manba", [{ name: "@guruh_a", state: "sent", note: null, messageId: 5 }]]);
+  assert.deepEqual([view.searching, view.ads[0].source, view.ads[0].groups.map((g) => [g.name, g.state, g.url, g.checkedAt])], [false, "@manba", [["@guruh_a", "sent", "https://t.me/guruh_a/5", null]]]);
+  assert.equal((await send("POST", "/api/share/hourly/ads/999999/check", {})).status, 404);
+  assert.equal((await send("POST", `/api/share/hourly/ads/${plan.postId}/check`, {})).body.hourly.ads[0].groups[0].checking, true);
+  assert.equal((await send("POST", "/api/share/hourly/scan", { account: "sh", all: true })).status, 200);
   assert.equal((await send("DELETE", `/api/share/hourly/ads/${plan.postId}`)).body.hourly.ads[0].groups[0].state, "removing");
   assert.deepEqual(store.nextShareRemoval("sh"), { id: 1, target: "@guruh_a", messageId: 5 });
   assert.equal((await send("DELETE", "/api/share/hourly/ads/424242")).status, 404);

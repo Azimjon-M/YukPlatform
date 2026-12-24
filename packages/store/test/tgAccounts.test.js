@@ -784,3 +784,55 @@ test("soatlik guruhlar: a'zo guruhlardan maksimumgacha; tarqatish ro'yxatiga teg
   assert.deepEqual(send().sort(), [`${ad}:@guruh_0`, `${ad}:@guruh_1`], "yuk beruvchi e'loni — o'z ro'yxatiga");
   store.close();
 });
+
+test("soatlik e'lon tarixi: havola, turgani qayta so'raladi, guruh natijalari va cheklov tekshiruvi", () => {
+  const { clock, store } = shareSetup(3, { perDay: 100 });
+  clock.t = Date.UTC(2027, 0, 20, 5, 1);
+  store.setTgDialogs("s", ["guruh_0", "guruh_1", "guruh_2", "yangi_1"].map((u, i) => ({ id: `-100${i}`, title: `T ${u}`, username: u, type: "guruh", members: 100 - i })));
+  store.setHourlyAd({ enabled: true, minGroups: 1 });
+  store.setHourlyGroups("s", ["@guruh_0", "@guruh_1", "@guruh_2"]);
+  const link = "https://t.me/z/1";
+  const { postId } = (store.addPost({ source: "@z", messageId: 1, text: "yuk 901234501", postedAt: clock.t, link }), store.planHourlyAd("s", () => ["901234501"]));
+  const step = (result) => {
+    clock.t += 5_000;
+    const job = store.nextShare("s");
+    store.finishShare(job.id, result);
+    return job.target;
+  };
+  const sent = step({ ok: true, messageId: 77 });
+  const refused = step({ error: "USER_BANNED_IN_CHANNEL", forbid: true });
+  const ad = () => store.hourlyAdView("s").ads[0];
+  const at = (name) => ad().groups.find((g) => g.name === name);
+  assert.equal(ad().link, link);
+  assert.deepEqual([at(sent).url, at(sent).state, at(sent).checkedAt], [`https://t.me/${sent.slice(1)}/77`, "sent", null]);
+  assert.deepEqual([at(refused).url, at(refused).state], [null, "failed"]);
+  // Qo'lda tekshirish: darhol, keyingi avtomatik tekshiruvlar esa o'z vaqtida qoladi
+  assert.equal(store.checkHourlyAd(999), null);
+  assert.equal(store.checkHourlyAd(postId), 1);
+  assert.equal(at(sent).checking, true);
+  store.finishShareCheck(store.nextShareCheck("s").id, { alive: true });
+  assert.deepEqual([at(sent).checking, at(sent).checkedAt], [false, clock.t]);
+  assert.equal(store.nextShareCheck("s"), null);
+  for (const wait of [20_000, 60_000, 600_000]) {
+    clock.t += wait;
+    const job = store.nextShareCheck("s");
+    assert.ok(job, `${wait} ms dagi tekshiruv qoldi`);
+    store.finishShareCheck(job.id, { alive: true });
+  }
+  clock.t += 3_600_000;
+  assert.equal(store.nextShareCheck("s"), null);
+  assert.equal(store.checkHourlyAd(postId), 1, "keyin ham so'rasa bo'ladi");
+  store.finishShareCheck(store.nextShareCheck("s").id, { alive: false, reason: "yozish pullik" });
+  assert.deepEqual([at(sent).state, at(sent).note], ["gone", "yozish pullik"]);
+  const { results } = store.hourlyAdView("s");
+  assert.deepEqual([results[sent].sent, results[sent].gone, results[refused].failed, results[refused].last.note], [1, 1, 1, "USER_BANNED_IN_CHANNEL"]);
+  // Cheklov tekshiruvi: hammasi navbatga; tarqatish va soatlik ro'yxat o'zgarmaydi
+  const lists = () => JSON.stringify(store.shareGroups("s").filter((g) => g.enabled || g.hourly).map((g) => g.name).sort());
+  const before = lists();
+  assert.equal(store.scanHourlyGroups("s", { all: true }), 4);
+  assert.deepEqual([store.hourlyAdView("s").scanning.length, lists()], [4, before]);
+  const names = new Set();
+  for (let name; (name = store.shareTargetToScan("s")); store.saveShareScan("s", name, { canSend: true })) names.add(name);
+  assert.deepEqual([names.size, names.has("@yangi_1")], [4, true]);
+  store.close();
+});

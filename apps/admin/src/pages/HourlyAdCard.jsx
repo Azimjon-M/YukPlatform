@@ -3,18 +3,11 @@
 import { useState } from "react";
 import { del, post, put } from "../api.js";
 import { formatDateTime } from "../format.js";
+import { HourlyHealth } from "./HourlyHealth.jsx";
+import { HourlyHistory } from "./HourlyHistory.jsx";
 import { HourlyGroups } from "./HourlyGroups.jsx";
-import { Badge, Button, Card, ConfirmDialog, Toggle, useToast } from "../ui.jsx";
+import { Button, Card, ConfirmDialog, Toggle, useToast } from "../ui.jsx";
 
-const STATES = {
-  sent: ["good", "✅", "turibdi"],
-  queued: ["neutral", "⏳", "navbatda"],
-  failed: ["critical", "⛔", "qabul qilmadi"],
-  skipped: ["neutral", "➖", "yuborilmadi"],
-  gone: ["critical", "🗑", "guruh o'chirdi"],
-  removing: ["neutral", "⏳", "olinmoqda"],
-  removed: ["neutral", "➖", "o'zimiz oldik"],
-};
 const FIELDS = [
   ["everyHours", "Necha soatda bir marta", "Har safar bitta e'lon", "soat", 1, 24],
   ["fromHour", "Boshlanish", "Toshkent vaqti", ":00 dan", 0, 23],
@@ -22,8 +15,6 @@ const FIELDS = [
   ["maxGroups", "Ko'pi bilan nechta guruh", "Pastdagi ro'yxatdan shuncha yoki kamroq guruh tanlaysiz", "ta guruh", 1, 50],
   ["minGroups", "Egasi o'zi nechta guruhga qo'ygan bo'lsin", "Kam bo'lsa — olinmaydi: egasi keng tarqatishni xohlagani ko'rinsin", "ta guruh", 1, 20],
 ];
-const ERRORS = { USER_BANNED_IN_CHANNEL: "taqiqlagan", CHAT_WRITE_FORBIDDEN: "yozish yopiq" };
-
 export function HourlyAdCard({ hourly, who, shareOn, groups, onChange }) {
   const notify = useToast();
   const { settings: s, pausedUntil, nextAt, searching, ads } = hourly;
@@ -136,55 +127,27 @@ export function HourlyAdCard({ hourly, who, shareOn, groups, onChange }) {
         onSave={(names) => run(() => put("/api/share/hourly/groups", { account, groups: names }), `${names.length} ta guruh saqlandi`)}
       />
 
-      <details className="share-more" open>
-        <summary>🕘 Qo'yilgan e'lonlar ({ads.length})</summary>
-        {ads.length === 0 && <p className="muted small">Hali e'lon qo'yilmagan.</p>}
-        <ul className="payments">
-          {ads.map((ad) => (
-            <li key={ad.id} className="hourly-ad">
-              <span className="muted small">
-                {formatDateTime(ad.at)}
-                {ad.source ? ` · ${ad.source} guruhidan` : ""}
-              </span>
-              <div className="hourly-ad-text">{ad.text?.replace(/\n{2,}/g, "\n") ?? "(matni bazadan o'chgan)"}</div>
-              <div className="hourly-groups">
-                {ad.groups.map((g) => {
-                  const [tone, icon, text] = STATES[g.state] ?? ["neutral", "•", g.state];
-                  const badge = (
-                    <Badge tone={tone} icon={icon} title={g.note ?? ""}>
-                      {g.name} — {ERRORS[g.note] ?? text}
-                    </Badge>
-                  );
-                  return g.state === "sent" && g.messageId && g.name.startsWith("@") ? (
-                    <a key={g.name} href={`https://t.me/${g.name.slice(1)}/${g.messageId}`} target="_blank" rel="noreferrer">
-                      {badge}
-                    </a>
-                  ) : (
-                    <span key={g.name}>{badge}</span>
-                  );
-                })}
-              </div>
-              {ad.groups.some((g) => g.state === "sent" || g.state === "queued") && (
-                <div>
-                  <Button
-                    disabled={busy}
-                    onClick={() =>
-                      setAsk({
-                        title: "E'lon hamma guruhdan olinsinmi?",
-                        text: "Guruhlardagi xabarlarimiz o'chiriladi, navbatdagisi yuborilmaydi. 48 soatdan eski xabarni Telegram o'chirtirmaydi.",
-                        label: "Ha, olib tashlash",
-                        run: () => run(() => del(`/api/share/hourly/ads/${ad.id}`), "E'lon olib tashlanmoqda"),
-                      })
-                    }
-                  >
-                    🗑 Guruhlardan olish
-                  </Button>
-                </div>
-              )}
-            </li>
-          ))}
-        </ul>
-      </details>
+      <HourlyHistory
+        ads={ads}
+        busy={busy}
+        onCheck={(ad) => run(() => post(`/api/share/hourly/ads/${ad.id}/check`), "Telegram'dan so'ralyapti — natija yarim daqiqada chiqadi")}
+        onRemove={(ad) =>
+          setAsk({
+            title: "E'lon hamma guruhdan olinsinmi?",
+            text: "Guruhlardagi xabarlarimiz o'chiriladi, navbatdagisi yuborilmaydi. 48 soatdan eski xabarni Telegram o'chirtirmaydi.",
+            label: "Ha, olib tashlash",
+            run: () => run(() => del(`/api/share/hourly/ads/${ad.id}`), "E'lon olib tashlanmoqda"),
+          })
+        }
+      />
+
+      <HourlyHealth
+        groups={groups.filter((g) => g.member !== false && g.name.toLowerCase() !== hourly.ownGroup)}
+        results={hourly.results ?? {}}
+        scanning={hourly.scanning ?? []}
+        busy={busy}
+        onScan={(all) => run(() => post("/api/share/hourly/scan", { account, all }), "Tekshirish boshlandi")}
+      />
 
       <ConfirmDialog open={Boolean(ask)} title={ask?.title} confirmLabel={ask?.label} busy={busy} onConfirm={() => ask.run()} onCancel={() => setAsk(null)}>
         {ask?.text}

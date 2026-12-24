@@ -200,6 +200,7 @@ export function createShareQueries(db, now) {
   const sendCols = db.prepare("PRAGMA table_info(share_sends)").all().map((c) => c.name);
   if (!sendCols.includes("remove")) db.exec("ALTER TABLE share_sends ADD COLUMN remove INTEGER NOT NULL DEFAULT 0");
   // Yozilgan xabarni tekshirish: check_at — keyingi tekshiruv, gone_at — guruhdan o'chirilgani aniqlangan vaqt
+  if (!sendCols.includes("checked_at")) db.exec("ALTER TABLE share_sends ADD COLUMN checked_at INTEGER"); // guruhda turibdimi — oxirgi aniq javob vaqti
   if (!sendCols.includes("check_at")) db.exec("ALTER TABLE share_sends ADD COLUMN check_at INTEGER; ALTER TABLE share_sends ADD COLUMN check_step INTEGER NOT NULL DEFAULT 0; ALTER TABLE share_sends ADD COLUMN gone_at INTEGER; ALTER TABLE share_sends ADD COLUMN gone_note TEXT");
   if (!targetCols.includes("gone_count")) db.exec("ALTER TABLE share_targets ADD COLUMN gone_count INTEGER NOT NULL DEFAULT 0");
   // Botdagi holat xabari («12/20 guruh», to'xtatish / qayta tarqatish): started_at — oxirgi tarqatish boshlangani
@@ -704,6 +705,7 @@ export function createShareQueries(db, now) {
     finishShareCheck(id, { alive = null, reason = null } = {}) {
       const row = db.prepare("SELECT account, target, at, check_step FROM share_sends WHERE id = ?").get(id);
       if (!row) return { disabled: false };
+      if (alive !== null) db.prepare("UPDATE share_sends SET checked_at = ? WHERE id = ?").run(now(), id);
       if (alive !== false) {
         const step = row.check_step + 1;
         const nextAt = SHARE_CHECKS_MS[step] == null ? null : Math.max(row.at + SHARE_CHECKS_MS[step], now());
@@ -765,7 +767,7 @@ export function createShareQueries(db, now) {
       if (!uses(account)) return null;
       return (
         db
-          .prepare("SELECT name FROM share_targets WHERE account = ? AND (enabled = 1 OR hourly = 1) AND (rescan = 1 OR scanned_at IS NULL OR scanned_at < ?) ORDER BY rescan DESC, COALESCE(scanned_at, 0) LIMIT 1")
+          .prepare("SELECT name FROM share_targets WHERE account = ? AND (rescan = 1 OR ((enabled = 1 OR hourly = 1) AND (scanned_at IS NULL OR scanned_at < ?))) ORDER BY rescan DESC, COALESCE(scanned_at, 0) LIMIT 1")
           .get(account, now() - DAY)?.name ?? null
       );
     },

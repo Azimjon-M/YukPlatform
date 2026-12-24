@@ -2,6 +2,7 @@
 // «istalgan 1 ta guruhdan e'lonni ol va boshqa guruhlarga jo'nat … 1 soatda 1 marotaba»). Reklama matni qo'shilmaydi: odamlar
 // Sarvarga yozadi yoki biosidagi botga kiradi. Faqat egasi O'ZI ham bir necha guruhga tarqatayotgan e'lon olinadi (minGroups).
 // Yuborish — oddiy share_queue orqali (shares.js): pauza, oraliq, o'chirilganini tekshirish va himoya o'sha yerda.
+import { SHARE_CHECKS_MS } from "./shares.js";
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
@@ -12,6 +13,10 @@ const RUN_NOW_MS = 10 * MINUTE; // «Hozir yuborish»: shuncha vaqt mos e'lon qi
 const FRESH_MS = 3 * MINUTE;
 const SCAN_POSTS = 5000;
 const RETRY_MS = MINUTE; // mos e'lon topilmasa — shu soat ichida yana qaraladi
+
+// Yozgan xabarimizga havola: ochiq guruh — t.me/nomi/id, yopiq (faqat a'zolarga ochiladi) — t.me/c/…/id
+const messageUrl = (target, id) =>
+  id == null ? null : target.startsWith("@") ? `https://t.me/${target.slice(1)}/${id}` : target.startsWith("-100") ? `https://t.me/c/${target.slice(4)}/${id}` : null;
 
 export function createHourlyAdQueries(db, now) {
   db.exec("CREATE TABLE IF NOT EXISTS hourly_ads (post_id INTEGER PRIMARY KEY, at INTEGER NOT NULL, phones TEXT NOT NULL)");
@@ -160,7 +165,7 @@ export function createHourlyAdQueries(db, now) {
         .run(now() - 2 * DAY, postId).changes;
     },
     // Boshqaruv markazi: sozlama, pauza, keyingi vaqt va oxirgi e'lonlar guruhma-guruh
-    hourlyAdView(account, { limit = 15 } = {}) {
+    hourlyAdView(account, { limit = 60 } = {}) {
       const time = now();
       const s = settings();
       const paused = Number(get(`share_paused:${account}`) ?? 0);
@@ -177,26 +182,70 @@ export function createHourlyAdQueries(db, now) {
         }
       }
       const groups = db.prepare(
-        `SELECT q.target, q.state, q.error, x.message_id, x.at, x.gone_at, x.gone_note, x.remove
-           FROM share_queue q LEFT JOIN share_sends x ON x.queue_id = q.id WHERE q.post_id = ? ORDER BY q.id`,
+        `SELECT q.target, q.state, q.error, x.message_id, x.at, x.gone_at, x.gone_note, x.remove, x.checked_at, x.check_at, t.title
+           FROM share_queue q LEFT JOIN share_sends x ON x.queue_id = q.id LEFT JOIN share_targets t ON t.account = q.account AND t.name = q.target WHERE q.post_id = ? ORDER BY q.id`,
       );
       const ads = db
-        .prepare("SELECT h.post_id, h.at, p.source, p.text FROM hourly_ads h LEFT JOIN posts p ON p.id = h.post_id ORDER BY h.at DESC LIMIT ?")
+        .prepare("SELECT h.post_id, h.at, p.source, p.text, p.link FROM hourly_ads h LEFT JOIN posts p ON p.id = h.post_id ORDER BY h.at DESC LIMIT ?")
         .all(limit)
         .map((h) => ({
           id: h.post_id,
           at: h.at,
           source: h.source ?? null,
           text: h.text ?? null,
+          link: h.link ?? null, // asl e'lon
           groups: groups.all(h.post_id).map((g) => ({
             name: g.target,
             // sent | queued | failed | skipped | gone (guruh o'chirdi) | removing | removed (o'zimiz oldik)
             state: g.remove === 1 ? "removing" : g.remove === 2 ? "removed" : g.gone_at != null ? "gone" : g.state,
             note: g.gone_note ?? g.error ?? null,
             messageId: g.message_id ?? null,
+            title: g.title ?? null,
+            url: messageUrl(g.target, g.message_id),
+            sentAt: g.at ?? null,
+            goneAt: g.gone_at ?? null,
+            checkedAt: g.checked_at ?? null, // Telegram'dan so'ralgan oxirgi aniq javob
+            checking: g.check_at != null && g.check_at <= time,
           })),
         }));
-      return { account, ownGroup: ownGroup(), settings: s, pausedUntil: paused > time ? paused : null, searching: wantedAt > 0 && time - wantedAt < RUN_NOW_MS, nextAt, ads };
+      // Guruh bo'yicha hamma urinishlar (yuk beruvchilar e'loni ham): qabul qilyaptimi, o'chiryaptimi, oxirgisi qanday tugagan
+      const results = {};
+      const rows = db.prepare(
+        `SELECT q.target, q.state, q.error, COALESCE(x.at, q.sent_at, q.created_at) AS at, x.gone_at, x.gone_note
+           FROM share_queue q LEFT JOIN share_sends x ON x.queue_id = q.id
+          WHERE q.account = ? AND q.own = 0 AND q.state IN ('sent', 'failed') AND q.created_at > ? ORDER BY at`,
+      );
+      for (const r of rows.all(account, time - 30 * DAY)) {
+        const out = (results[r.target] ??= { sent: 0, failed: 0, gone: 0, last: null });
+        if (r.state === "failed") out.failed++;
+        else out.sent++;
+        if (r.gone_at != null) out.gone++;
+        out.last = { state: r.gone_at != null ? "gone" : r.state, note: r.gone_note ?? r.error ?? null, at: r.at };
+      }
+      const scanning = db.prepare("SELECT name FROM share_targets WHERE account = ? AND rescan = 1").all(account).map((r) => r.name);
+      return { account, results, scanning, ownGroup: ownGroup(), settings: s, pausedUntil: paused > time ? paused : null, searching: wantedAt > 0 && time - wantedAt < RUN_NOW_MS, nextAt, ads };
+    },
+    // «Turibdimi»: shu e'lonning hamma xabarini Telegram'dan hozir so'rash (collector shareCheck) → nechta | null
+    checkHourlyAd(postId) {
+      const time = now();
+      if (!db.prepare("SELECT 1 FROM hourly_ads WHERE post_id = ?").get(postId)) return null;
+      return db
+        .prepare("UPDATE share_sends SET check_at = ?, check_step = CASE WHEN at + ? > ? THEN -1 WHEN at + ? > ? THEN 0 WHEN at + ? > ? THEN 1 ELSE 2 END WHERE message_id IS NOT NULL AND gone_at IS NULL AND remove = 0 AND queue_id IN (SELECT id FROM share_queue WHERE post_id = ?)")
+        .run(time, ...SHARE_CHECKS_MS.flatMap((ms) => [ms, time]), postId).changes; // avtomatik tekshiruvlar jadvali o'z joyida qoladi
+    },
+    // Guruhlar cheklovini qayta tekshirish: tanlanganlar yoki akkaunt a'zo bo'lgan hammasi (collector 20 soniyada bittadan) → nechta
+    scanHourlyGroups(account, { all = false } = {}) {
+      if (!all) return db.prepare("UPDATE share_targets SET rescan = 1 WHERE account = ? AND hourly = 1").run(account).changes;
+      const gap = (json("share_settings").defaultGapMin ?? 1) * 60;
+      const names = db
+        .prepare("SELECT peer_id, username, title, members FROM tg_dialogs WHERE account = ? AND type = 'guruh'")
+        .all(account)
+        .map((d) => ({ ...d, name: d.username ? `@${d.username}` : String(d.peer_id) }))
+        .filter((d) => d.name.toLowerCase() !== ownGroup());
+      const update = db.prepare("UPDATE share_targets SET rescan = 1 WHERE account = ? AND lower(name) = lower(?)");
+      const insert = db.prepare("INSERT INTO share_targets (account, name, title, enabled, min_plan, gap_s, added_at, members, rescan) VALUES (?, ?, ?, 0, 'free', ?, ?, ?, 1)");
+      for (const d of names) if (!update.run(account, d.name).changes) insert.run(account, d.name, d.title ?? null, gap, now(), d.members ?? null);
+      return names.length;
     },
     // Qo'lda pauza / davom ettirish (himoya ham shu joyga yozadi). until null — davom
     setSharePause(account, until = null) {

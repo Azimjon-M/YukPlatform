@@ -761,6 +761,16 @@ export function createApp({
     if (store.removeHourlyAd(Number(req.params.id)) == null) throw httpError(404, "Bunday soatlik e'lon yo'q");
     res.json(shareView());
   });
+  api.post("/share/hourly/ads/:id/check", (req, res) => {
+    const count = store.checkHourlyAd(Number(req.params.id));
+    if (count == null) throw httpError(404, "Bunday soatlik e'lon yo'q");
+    if (!count) throw httpError(409, "Bu e'londan guruhlarda turgan xabar yo'q");
+    res.json(shareView());
+  });
+  api.post("/share/hourly/scan", (req, res) => {
+    store.scanHourlyGroups(shareAccount(req), { all: req.body?.all === true });
+    res.json(shareView());
+  });
   // hours: 1–168 — shuncha to'xtatish; 0 — davom ettirish. Hamma tarqatishga tegishli (yuk beruvchilarniki ham)
   api.post("/share/pause", (req, res) => {
     const account = shareAccount(req);
