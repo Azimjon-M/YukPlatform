@@ -171,6 +171,9 @@ export function capacityText(capacityKg) {
 // bot uni yangi odamdek ko'radi va yuk yubormaydi, lekin ma'lumot o'chmagan: oxirgi roli (signedOutRole) va o'sha
 // rolning sozlamalari (savedProfile) ko'rsatiladi, Holat'da «🚪 Hisobdan chiqqan» turadi
 // Hisobini o'chirgan (store.deleteDriver): qator qoladi, o'chirgan paytdagi rol, sozlamalar va raqam — deletedSnapshot da
+// Ro'yxatdan o'tganmi: haydovchi — formasini to'ldirgan; yuk beruvchi — rolini tanlagani yetarli (forma ixtiyoriy)
+export const isRegistered = (driver) => Boolean(driver.profile) || driver.role === "yuk_beruvchi";
+
 export function driverShown(driver) {
   const deleted = driver.deletedAt != null;
   const snap = deleted ? (driver.deletedSnapshot ?? {}) : null;
@@ -219,6 +222,7 @@ export function registrationText(driver) {
   if (shown.deleted) return "Hisobini o'chirgan — bot unga hech narsa yubormaydi";
   if (shown.signedOut) return "Hisobdan chiqqan — qayta kirib rolni tanlasa, sozlamalari tiklanadi";
   if (!driver.role) return "Faqat /start bosgan — rol tanlamagan";
+  if (!driver.profile && driver.role === "yuk_beruvchi") return driver.active ? "Yuk beruvchi — yuk e'loni bera oladi (filtr formasi ixtiyoriy, to'ldirmagan)" : "Yuk beruvchi, pauzada";
   if (!driver.profile) {
     const step = WIZARD_STEPS[driver.draftStep];
     return step ? `Ro'yxatdan o'tishni boshlagan — «${step}» qadamida to'xtagan` : "Rol tanlagan, lekin transport formasini to'ldirmagan";
@@ -614,7 +618,7 @@ export function driverPill(driver, idleSince = null, now = Date.now()) {
   if (shown.deleted) return { tone: "critical", icon: "🗑", label: "O'chirgan" };
   if (driver.banned) return { tone: "critical", icon: "🚫", label: "Bloklangan" };
   if (shown.signedOut) return { tone: "warning", icon: "🚪", label: "Chiqqan" };
-  if (!driver.profile) return driver.registering ? { tone: "warning", icon: "◷", label: "Ro'yxatda" } : { tone: "neutral", icon: "–", label: "Profilsiz" };
+  if (!isRegistered(driver)) return driver.registering ? { tone: "warning", icon: "◷", label: "Ro'yxatda" } : { tone: "neutral", icon: "–", label: "Profilsiz" };
   if (driver.subOk === false) return { tone: "critical", icon: "🔒", label: "A'zo emas" };
   const v = activeView(driver, idleSince, now);
   return { tone: v.tone, icon: v.icon, label: v.label };
@@ -626,13 +630,13 @@ export const isProDriver = (driver) => driver.plan === "pro" || driver.plan === 
 // Filtr tugmalari: id → shart
 export const DRIVER_FILTERS = [
   { id: "all", label: "Hammasi", test: () => true },
-  { id: "active", label: "Faol", test: (d) => Boolean(d.profile) && d.active && !driverShown(d).deleted },
+  { id: "active", label: "Faol", test: (d) => isRegistered(d) && d.active && !driverShown(d).deleted },
   { id: "online", label: "Onlayn", test: (d, now) => activityView(d, now).online },
   { id: "pro", label: "⭐ Pro", test: (d) => d.plan === "pro" },
   { id: "max", label: "💎 Max", test: (d) => d.plan === "max" },
   { id: "banned", label: "🚫 Bloklangan", test: (d) => Boolean(d.banned) },
-  { id: "paused", label: "Pauzada", test: (d) => Boolean(d.profile) && !d.active },
-  { id: "noprofile", label: "Ro'yxatsiz", test: (d) => !d.profile && !driverShown(d).deleted && !driverShown(d).signedOut },
+  { id: "paused", label: "Pauzada", test: (d) => isRegistered(d) && !d.active && !driverShown(d).deleted },
+  { id: "noprofile", label: "Ro'yxatsiz", test: (d) => !isRegistered(d) && !driverShown(d).deleted && !driverShown(d).signedOut },
   { id: "gone", label: "Chiqqan / o'chirgan", test: (d) => driverShown(d).deleted || driverShown(d).signedOut },
 ];
 

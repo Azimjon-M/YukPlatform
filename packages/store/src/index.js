@@ -8,7 +8,7 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { SAME_AD, adKey, foldText, shipperDailyLimit } from "@yuk/shared";
 import { fileURLToPath } from "node:url";
-import { createAdminQueries } from "./admin.js";
+import { createAdminQueries, USER_COUNTS_SQL } from "./admin.js";
 import { createUserSourceQueries } from "./userSources.js";
 export { BULK_SOURCE_NOTE, isBulkSource } from "./userSources.js";
 import { userEvents } from "./history.js";
@@ -654,10 +654,7 @@ export function openStore({ file = DEFAULT_DB_FILE, now = () => Date.now() } = {
        ON CONFLICT (source) DO UPDATE SET last_message_id = excluded.last_message_id`,
     ),
     postCounts: db.prepare("SELECT status, COUNT(*) AS n FROM posts GROUP BY status"),
-    driverCounts: db.prepare(
-      `SELECT COALESCE(role, 'haydovchi') AS role, COUNT(*) AS total, SUM(active) AS active
-       FROM drivers WHERE profile IS NOT NULL GROUP BY 1`,
-    ),
+    driverCounts: db.prepare(USER_COUNTS_SQL),
     loadCounts: db.prepare("SELECT kind, COUNT(*) AS total, SUM(sent_to) AS sent FROM loads WHERE created_at > ? GROUP BY kind"),
   };
 

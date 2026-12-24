@@ -48,6 +48,17 @@ function buildWhere(conditions) {
   };
 }
 
+// Rol bo'yicha foydalanuvchilar soni. total — shu bo'lim ro'yxatidagi hamma (admin format.js driverShown: chiqqan / hisobini
+// o'chirgan odam oxirgi roli bo'yicha); active — faol. Yuk beruvchiga filtr formasi (profile) SHART EMAS: 2026-12-24 gacha
+// profile talab qilingani uchun yuk beruvchilar 0 ko'rinardi
+export const USER_COUNTS_SQL = `
+  SELECT COALESCE(role, CASE WHEN deleted_at IS NOT NULL THEN COALESCE(json_extract(deleted_snapshot, '$.role'), json_extract(deleted_snapshot, '$.signedOutRole'))
+                             WHEN signed_out_at IS NOT NULL THEN signed_out_role
+                             WHEN profile IS NOT NULL THEN 'haydovchi' END) AS role,
+         COUNT(*) AS total,
+         SUM(active = 1 AND deleted_at IS NULL AND (profile IS NOT NULL OR role = 'yuk_beruvchi')) AS active
+    FROM drivers GROUP BY 1`;
+
 export function createAdminQueries(db, now) {
   const metricsCache = new Map(); // hours → { at, value } (metrics maxAgeMs)
   // Sekin o'zgaradigan og'ir sanoqlar (2026-12-14, boshqaruv markazini tezlashtirish): 9,8 mln takror e'lonni sanash 0,5 s,
@@ -659,11 +670,8 @@ export function createAdminQueries(db, now) {
       loads: bucket(group("SELECT created_at AS t, 1 AS n FROM loads WHERE created_at > ? AND kind = 'yuk'")),
     };
 
-    // drivers — haydovchilar (rolsiz eski yozuvlar ham), shippers — yuk beruvchilar
-    const users = (role) =>
-      db
-        .prepare("SELECT COUNT(*) AS total, SUM(active) AS active FROM drivers WHERE profile IS NOT NULL AND COALESCE(role, 'haydovchi') = ?")
-        .get(role);
+    // drivers — haydovchilar, shippers — yuk beruvchilar: Foydalanuvchilar sahifasidagi ro'yxat bilan bir xil son
+    const users = (role) => db.prepare(USER_COUNTS_SQL).all().find((r) => r.role === role) ?? {};
     const drivers = users("haydovchi");
     const shippers = users("yuk_beruvchi");
     const loadStats = (kind) =>

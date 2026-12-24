@@ -13,6 +13,7 @@ import {
   driverMatches,
   driverPill,
   driverShown,
+  isRegistered,
   formatDateTime,
   formatNumber,
   initials,
@@ -607,7 +608,7 @@ export function DriversPage() {
 
   const everyone = state.data?.items ?? [];
   const items = role ? everyone.filter((d) => driverShown(d).role === role) : everyone;
-  const registered = items.filter((d) => d.profile);
+  const registered = items.filter(isRegistered);
   const shippers = registered.filter((d) => d.role === "yuk_beruvchi");
   const sentToday = items.reduce((sum, d) => sum + (d.deliveries?.today ?? 0) + (d.deliveries?.raw?.today ?? 0), 0);
   const counts = Object.fromEntries(DRIVER_FILTERS.map((f) => [f.id, items.filter((d) => f.test(d, now)).length]));

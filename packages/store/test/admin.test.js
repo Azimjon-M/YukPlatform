@@ -216,3 +216,19 @@ test("manbalar: kunlik hisob (source_days) — tugagan kun bir marta yoziladi, 2
   assert.equal(week.sources["@a"][0].posts, 0, "hisoblangan, lekin e'lonsiz kun — 0");
   assert.equal(store.sourceDays({ days: 5 }).sources["@a"][0], null, "hisoblanmagan kun — null");
 });
+
+test("foydalanuvchilar soni: yuk beruvchi formasiz ham sanaladi; chiqqan va o'chirgan — oxirgi rolida; rolsiz — hech qayerda", () => {
+  const store = openStore({ file: ":memory:" });
+  store.saveDriver(1, { role: "yuk_beruvchi", active: true });
+  store.saveDriver(2, { role: "haydovchi", profile: { vehicle: {} }, active: true });
+  store.saveDriver(3, { role: "haydovchi", active: true }); // formasini to'ldirmagan
+  store.saveDriver(4, { name: "Faqat start" });
+  store.saveDriver(5, { role: "yuk_beruvchi", active: true });
+  store.deleteDriver(5);
+  store.saveDriver(6, { role: "haydovchi", profile: { vehicle: {} }, active: true });
+  store.signOut(6);
+  const m = store.metrics();
+  assert.deepEqual([m.drivers, m.shippers], [{ total: 3, active: 1 }, { total: 2, active: 1 }]);
+  assert.deepEqual([store.stats().drivers, store.stats().shippers], [m.drivers, m.shippers]);
+  store.close();
+});
