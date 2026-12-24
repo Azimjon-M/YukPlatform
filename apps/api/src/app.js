@@ -749,6 +749,7 @@ export function createApp({
   api.put("/share/hourly/groups", (req, res) => {
     const result = store.setHourlyGroups(shareAccount(req), req.body?.groups);
     if (result.unknown) throw httpError(400, `${result.unknown} — akkaunt bu guruhga a'zo emas yoki bu o'z guruhimiz`);
+    if (result.foreign) throw httpError(400, `${result.foreign} — yuk guruhi emas`);
     if (!result.ok) throw httpError(400, `1 dan ${result.max} tagacha guruh tanlang`);
     res.json(shareView());
   });

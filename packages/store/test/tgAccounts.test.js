@@ -719,7 +719,7 @@ test("soatlik e'lon (2026-12-24): egasi o'zi tarqatayotgan yangi e'lon, o'z matn
   assert.equal(store.planHourlyAd("s", phonesOf), null, "yoqilmagan");
   store.setHourlyAd({ enabled: true });
   assert.equal(store.planHourlyAd("s", phonesOf), null, "guruh tanlanmagan");
-  store.setTgDialogs("s", [0, 1, 2, 3, 4, 5].map((i) => ({ id: `-100${i}`, title: `G${i}`, username: `guruh_${i}`, type: "guruh", members: 10 })));
+  store.setTgDialogs("s", [0, 1, 2, 3, 4, 5].map((i) => ({ id: `-100${i}`, title: `Yuk G${i}`, username: `guruh_${i}`, type: "guruh", members: 10 })));
   assert.equal(store.setHourlyGroups("s", [0, 1, 2, 3, 4].map((i) => `@guruh_${i}`)).count, 5);
   clock.t += 61_000;
   seen("yuk tel 901234501", "@guruh_0", "@x", "@y");
@@ -761,13 +761,29 @@ test("soatlik e'lon (2026-12-24): egasi o'zi tarqatayotgan yangi e'lon, o'z matn
 test("soatlik guruhlar: a'zo guruhlardan maksimumgacha; tarqatish ro'yxatiga tegmaydi; almashtirilsa — eskisiga ketmaydi", () => {
   const { clock, store, post, send } = shareSetup(2, { perDay: 100 });
   clock.t = Date.UTC(2027, 0, 20, 5, 1);
-  store.setTgDialogs("s", ["guruh_0", "guruh_1", "yangi_1", "yangi_2", "Yuk_Ekspert_chat"].map((u, i) => ({ id: `-100${i}`, title: u, username: u, type: "guruh", members: 100 - i })));
+  store.setTgDialogs("s", ["guruh_0", "guruh_1", "yangi_1", "yangi_2", "Yuk_Ekspert_chat"].map((u, i) => ({ id: `-100${i}`, title: `Yuk ${u}`, username: u, type: "guruh", members: 100 - i })));
   store.setHourlyAd({ enabled: true, maxGroups: 2, minGroups: 1 });
   assert.deepEqual(store.setHourlyGroups("s", []), { ok: false, max: 2 });
   assert.deepEqual(store.setHourlyGroups("s", ["@guruh_0", "@guruh_1", "@yangi_1"]), { ok: false, max: 2 });
   assert.equal(store.setHourlyGroups("s", ["@azo_emas"]).unknown, "@azo_emas");
   assert.equal(store.setHourlyGroups("s", ["@Yuk_Ekspert_chat"]).unknown, "@Yuk_Ekspert_chat");
   assert.deepEqual(store.setHourlyGroups("s", ["@yangi_1", "@YANGI_1", "@yangi_2"]), { ok: true, count: 2 });
+  // Begona guruh (mol bozori): tanlab bo'lmaydi, oldin tanlanib qolgan bo'lsa ham e'lon ketmaydi (2026-12-24)
+  const retitle = (title) => store.db.prepare("UPDATE tg_dialogs SET title = ? WHERE username = 'yangi_2'").run(title);
+  const planned = (title, n) => {
+    retitle(title);
+    store.db.prepare("UPDATE share_targets SET title = ? WHERE name = '@yangi_2'").run(title);
+    store.addPost({ source: "@begona_z", messageId: n, text: `sinov 9012345${n}`, postedAt: clock.t });
+    const plan = store.planHourlyAd("s", () => [`9012345${n}`]);
+    const to = store.db.prepare("SELECT target FROM share_queue WHERE post_id = ? ORDER BY target").all(plan.postId).map((r) => r.target);
+    store.db.exec("DELETE FROM share_queue; DELETE FROM hourly_ads; DELETE FROM posts; DELETE FROM settings WHERE key = 'hourly_ad_last'");
+    clock.t += 61_000;
+    return to;
+  };
+  assert.deepEqual(planned("CHIROQCHI MOL QO‘Y BOZORI", 91), ["@yangi_1"]);
+  assert.equal(store.setHourlyGroups("s", ["@yangi_2"]).foreign, "@yangi_2");
+  assert.equal(store.shareGroups("s").find((g) => g.name === "@yangi_2").freight, false);
+  assert.deepEqual(planned("Yuk yangi_2", 92), ["@yangi_1", "@yangi_2"]);
   assert.equal(store.shareTargetToScan("s").startsWith("@yangi_"), true, "yangi guruh tekshiriladi");
   const flags = () => Object.fromEntries(store.shareGroups("s").map((g) => [g.name, [g.enabled, g.hourly]]));
   assert.deepEqual([flags()["@guruh_0"], flags()["@yangi_1"]], [[true, false], [false, true]]);
@@ -788,7 +804,7 @@ test("soatlik guruhlar: a'zo guruhlardan maksimumgacha; tarqatish ro'yxatiga teg
 test("soatlik e'lon tarixi: havola, turgani qayta so'raladi, guruh natijalari va cheklov tekshiruvi", () => {
   const { clock, store } = shareSetup(3, { perDay: 100 });
   clock.t = Date.UTC(2027, 0, 20, 5, 1);
-  store.setTgDialogs("s", ["guruh_0", "guruh_1", "guruh_2", "yangi_1"].map((u, i) => ({ id: `-100${i}`, title: `T ${u}`, username: u, type: "guruh", members: 100 - i })));
+  store.setTgDialogs("s", ["guruh_0", "guruh_1", "guruh_2", "yangi_1"].map((u, i) => ({ id: `-100${i}`, title: `Yuk ${u}`, username: u, type: "guruh", members: 100 - i })));
   store.setHourlyAd({ enabled: true, minGroups: 1 });
   store.setHourlyGroups("s", ["@guruh_0", "@guruh_1", "@guruh_2"]);
   const link = "https://t.me/z/1";

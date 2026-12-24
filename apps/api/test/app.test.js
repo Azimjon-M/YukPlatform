@@ -285,7 +285,7 @@ test("soatlik e'lon boshqaruvi: sozlama, 5 soniya o'zgarmas, pauza, hozir yubori
   assert.equal((await send("POST", "/api/share/pause", { account: "sh", hours: 0 })).body.hourly.pausedUntil, null);
   assert.equal((await send("POST", "/api/share/hourly/run", { account: "yoq" })).status, 400);
   assert.equal((await send("POST", "/api/share/hourly/run", { account: "sh" })).body.hourly.searching, true);
-  store.setTgDialogs("sh", ["guruh_a", "guruh_b"].map((u, i) => ({ id: `-1007${i}`, title: u, username: u, type: "guruh", members: 5 })));
+  store.setTgDialogs("sh", ["guruh_a", "guruh_b"].map((u, i) => ({ id: `-1007${i}`, title: `Yuk ${u}`, username: u, type: "guruh", members: 5 })));
   assert.equal((await send("PUT", "/api/share/hourly/groups", { account: "sh", groups: ["@yoq_guruh"] })).status, 400);
   assert.equal((await send("PUT", "/api/share/hourly/groups", { account: "sh", groups: [] })).status, 400);
   assert.equal((await send("PUT", "/api/share/hourly/groups", { account: "sh", groups: ["@guruh_a", "@guruh_b"] })).status, 200);

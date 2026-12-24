@@ -10,6 +10,7 @@ export * from "./feed.js";
 export * from "./roles.js";
 export * from "./contact.js";
 export * from "./scope.js";
+export * from "./cargoTitle.js";
 export * from "./loadText.js";
 export * from "./profileText.js";
 export * from "./route.js";

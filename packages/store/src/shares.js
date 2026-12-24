@@ -11,7 +11,7 @@
 //                   akkaunt sessiyasi faqat o'sha jarayonda ochiq.
 // O'z e'lonimiz o'quvchi akkauntlar orqali qaytib yig'ilmasligi uchun: yuborgan akkauntning xabarlari o'qishda tashlanadi
 // (ownSenderIds → collector addMessage).
-import { PLAN_IDS, PLANS, formatContactPhone, isClosedSource, planRankOf, typedPhone, stripAdLinks } from "@yuk/shared";
+import { PLAN_IDS, PLANS, formatContactPhone, isCargoTitle, isClosedSource, planRankOf, typedPhone, stripAdLinks } from "@yuk/shared";
 import { OWNS_ACCOUNT_SQL } from "./tgAccounts.js";
 export const SHARES_SQL = `
 CREATE TABLE IF NOT EXISTS share_targets (
@@ -182,6 +182,13 @@ export function shareText(postText, { footer = true, bot = null, group = "", pho
   if (group) lines.push(`👥 Guruhimiz — ${group}`);
   return lines.join("\n").slice(0, 3500);
 }
+
+// Yuk guruhimi: yuk manbamiz (yoqilgan) yoki nomi yuk tashishga oid. Notanishlar akkauntni begona guruhlarga ham qo'shib
+// qo'yadi (2026-12-24: mol bozori, metan zapravka, restoran ishi) — soatlik e'lon ularga ketmasin
+export const freightCheck = (db) => {
+  const source = db.prepare("SELECT 1 FROM sources WHERE lower(name) = lower(?) AND enabled = 1");
+  return (name, title) => source.get(name) != null || isCargoTitle(title);
+};
 
 export function createShareQueries(db, now) {
   // Birinchi (bir akkauntli) sxema: share_targets da account ustuni yo'q edi — jadval bo'sh paytida almashtiriladi
@@ -414,6 +421,7 @@ export function createShareQueries(db, now) {
           .all(since, account)
           .map((r) => [r.name.toLowerCase(), { ...targetRow(r), hourly: r.hourly === 1, sentDay: r.sent_day, queued: r.queued }]),
       );
+      const isFreight = freightCheck(db);
       const out = [];
       const blank = { enabled: false, hourly: false, minPlan: "free", gapSec: settings().defaultGapMin * 60, slowSec: null, canSend: null, note: null, scannedAt: null, lastSentAt: null, waitUntil: null, sentDay: 0, queued: 0 };
       for (const r of db.prepare("SELECT peer_id, title, username, members FROM tg_dialogs WHERE account = ? AND type = 'guruh' ORDER BY members DESC, title").all(account)) {
@@ -422,7 +430,8 @@ export function createShareQueries(db, now) {
         targets.delete(name.toLowerCase());
         out.push({ account, ...blank, ...(saved ?? {}), name, closed: isClosedSource(name), title: r.title ?? saved?.title ?? null, members: r.members ?? saved?.members ?? null, member: true });
       }
-      for (const saved of targets.values()) out.push({ ...saved, member: false }); // akkaunt guruhdan chiqqan (yoki ro'yxat hali yangilanmagan)
+      for (const g of out) g.freight = isFreight(g.name, g.title);
+      for (const saved of targets.values()) out.push({ ...saved, freight: isFreight(saved.name, saved.title), member: false }); // akkaunt guruhdan chiqqan (yoki ro'yxat hali yangilanmagan)
       return out.sort((a, b) => Number(b.enabled) - Number(a.enabled) || (b.members ?? 0) - (a.members ?? 0));
     },
 

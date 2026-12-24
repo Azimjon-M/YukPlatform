@@ -5,6 +5,7 @@
 // (ular sinov davomida AI kvotasini va Telegram so'rovlarini behuda yerdi), «yuk berilmaydigan payt» ga tushib qolsa
 // ham adolatli: bir soatlik kuzatish emas, guruhning o'tmishiga qaraladi.
 import { hasContact, looksLikeLoad } from "@yuk/parser/rules";
+import { CARGO_TITLE, TAXI_TITLE } from "@yuk/shared";
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -78,17 +79,11 @@ export const MISSING_ERROR = /USERNAME_NOT_OCCUPIED|USERNAME_INVALID|CHANNEL_PRI
 // e'lon tushishi mumkin), guruh nomi va yuk so'zlari ham hisobga olinadi. O'tsa — sinovsiz, darhol doimiy manba.
 export const CLOSED_PROBE = { limit: 100 };
 
-// Guruh nomida yuk tashishga oid so'z (lotin va kirill): «ISUZU 2020…», «Кукон ISUZU ва KIA юк ташиш», «… LABO CHANGAN».
-// So'z chegarasi \b emas, (?<!\p{L}) … (?!\p{L}) bilan: JS'da \b faqat lotin harflarini taniydi («\bкия\b» hech qachon topilmasdi)
-const CARGO_TITLE =
-  /yuk|юк|груз|gruz|fura|фура|isuz|исуз|labo|лабо|damas|дамас|kamaz|камаз|gazel|газел|dostavka|доставка|logist|логист|tashish|ташиш|perevoz|перевоз|tentofka|тентовк|sprint|спринт|porter|портер|bongo|бонго|hyundai|хундай|(?<!\p{L})(?:kia|кия)(?!\p{L})|haydovch|ҳайдовч|хайдовч|shofer|шофер|шофё|шафё|truck|cargo|petak|петак|reys|рейс/iu;
 // Yo'lovchi/pochta e'loni (taksi): «2 ta bo'sh joy», «odam olamiz», «pochta olamiz», «yo'lovchi», «kishi olamiz»
 // Rus tilida (2026-12-11): «беру пассажиров и посылки», «есть 2 места», «свободные места», «ищу попутчиков»
 const PASSENGER_WORDS =
   /taks|taxi|такси|po[cs]hta|почта|пошта|yo['‘’ʻ`]?lovchi|йўловчи|ёловчи|пассажир|odam olamiz|одам оламиз|kishi olamiz|киши оламиз|bo['‘’ʻ`]?sh joy|бўш жой|бош жой|joy bor|жой бор|tom bagaj|том багаж|попутчик|посылк|места? есть|есть места?|свободн\p{L}* мест|беру (?:людей|пассажир)/iu;
 const PASSENGER_SHARE = 0.5;
-// Yo'lovchi taksisi — yuk guruhi emas (manzil + telefon bo'lgani uchun e'lonlari yukka o'xshab qolishi mumkin)
-const TAXI_TITLE = /taks|taxi|такси/i;
 // Xabarda yuk ishiga oid so'z — e'lon bo'lmasa ham (haydovchilar gaplashyapti: «fura bo'shadi», «ertaga zagruzka bor»)
 const CARGO_WORDS =
   /yuk|юк|груз|gruz|fura|фура|isuz|исуз|labo|лабо|damas|дамас|kamaz|камаз|gazel|газел|tent|тент|refri|реф|tonna|тонн|kub|куб|zagruz|загруз|vigruz|выгруз|plashatka|площадк|sprinter|спринтер|porter|портер|dostavka|доставк|perevoz|перевоз|reys|рейс|mashina kerak|машина керак|mashina bor|машина бор/i;
