@@ -258,7 +258,7 @@ export function createHourlyAdQueries(db, now) {
       for (const d of names) if (!update.run(account, d.name).changes) insert.run(account, d.name, d.title ?? null, gap, now(), d.members ?? null);
       return names.length;
     },
-    // Qo'lda pauza / davom ettirish (himoya ham shu joyga yozadi). until null — davom
+    // Qo'lda pauza / davom ettirish (tarqatuvchi akkaunt o'zi pauza bo'lmaydi — live.js). until null — davom
     setSharePause(account, until = null) {
       set(`share_paused:${account}`, until == null ? 0 : Number(until));
     },

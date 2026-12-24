@@ -743,6 +743,7 @@ export function createApp({
     const max = Number(req.body?.maxGroups);
     if (max >= 1 && picked > max) throw httpError(400, `Hozir ${picked} ta guruh tanlangan — avval tanlovni ${max} tagacha kamaytiring`);
     if (!store.setHourlyAd(req.body ?? {})) throw httpError(400, "Boshlanish soati tugash soatidan oldin bo'lsin");
+    if (req.body?.enabled === true && used) store.setSharePause(used, null); // yoqildi — pauza ham olinadi
     res.json(shareView());
   });
   api.put("/share/hourly/groups", (req, res) => {

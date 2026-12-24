@@ -60,7 +60,7 @@ export function HourlyAdCard({ hourly, who, shareOn, groups, onChange }) {
       {pausedUntil && (
         <div className="hourly-pause">
           <b>⏸ Tarqatish pauzada: {formatDateTime(pausedUntil)} gacha</b>
-          <div className="muted small">Guruhlar akkauntni taqiqlasa, himoya o'zi to'xtatadi. Yuk beruvchilarning e'lonlari ham kutadi.</div>
+          <div className="muted small">Yuk beruvchilarning e'lonlari ham kutadi. Muddati tugasa yoki pauza olinsa, davom etadi.</div>
         </div>
       )}
       <div className="hourly-actions">
@@ -73,7 +73,7 @@ export function HourlyAdCard({ hourly, who, shareOn, groups, onChange }) {
             onClick={() =>
               setAsk({
                 title: "Pauza olinsinmi?",
-                text: "Telegram cheklovi hali turgan bo'lsa, yangi urinishlar uni uzaytirishi yoki akkauntni bloklashi mumkin. Himoya yoqiq qoladi: 3 ta guruh taqiqlasa, yana 24 soatga to'xtaydi.",
+                text: "Telegram cheklovi hali turgan bo'lsa, yangi urinishlar uni uzaytirishi yoki akkauntni bloklashi mumkin.",
                 label: "Ha, davom ettirish",
                 run: () => run(() => post("/api/share/pause", { account, hours: 0 }), "Tarqatish davom etadi"),
               })

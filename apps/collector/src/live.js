@@ -615,7 +615,9 @@ export async function runLive({
   const SHARE_FORBIDDEN = /CHAT_WRITE_FORBIDDEN|USER_BANNED_IN_CHANNEL|CHAT_ADMIN_REQUIRED|CHANNEL_PRIVATE|CHAT_RESTRICTED|CHAT_SEND_PLAIN_FORBIDDEN|USER_NOT_PARTICIPANT|CHAT_GUEST_SEND_FORBIDDEN|PEER_ID_INVALID|CHANNEL_INVALID/;
   let nextShareAt = -Infinity;
   let nextShareScanAt = -Infinity;
-  // Telegram akkauntni «spam» deb cheklagan: davom etsa — butunlay bloklanadi. Bir sutka yozilmaydi va guruhga qo'shilmaydi
+  // Telegram akkauntni «spam» deb cheklagan. Tarqatuvchi akkauntimiz AVTOMATIK pauza qilinmaydi (2026-12-24, Azimjon: «avtomatik
+  // pauzani olib tashla, men yoqsam bo'ldi ishlasin») — o'sha guruh o'tkazib yuboriladi, keyingisi davom etadi; faqat yangi
+  // guruhlarga qo'shilish bir sutka kutadi. Foydalanuvchining o'z akkaunti esa avvalgidek bir sutka to'xtaydi
   const SHARE_SPAM = /PEER_FLOOD|USER_RESTRICTED|FROZEN/;
   // Spam cheklovi guruhlarda PEER_FLOOD emas, USER_BANNED_IN_CHANNEL bo'lib ham keladi (2026-12-24 hodisasi: reklama paytida 8 ta
   // guruh ketma-ket shunday dedi, @SpamBot — 3 kunlik cheklov). Bitta guruh — o'sha guruhning taqiqi; 10 daqiqada 3 xil guruh — akkaunt
@@ -626,6 +628,7 @@ export async function runLive({
     for (const [name, at] of bannedIn) if (now() - at > 10 * MINUTE) bannedIn.delete(name);
     return bannedIn.size >= 3;
   };
+  const oursNow = () => Boolean(store.shareSettings?.().accounts.includes(shareAccount));
   async function shareStep() {
     if (!shareAccount || !reader.sendText || !store.nextShare || now() < pauseUntil) return;
     if (reader.chatInfo && now() >= nextShareScanAt) {
@@ -689,9 +692,14 @@ export async function runLive({
       } else if (SHARE_SPAM.test(code) || bannedEverywhere(code, job.target)) {
         store.finishShare(job.id, { error: code });
         const until = now() + DAY;
-        store.pauseShares?.(shareAccount, until);
         nextReaderJoinAt = Math.max(nextReaderJoinAt, until);
-        log(`⛔ Tarqatish to'xtatildi (24 soat): Telegram akkauntni spam deb chekladi — ${code}`);
+        if (!oursNow()) {
+          store.pauseShares?.(shareAccount, until);
+          log(`⛔ Tarqatish to'xtatildi (24 soat): Telegram akkauntni spam deb chekladi — ${code}`);
+        }
+      } else if (/USER_BANNED_IN_CHANNEL/.test(code) && oursNow()) {
+        // Akkaunt cheklovi ham shu xato bilan keladi: guruh «yozib bo'lmaydi» deb belgilansa, ro'yxat bir soatda bo'shab qolardi
+        store.finishShare(job.id, { error: code });
       } else if (SHARE_FORBIDDEN.test(code)) {
         store.finishShare(job.id, { forbid: true, error: code });
       } else {

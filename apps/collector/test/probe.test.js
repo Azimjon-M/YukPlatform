@@ -484,7 +484,7 @@ test("collector: egasi nomzod guruhga qo'lda a'zo bo'lgan — a'zo bo'lish so'ro
   store.close();
 });
 
-test("tarqatuvchi akkaunt: e'lon guruhlariga sekin qo'shiladi va yozadi; Telegram spam desa — bir sutka hammasi to'xtaydi", async () => {
+test("tarqatuvchi akkaunt: e'lon guruhlariga sekin qo'shiladi va yozadi; Telegram spam desa — tarqatish davom etadi, faqat qo'shilish bir sutka kutadi", async () => {
   const clock = { t: NOW };
   const store = openStore({ file: ":memory:", now: () => clock.t });
   store.saveTgAccount("sarvar", { userId: "9", status: "ok" });
@@ -519,9 +519,15 @@ test("tarqatuvchi akkaunt: e'lon guruhlariga sekin qo'shiladi va yozadi; Telegra
   sent.length = 0;
   ad();
   const logs = await simulate({ clock, minutes: 180, ...options });
-  assert.equal(sent.length, 1, "birinchi «spam» dan keyin boshqa yozilmaydi");
+  assert.equal(sent.length, 3, "avtomatik pauza yo'q: har guruh bir martadan sinaladi");
   assert.equal(joins.length, 1, "guruhga ham qo'shilmaydi");
-  assert.ok(logs.some((l) => /Tarqatish to'xtatildi/.test(l)));
+  assert.ok(!logs.some((l) => /Tarqatish to'xtatildi/.test(l)));
+  // Tarqatuvchi bizniki bo'lmasa (foydalanuvchining o'z akkaunti) — avvalgidek birinchi «spam»da bir sutka to'xtaydi
+  sent.length = 0;
+  ad();
+  await simulate({ clock, minutes: 10, ...options, store: { ...store, shareSettings: () => ({ accounts: [] }) } });
+  assert.equal(sent.length, 1);
+  assert.ok(store.sharePausedUntil("sarvar") > clock.t);
   store.close();
 });
 
@@ -561,7 +567,7 @@ test("tarqatish: 20 ta guruh ~2 daqiqada; admin boti o'chirgan guruh sababi bila
   store.close();
 });
 
-test("3 xil guruh ketma-ket «taqiqlangan» desa — akkauntning o'zi cheklangan: tarqatish bir sutka to'xtaydi (2026-12-24 hodisasi)", async () => {
+test("3 xil guruh ketma-ket «taqiqlangan» desa — tarqatuvchi akkaunt avtomatik pauza qilinmaydi, guruhlar ro'yxatda qoladi (2026-12-24, Azimjon)", async () => {
   const clock = { t: NOW };
   const store = openStore({ file: ":memory:", now: () => clock.t });
   store.saveTgAccount("sarvar", { userId: "9", status: "ok" });
@@ -582,9 +588,10 @@ test("3 xil guruh ketma-ket «taqiqlangan» desa — akkauntning o'zi cheklangan
   };
   store.addDirectPost({ chatId: 5, text: "A → B", loads: [{ phones: ["+998901234567"] }] });
   const logs = await simulate({ clock, minutes: 5, sources: () => [], reader, store, probeAccount: null, shareAccount: "sarvar" });
-  assert.equal(tries, 3);
-  assert.ok(store.sharePausedUntil("sarvar") > clock.t + 23 * 3_600_000);
-  void logs;
+  assert.equal(tries, 6, "hamma guruh bir martadan sinaladi");
+  assert.equal(store.sharePausedUntil("sarvar"), 0);
+  assert.ok(store.shareGroups("sarvar").every((g) => g.enabled && g.canSend !== false), "keyingi e'lon yana sinaydi");
+  assert.ok(!logs.some((l) => /to'xtatildi/.test(l)));
 });
 
 test("soatlik e'longa yaraydigan matn: bitta aniq yuk, raqamli, havolasiz, yo'nalishi bizniki", async () => {
