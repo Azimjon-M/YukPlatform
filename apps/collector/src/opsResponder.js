@@ -11,6 +11,7 @@
 //   • tuzatuvchi — faqat egasi «/ha N» degandan keyin: alohida `claude -p`, haydovchi matni unga buyruq emas, ma'lumot.
 //     Tuzatadi → test → kerakli qismni restart (scripts/restart-part.mjs) → faqat o'z fayllarini commit + push.
 //     Natija egasiga, <<FOYDALANUVCHIGA>> bo'limi muammoni aytgan odamga.
+import { forwardedByOther, withContext } from "./opsContext.js";
 import { VOICE_TEXT, hearVoice } from "./opsVoice.js";
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -714,9 +715,9 @@ export function createResponder({ client, name, ownerId, opsDir, root, audit, gr
   // Suhbat xotirasi (.claude-session / .agy-session) faylda; topilmasa — yangisidan
   const chat = (sessionBase, options) => runWithSession(sessionBase, run, { ...options, cwd: root, timeoutMs: CHAT_TIMEOUT_MS });
 
-  const textOf = (e) => e.text || `[${e.media ?? "media"} — matnsiz xabar]`;
+  const textOf = (e) => withContext(e, e.text || `[${e.media ?? "media"} — matnsiz xabar]`);
   // Qabulxonaga boradigan matn: chek bo'lsa — fayl yo'li bilan (Claude Read bilan ochadi)
-  const receptionText = (e) => (e.receipt ? `${e.text || ""}\n[CHEK: ${e.receipt}]`.trim() : textOf(e));
+  const receptionText = (e) => (e.receipt ? `${e.text || e.reply ? textOf(e) : ""}\n[CHEK: ${e.receipt}]`.trim() : textOf(e));
   const userOf = (id) => {
     try { return store?.getDriver?.(Number(id)) ?? null; } catch { return null; }
   };
@@ -1368,11 +1369,13 @@ To'lov: ${settings.payInfo}` : ""}`,
     async handle(entry, inputChat) {
       if (entry.bot) return;
       peers.set(entry.fromId, inputChat);
+      // Birovdan forward qilingan «/…» — egasining buyrug'i emas
+      const command = entry.fromId === owner && entry.text.startsWith("/") && !forwardedByOther(entry);
       // Oldingi ovozli xabari hali o'girilyapti — keyingi xabari undan oldinga o'tib ketmasin (buyruqlar kutmaydi)
       const before = hearing.get(entry.fromId);
-      if (before && !(entry.fromId === owner && entry.text.startsWith("/"))) await before;
+      if (before && !command) await before;
       if (entry.fromId === owner) {
-        if (entry.text.startsWith("/") && (await ownerCommand(entry.text))) return;
+        if (command && (await ownerCommand(entry.text))) return;
         const heard = await listenTo(entry);
         if (!heard) return;
         ownerPending.push(heard);

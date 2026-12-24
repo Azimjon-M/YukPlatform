@@ -31,6 +31,7 @@ import { ask } from "./prompt.js";
 import { createGroupResponder } from "./opsGroup.js";
 import { createResponder } from "./opsResponder.js";
 import { createMentionReplier } from "./opsMentions.js";
+import { contextOf } from "./opsContext.js";
 import { audioOf } from "./opsVoice.js";
 import { createClient, sendLoginCode, signInWithCode, signInWithPassword } from "./telegram.js";
 
@@ -535,6 +536,7 @@ async function listen(name) {
         id: m.id,
         text: m.message ?? "",
         media: m.media && !m.message ? m.media.className.replace("MessageMedia", "") : null,
+        ...(m.replyTo || m.fwdFrom ? await contextOf(client, m) : {}), // reply / forward (opsContext.js)
       };
       const audio = audioOf(m);
       if (audio) {

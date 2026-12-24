@@ -536,3 +536,16 @@ test("guruhdagi murojaat: lichkaga taklif; bir odamga 12 soatda bir marta, guruh
   time += 61_000;
   assert.deepEqual([await say(3, { bot: true }), await say(4, { chat: "begona" }), await say(5, { mentioned: false }), await say(6, { className: "Channel" })], [false, false, false, false]);
 });
+
+test("reply va forward Sarvarga ko'rinadi; birovdan forward qilingan «/buyruq» bajarilmaydi", async () => {
+  const { store, prompts, say, settle } = setup();
+  store.saveDriver(7, { name: "Ali", role: "haydovchi" });
+  await say(7, "shu qancha", { reply: { mine: true, text: "Pro obuna" } });
+  await say(7, "Toshkent Buxoro 10 t", { forward: { from: "@vali", own: false } });
+  await say(OWNER, "/tolovlar", { forward: { from: "@vali", own: false } });
+  await settle();
+  const seen = prompts.map((p) => p.prompt).join("\n====\n");
+  assert.match(seen, /<iqtibos>\nPro obuna\n<\/iqtibos>\n\nshu qancha/);
+  assert.match(seen, /asl muallifi: @vali[^\n]*\n<forward>\nToshkent Buxoro 10 t/);
+  assert.match(seen, /<forward>\n\/tolovlar\n<\/forward>/, "buyruq emas, matn bo'lib boradi");
+});
