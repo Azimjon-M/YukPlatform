@@ -804,6 +804,7 @@ test("soatlik e'lon tarixi: havola, turgani qayta so'raladi, guruh natijalari va
   const ad = () => store.hourlyAdView("s").ads[0];
   const at = (name) => ad().groups.find((g) => g.name === name);
   assert.equal(ad().link, link);
+  assert.deepEqual([ad().from.type, `@${ad().from.username}`], ["group", ad().source]);
   assert.deepEqual([at(sent).url, at(sent).state, at(sent).checkedAt], [`https://t.me/${sent.slice(1)}/77`, "sent", null]);
   assert.deepEqual([at(refused).url, at(refused).state], [null, "failed"]);
   // Qo'lda tekshirish: darhol, keyingi avtomatik tekshiruvlar esa o'z vaqtida qoladi
@@ -846,6 +847,8 @@ test("tarqatish tarixi: yuk beruvchining e'loni ham, har guruhdagi xabar havolas
   const view = store.hourlyAdView("s");
   assert.deepEqual([view.day.messages, view.day.groups, view.day.people], [2, 2, 1]);
   assert.deepEqual([view.ads.length, view.ads[0].id, view.ads[0].kind, view.ads[0].source], [1, ad, "yuk", null]);
+  assert.equal(view.ads[0].from.type, "shipper", "kimdan olingani ko'rinadi");
+  assert.ok(view.ads[0].from.id && view.ads[0].postedAt);
   assert.ok(view.ads[0].text && view.ads[0].groups.every((g) => g.state === "sent" && g.url.startsWith("https://t.me/guruh_")));
   assert.equal(store.checkHourlyAd(ad), 2);
   assert.equal(store.removeHourlyAd(ad), null, "yuk beruvchi e'loni bu tugma bilan o'chmaydi");

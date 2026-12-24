@@ -68,3 +68,44 @@ export function groupHealth(g, result) {
   if (g.slowSec) return { id: "slow", tone: "neutral", icon: "⏱", text: `cheklov: ${slowText(g.slowSec)}` };
   return { id: "ok", tone: "good", icon: "✅", text: "yozsa bo'ladi, cheklov yo'q" };
 }
+
+// Tarix ro'yxatidagi bitta qator: e'lon matni bir qatorda va qisqa natija. on — o'chgani ma'lum bo'lmagani,
+// sure — turgani Telegram'dan tasdiqlangani, out — yuborilgani,
+// rest — yuborilmagani / navbatdagisi. Guruhlar: avval turganlari, ichida yuborilgan vaqti bo'yicha
+const OUT = ["sent", "gone", "removing", "removed"];
+export function adSummary(ad) {
+  const byTime = (a, b) => (a.sentAt ?? 0) - (b.sentAt ?? 0);
+  const out = ad.groups.filter((g) => OUT.includes(g.state)).sort((a, b) => (b.state === "sent") - (a.state === "sent") || byTime(a, b));
+  const rest = ad.groups.filter((g) => !OUT.includes(g.state));
+  const on = out.filter((g) => g.state === "sent").length;
+  const sure = out.filter((g) => g.state === "sent" && g.checkedAt).length;
+  const queued = rest.filter((g) => g.state === "queued").length;
+  const times = out.map((g) => g.sentAt).filter(Boolean);
+  const result = queued
+    ? { tone: "neutral", text: `⏳ ${out.length}/${out.length + queued} guruh` }
+    : !out.length
+      ? { tone: "critical", text: "yuborilmadi" }
+      : on
+        ? { tone: "good", text: `${out.length} guruhga` }
+        : { tone: "neutral", text: "o'chirilgan" };
+  return {
+    title: ad.text?.replace(/\s*\n\s*/g, " ").trim() || "(matni bazadan o'chgan)",
+    out,
+    rest,
+    on,
+    sure,
+    queued,
+    result,
+    firstAt: times.length ? Math.min(...times) : null,
+    lastAt: times.length ? Math.max(...times) : null,
+  };
+}
+
+// «Kimdan olingan» → { text, url } | null
+export function adFrom(from) {
+  if (!from) return null;
+  const at = from.username && !/^-?\d/.test(from.username) ? `@${from.username}` : null;
+  const name = from.name ?? at ?? (from.type === "shipper" ? `ID ${from.id}` : "yopiq guruh");
+  const text = [from.type === "shipper" ? "Yuk beruvchi:" : "Guruh:", name, at && at !== name ? `(${at})` : null, from.sender ? `· yozgan: @${from.sender.replace(/^@/, "")}` : null].filter(Boolean).join(" ");
+  return { text, url: at ? `https://t.me/${at.slice(1)}` : null };
+}

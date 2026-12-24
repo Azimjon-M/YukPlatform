@@ -188,15 +188,24 @@ export function createHourlyAdQueries(db, now) {
       const ads = db
         .prepare(
           // Akkaunt tarqatgan HAMMA e'lonlar: soatlik va yuk beruvchilarniki (own = 1 — egasining o'z akkauntidan, bu yerga kirmaydi)
-          `SELECT a.post_id, a.at, a.text, p.source, p.link, p.shipper, EXISTS (SELECT 1 FROM hourly_ads h WHERE h.post_id = a.post_id) AS hourly
+          `SELECT a.post_id, a.at, a.text, p.source, p.link, p.shipper, p.sender, p.posted_at, src.title AS source_title, d.name AS shipper_name, d.username AS shipper_username, EXISTS (SELECT 1 FROM hourly_ads h WHERE h.post_id = a.post_id) AS hourly
              FROM (SELECT post_id, MIN(created_at) AS at, text FROM share_queue WHERE account = ? AND own = 0 GROUP BY post_id ORDER BY at DESC LIMIT ?) a
-             LEFT JOIN posts p ON p.id = a.post_id ORDER BY a.at DESC`,
+             LEFT JOIN posts p ON p.id = a.post_id LEFT JOIN sources src ON src.name = p.source LEFT JOIN drivers d ON d.chat_id = p.shipper ORDER BY a.at DESC`,
         )
         .all(account, limit)
         .map((h) => ({
           id: h.post_id,
           at: h.at,
-          kind: h.hourly ? "soatlik" : h.shipper != null ? "yuk" : "boshqa",
+          // reklama — bazadagi e'lon emas (id manfiy): 2026-12-24 da xato yuborilgan matn
+          kind: h.hourly ? "soatlik" : h.shipper != null ? "yuk" : h.post_id < 0 ? "reklama" : "boshqa",
+          // Kimdan olingan: yuk beruvchi (ism, @username) yoki guruh (nomi va e'lonni yozgan odam)
+          from:
+            h.shipper != null
+              ? { type: "shipper", name: h.shipper_name ?? null, username: h.shipper_username ?? h.sender ?? null, id: h.shipper }
+              : h.source
+                ? { type: "group", name: h.source_title ?? null, username: h.source.replace(/^@/, ""), sender: h.sender ?? null }
+                : null,
+          postedAt: h.posted_at ?? null,
           source: h.shipper != null ? null : (h.source ?? null),
           text: h.text ?? null,
           link: h.link ?? null, // asl e'lon

@@ -5240,8 +5240,6 @@ form.list-toolbar {
 /* «🕐 Soatlik e'lon» */
 .hourly-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
 .hourly-pause { padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border-strong); margin-top: 10px; }
-.hourly-ad { display: grid; gap: 6px; }
-.hourly-ad-text { white-space: pre-line; overflow-wrap: anywhere; }
 .hourly-groups { display: flex; flex-wrap: wrap; gap: 6px; }
 .hourly-pick { display: grid; gap: 10px; margin-top: 10px; }
 .hourly-pick-list { list-style: none; margin: 0; padding: 0; display: grid; }
@@ -5253,4 +5251,30 @@ form.list-toolbar {
 .hourly-rows { list-style: none; margin: 0; padding: 0; }
 .hourly-rows > li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 8px 0; border-bottom: 1px solid var(--border); }
 .hourly-rows > li > div { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
-.hourly-ad { border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; margin-top: 10px; }
+/* Tarqatish tarixi: ixcham ro'yxat, batafsili qator ichida */
+.history-list, .history-groups { list-style: none; margin: 0; padding: 0; }
+.history-list > li { border-top: 1px solid var(--border); }
+.history-ad > summary { display: flex; align-items: center; gap: 6px 14px; padding: 12px 2px; cursor: pointer; list-style: none; }
+.history-ad > summary::-webkit-details-marker { display: none; }
+.history-ad > summary::after { content: "\203A"; flex: none; color: var(--muted); font-size: 20px; line-height: 1; transition: transform 0.15s; }
+.history-ad[open] > summary::after { transform: rotate(90deg); }
+.history-ad > summary:hover { background: var(--surface-hover); }
+.history-title { flex: 1 1 0; min-width: 0; font-weight: 600; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.history-meta { flex: none; display: flex; align-items: center; justify-content: flex-end; gap: 10px; }
+.history-body { padding: 2px 2px 14px; display: grid; gap: 12px; }
+.history-text { white-space: pre-line; overflow-wrap: anywhere; padding: 10px 12px; border-radius: 8px; background: var(--surface-hover); }
+.history-body dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 16px; margin: 0; }
+.history-body dt { color: var(--muted); }
+.history-body dd { margin: 0; overflow-wrap: anywhere; }
+.history-body h5 { margin: 0; font-size: 14px; }
+.history-body .hourly-actions { margin: 0; }
+.history-groups > li { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--border); }
+.history-groups > li > div { flex: 1; min-width: 0; display: grid; overflow-wrap: anywhere; }
+.history-groups > li > a { flex: none; padding: 8px 4px; }
+.history-rest > summary { cursor: pointer; padding: 6px 0; }
+@media (max-width: 560px) {
+  .history-ad > summary { position: relative; flex-direction: column; align-items: stretch; padding-right: 22px; }
+  .history-ad > summary::after { position: absolute; right: 4px; top: 14px; }
+  .history-title { flex: none; }
+  .history-meta { justify-content: space-between; }
+}
