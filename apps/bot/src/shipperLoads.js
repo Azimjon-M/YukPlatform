@@ -20,9 +20,9 @@ export const LOAD_BUTTON = MENU.giveLoad;
 export const DRAFT_TTL_MS = 60 * 60_000;
 // Bitta xabardan ko'pi bilan shuncha yuk (Telegram xabari 4096 belgi; ko'prog'i — formadan yoki alohida xabarlar)
 export const MAX_DRAFT_LOADS = 5;
-// repeat / stop — 2026-12-05 da bir necha soat bo'lgan «O'zim to'xtataman» rejimining tugmalari: rejim olib tashlandi, lekin
-// chatda qolgan eski xabarlardagi tugma bosilsa javobsiz qolmasin (bot.js)
-export const LOAD_CALLBACKS = { send: "yb:send", repeat: "yb:rep", stop: /^yb:stop:(\d+)$/, cancel: "yb:no", phone: /^yb:ph:(\d)$/, truck: /^yb:tr:(\w+)$/ };
+// repeat — 2026-12-05 da bir necha soat bo'lgan «O'zim to'xtataman» rejimining tugmasi: rejim olib tashlandi, lekin chatda
+// qolgan eski xabardagi tugma bosilsa javobsiz qolmasin (bot.js). To'xtatish / qayta tarqatish — shareCards.js
+export const LOAD_CALLBACKS = { send: "yb:send", repeat: "yb:rep", cancel: "yb:no", phone: /^yb:ph:(\d)$/, truck: /^yb:tr:(\w+)$/ };
 
 const EXAMPLE = "Andijondan Toshkentga 20 tonna un bor, tent fura kerak, 3 mln, ertaga. 90 123 45 67";
 

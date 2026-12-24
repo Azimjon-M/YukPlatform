@@ -221,7 +221,7 @@ async function main() {
   // Ishchi pastda yaratiladi, bot esa undan oldin: «navbatga tushdi — darhol ko'r» keyin ulanadi
   let worker = null;
   let promos = null;
-  const { bot, init, publish, deliver, deliverRaw, groupRaw, setCatchUp, isBusy, canReceive, directDone, syncMembers, commands, notices, sources, group, holdReminder } = createBot({
+  const { bot, init, publish, deliver, deliverRaw, groupRaw, setCatchUp, isBusy, canReceive, directDone, syncMembers, commands, notices, sources, group, holdReminder, shareCards } = createBot({
     token: config.token,
     store,
     config,
@@ -264,6 +264,7 @@ async function main() {
     commands.stop();
     notices.stop();
     holdReminder.stop();
+    shareCards.stop();
     sources.stop();
     group?.stop();
     await bot.stop();
@@ -308,6 +309,7 @@ async function main() {
   commands.start();
   // Server topshiriqlari (haydovchi web xaritasida yo'nalish tanladi → chatda javob): har 2 soniyada (notices.js)
   notices.start();
+  shareCards.start(); // e'lon qaysi guruhlarga chiqqani — «12/20», to'xtatish / qayta tarqatish (shareCards.js)
   holdReminder.start(); // tashlab ketilgan ochiq amal — bir marta eslatma (bot.js)
   // Foydalanuvchi qo'shgan guruhlar: natijani qo'shgan odamga yozish va 24 soatlik sinov (userSources.js)
   sources.start();

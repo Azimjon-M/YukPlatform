@@ -704,6 +704,22 @@ export function createReader(client) {
       const entity = await entityOf(source);
       await client.deleteMessages(entity, [messageId], { revoke: true });
     },
+    // Yozgan xabarimiz guruhda turibdimi. O'chirilgan bo'lsa — undan keyingi xabarlardan bizga atalgan bot javobi qidiriladi
+    // («yozish pullik», «avval odam qo'shing»). → { alive, reply: matn | null }
+    async checkMessage(source, messageId) {
+      const entity = await entityOf(source);
+      const [mine] = await client.getMessages(entity, { ids: [messageId] });
+      if (mine && mine.className === "Message") return { alive: true, reply: null };
+      const me = await client.getMe();
+      const near = await client.getMessages(entity, { minId: messageId, limit: 30, reverse: true });
+      const names = [me.username && `@${me.username}`, me.firstName].filter((n) => n && n.length > 2).map((n) => n.toLowerCase());
+      const toUs = near.find((m) => {
+        const text = String(m.message ?? "").toLowerCase();
+        if (!text || !(m.sender?.bot || m.viaBotId)) return false;
+        return m.replyTo?.replyToMsgId === messageId || names.some((n) => text.includes(n)) || (m.entities ?? []).some((e) => String(e.userId ?? "") === String(me.id));
+      });
+      return { alive: false, reply: toUs?.message ?? null };
+    },
     // Guruhga yozsa bo'ladimi va qanday cheklov bor (boshqaruv markazidagi «scan»): → { title, members, slowSec, canSend, note }.
     // slowSec — Telegram'dagi «sekin rejim» (adminlarga taalluqli emas); kanalga faqat admin yoza oladi
     async chatInfo(source) {

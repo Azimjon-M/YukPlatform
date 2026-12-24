@@ -106,6 +106,16 @@ export const OWN_SHARE = {
   perDay: 60, // sutkada jami
 };
 
+// Tez tarqatish (2026-12-24, Azimjon: «20 ta guruhga 5 sekund oralatib … 15 minut cheklov bo'lsa hisobga olamiz»): e'lon
+// 10 daqiqada eskiradi — shu vaqtda yozib bo'lmaydigan guruh (sekin rejim) shu safar tashlab ketiladi
+export const SHARE_WAIT_MAX_MS = 10 * MINUTE;
+// «🔁 Qayta tarqatish» — bitta e'lon uchun eng ko'pi shuncha vaqtda bir marta, e'lon berilganidan bir sutkagacha
+export const SHARE_AGAIN_MS = 15 * MINUTE;
+// Yozilgan xabar guruhda turibdimi (admin boti o'chirmadimi) — yuborilganidan shuncha keyin qaraladi
+export const SHARE_CHECKS_MS = [20_000, MINUTE, 10 * MINUTE];
+// Sababi noma'lum o'chirish ketma-ket shuncha marta bo'lsa — guruh ro'yxatdan chiqariladi (sababi aniq bo'lsa — darhol)
+const GONE_LIMIT = 2;
+
 // Tarqatuvchi akkauntni yangi guruhlarga qo'shish sur'ati (claimShareJoin)
 export const SHARE_JOIN = { perDay: 5, gapMs: 2 * 60 * MINUTE };
 
@@ -187,6 +197,12 @@ export function createShareQueries(db, now) {
   // To'xtatilganda guruhdan o'chirish: remove — 1 kerak, 2 o'chirildi, 3 o'chirib bo'lmadi
   const sendCols = db.prepare("PRAGMA table_info(share_sends)").all().map((c) => c.name);
   if (!sendCols.includes("remove")) db.exec("ALTER TABLE share_sends ADD COLUMN remove INTEGER NOT NULL DEFAULT 0");
+  // Yozilgan xabarni tekshirish: check_at — keyingi tekshiruv, gone_at — guruhdan o'chirilgani aniqlangan vaqt
+  if (!sendCols.includes("check_at")) db.exec("ALTER TABLE share_sends ADD COLUMN check_at INTEGER; ALTER TABLE share_sends ADD COLUMN check_step INTEGER NOT NULL DEFAULT 0; ALTER TABLE share_sends ADD COLUMN gone_at INTEGER; ALTER TABLE share_sends ADD COLUMN gone_note TEXT");
+  if (!targetCols.includes("gone_count")) db.exec("ALTER TABLE share_targets ADD COLUMN gone_count INTEGER NOT NULL DEFAULT 0");
+  // Botdagi holat xabari («12/20 guruh», to'xtatish / qayta tarqatish): started_at — oxirgi tarqatish boshlangani
+  const postCols = db.prepare("PRAGMA table_info(share_posts)").all().map((c) => c.name);
+  if (!postCols.includes("card_id")) db.exec("ALTER TABLE share_posts ADD COLUMN started_at INTEGER; ALTER TABLE share_posts ADD COLUMN card_id INTEGER; ALTER TABLE share_posts ADD COLUMN card_done INTEGER NOT NULL DEFAULT 0");
   const setting = (key) => db.prepare("SELECT value FROM settings WHERE key = ?").get(key)?.value ?? null;
   const settings = () => {
     try {
@@ -204,6 +220,10 @@ export function createShareQueries(db, now) {
       return OUR_GROUP;
     }
   };
+  // Bot o'z guruhimizga mashina turi bo'limlariga o'zi yozadi (groupTopics.js) — tarqatuvchi akkaunt u yerga ikkinchi marta yozmaydi
+  const botGroup = () => (setting("group_topics") ? low(ourGroup()) : null);
+  // Telegram «spam» degan akkaunt shu vaqtgacha yozmaydi (bazada — collector qayta yoqilsa ham saqlanadi)
+  const pausedUntil = (account) => Number(setting(`share_paused:${account}`) ?? 0);
   const saveSettings = (next) => db.prepare("INSERT INTO settings (key, value) VALUES ('share_settings', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value").run(JSON.stringify(next));
   const uses = (account) => settings().accounts.includes(account);
   const targetRow = (r) => ({
@@ -245,7 +265,7 @@ export function createShareQueries(db, now) {
   // Bizning akkauntlar yozadigan guruhlar, shu obunaga ruxsat etilganlari (a'zolar soni bo'yicha; takrorsiz)
   const oursFor = (s, plan) => {
     const rank = planRankOf(plan);
-    const taken = new Set();
+    const taken = new Set([botGroup()].filter(Boolean));
     const out = [];
     let total = 0;
     for (const account of s.accounts) {
@@ -311,6 +331,30 @@ export function createShareQueries(db, now) {
     return { prefs, ours, cap, oursPicked, wanted, own, ownPicked };
   };
 
+  // Vaqtida ulgurmaydigan navbat: (1) guruhning cheklovi 10 daqiqadan keyin tugaydi — kutilmaydi; (2) 10 daqiqada navbati
+  // kelmadi. Foydalanuvchining o'z akkauntidan (own) — sekinroq yoziladi, unda maxAgeMin amal qiladi
+  const expire = (s) => {
+    const time = now();
+    db.prepare(
+      `UPDATE share_queue SET state = 'skipped', error = 'sekin rejim — bu safar tashlab ketildi'
+        WHERE state = 'queued' AND own = 0 AND due_at + ? < (SELECT MAX(COALESCE(t.last_sent_at, 0) + ${EFFECTIVE_GAP}, COALESCE(t.wait_until, 0))
+          FROM share_targets t WHERE t.account = share_queue.account AND t.name = share_queue.target)`,
+    ).run(SHARE_WAIT_MAX_MS);
+    db.prepare("UPDATE share_queue SET state = 'skipped', error = 'eskirdi (navbatda qoldi)' WHERE state = 'queued' AND due_at < CASE own WHEN 1 THEN ? ELSE ? END").run(time - s.maxAgeMin * MINUTE, time - SHARE_WAIT_MAX_MS);
+  };
+
+  const statusOf = (post) => {
+    const id = post.post_id;
+    const since = post.started_at ?? post.created_at;
+    const q = db.prepare("SELECT COUNT(*) AS total, COALESCE(SUM(sent_count), 0) AS sent, COALESCE(SUM(sent_count > 0), 0) AS groups, COALESCE(SUM(state = 'queued'), 0) AS queued, MIN(CASE WHEN state = 'queued' THEN due_at END) AS due FROM share_queue WHERE post_id = ?").get(id);
+    const c = db.prepare("SELECT COALESCE(SUM(x.check_at IS NOT NULL), 0) AS checking, COALESCE(SUM(x.gone_at IS NOT NULL), 0) AS gone, COALESCE(SUM(x.check_at IS NULL AND x.gone_at IS NULL AND x.check_step > 0), 0) AS alive FROM share_sends x JOIN share_queue q ON q.id = x.queue_id WHERE q.post_id = ? AND x.at >= ?").get(id, since);
+    return { postId: id, chatId: post.chat_id, mode: post.mode, stopped: post.stopped_at != null, sent: q.sent, groups: q.groups, queued: q.queued, total: q.total, dueAt: q.due ?? null, startedAt: since, checking: c.checking, gone: c.gone, alive: c.alive };
+  };
+  const postOf = (postId, chatId) => {
+    const post = db.prepare("SELECT * FROM share_posts WHERE post_id = ?").get(postId);
+    return !post || (chatId != null && post.chat_id !== Number(chatId)) ? null : post;
+  };
+
   return {
     shareSettings: settings,
     shareOurGroup: ourGroup,
@@ -374,7 +418,7 @@ export function createShareQueries(db, now) {
         const on = enabled === undefined ? prev.enabled : enabled ? 1 : 0;
         const nextPlan = cleanPlan ?? (PLAN_IDS.includes(prev.min_plan) ? prev.min_plan : "free");
         // qayta yoqilganda — qayta tekshiriladi
-        db.prepare("UPDATE share_targets SET enabled = ?, min_plan = ?, gap_s = ?, title = COALESCE(?, title), rescan = CASE WHEN ? = 1 AND enabled = 0 THEN 1 ELSE rescan END WHERE account = ? AND name = ?").run(on, nextPlan, gap, title ?? null, on, account, prev.name);
+        db.prepare("UPDATE share_targets SET enabled = ?, min_plan = ?, gap_s = ?, title = COALESCE(?, title), rescan = CASE WHEN ? = 1 AND enabled = 0 THEN 1 ELSE rescan END, gone_count = 0 WHERE account = ? AND name = ?").run(on, nextPlan, gap, title ?? null, on, account, prev.name);
         if (!on) db.prepare("UPDATE share_queue SET state = 'skipped', error = 'guruh o''chirildi' WHERE account = ? AND target = ? AND state = 'queued'").run(account, prev.name);
       } else {
         db.prepare("INSERT INTO share_targets (account, name, title, enabled, min_plan, gap_s, added_at) VALUES (?, ?, ?, ?, ?, ?, ?)").run(account, key, title ?? null, enabled === false ? 0 : 1, cleanPlan ?? "free", gap, now());
@@ -461,7 +505,7 @@ export function createShareQueries(db, now) {
         console.error(`Tarqatish: e'lon #${postId} — ${NO_PHONE_SHARE}`);
         return 0;
       }
-      if (chatId != null) db.prepare("INSERT OR IGNORE INTO share_posts (post_id, chat_id, mode, created_at) VALUES (?, ?, 'once', ?)").run(postId, chatId, now());
+      if (chatId != null) db.prepare("INSERT OR IGNORE INTO share_posts (post_id, chat_id, mode, created_at, started_at) VALUES (?, ?, 'once', ?, ?)").run(postId, chatId, now(), now());
       const dueAt = now() + planDelay(s, norm) * 1000;
       const insert = db.prepare("INSERT OR IGNORE INTO share_queue (post_id, account, target, text, due_at, created_at, times, priority, own) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)");
       let count = 0;
@@ -475,20 +519,16 @@ export function createShareQueries(db, now) {
     },
 
     // Collector (shu akkaunt jarayoni): hozir yuborsa bo'ladigan bitta xabar → { id, target, text, postId } | null.
-    // Tartib: vaqti kelgan, guruhining oralig'i o'tgan; avval yuqori obuna (Max → Pro → Free), keyin eng yangi e'lon.
+    // Tartib: vaqti kelgan, guruhining oralig'i o'tgan; avval yuqori obuna (Max → Pro → Free), keyin eng yangi e'lon, uning
+    // ichida — eng katta guruhdan boshlab (id — enqueueShare a'zolar soni bo'yicha qo'yadi).
     nextShare(account) {
       const s = settings();
       if (!s.enabled) return null;
       const ours = s.accounts.includes(account);
       if (!ours && !s.own) return null;
       const time = now();
-      // Eskirgan deb faqat UZOQ kutgani tashlanadi: vaqti kelganiga maxAgeMin + shu guruhning ikki oralig'i o'tgan bo'lsa.
-      // Guruhning cheklovi (sekin rejim, «kuting») tugashini kutib turgan e'lon tashlanmaydi — cheklov tugashi bilan ketadi
-      db.prepare(
-        `UPDATE share_queue SET state = CASE WHEN sent_count > 0 THEN 'sent' ELSE 'skipped' END,
-           error = CASE WHEN sent_count > 0 THEN error ELSE 'eskirdi (navbatda qoldi)' END
-         WHERE state = 'queued' AND due_at + COALESCE((SELECT 2 * ${EFFECTIVE_GAP} FROM share_targets t WHERE t.account = share_queue.account AND t.name = share_queue.target), 0) < ?`,
-      ).run(time - s.maxAgeMin * MINUTE);
+      expire(s);
+      if (time < pausedUntil(account)) return null;
       const lastSent = db.prepare("SELECT MAX(at) AS at FROM share_sends WHERE account = ?").get(account).at ?? 0;
       if (time - lastSent < (ours ? s.gapSec : OWN_SHARE.gapSec) * 1000) return null;
       if (db.prepare("SELECT COUNT(*) AS n FROM share_sends WHERE account = ? AND at > ?").get(account, time - DAY).n >= (ours ? s.perDay : OWN_SHARE.perDay)) return null;
@@ -497,7 +537,7 @@ export function createShareQueries(db, now) {
             WHERE q.account = ? AND q.state = 'queued' AND q.due_at <= ? AND (q.own = 1 OR (? = 1 AND t.enabled = 1)) AND COALESCE(t.can_send, 1) = 1
               AND COALESCE(t.wait_until, 0) <= ?
               AND COALESCE(t.last_sent_at, 0) + ${EFFECTIVE_GAP} <= ?
-            ORDER BY q.sent_count, q.priority DESC, q.created_at DESC, q.id DESC LIMIT 1`,
+            ORDER BY q.sent_count, q.priority DESC, q.created_at DESC, q.id ASC LIMIT 1`,
         );
       const pick = () => next.get(account, time, ours ? 1 : 0, time, time);
       let row = pick();
@@ -512,7 +552,7 @@ export function createShareQueries(db, now) {
     // Yuborish natijasi. ok — ketdi; retryAfterSec — Telegram «kuting» dedi (navbatda qoladi); forbid — bu guruhga yozib
     // bo'lmaydi (guruh «yoza olmaydi» deb belgilanadi, navbatdagilari bekor); aks holda — shu xabar «failed»
     finishShare(id, { ok = false, messageId = null, error = null, retryAfterSec = null, forbid = false } = {}) {
-      const row = db.prepare("SELECT account, target, times, sent_count FROM share_queue WHERE id = ?").get(id);
+      const row = db.prepare("SELECT account, target, times, sent_count, own FROM share_queue WHERE id = ?").get(id);
       if (!row) return;
       const time = now();
       const at = [row.account, row.target];
@@ -522,7 +562,7 @@ export function createShareQueries(db, now) {
         const target = db.prepare("SELECT gap_s, slow_s FROM share_targets WHERE account = ? AND name = ?").get(...at);
         const again = time + effectiveGapMs(target);
         db.prepare("UPDATE share_queue SET state = ?, sent_count = sent_count + 1, sent_at = ?, message_id = ?, due_at = ?, error = NULL WHERE id = ?").run(done ? "sent" : "queued", time, messageId, done ? time : again, id);
-        db.prepare("INSERT INTO share_sends (queue_id, account, target, message_id, at) VALUES (?, ?, ?, ?, ?)").run(id, row.account, row.target, messageId, time);
+        db.prepare("INSERT INTO share_sends (queue_id, account, target, message_id, at, check_at) VALUES (?, ?, ?, ?, ?, ?)").run(id, row.account, row.target, messageId, time, row.own || messageId == null ? null : time + SHARE_CHECKS_MS[0]);
         db.prepare("UPDATE share_targets SET last_sent_at = ?, wait_until = NULL, can_send = 1 WHERE account = ? AND name = ?").run(time, ...at);
       } else if (retryAfterSec != null) {
         db.prepare("UPDATE share_targets SET wait_until = ?, note = ? WHERE account = ? AND name = ?").run(time + retryAfterSec * 1000, error, ...at);
@@ -542,32 +582,126 @@ export function createShareQueries(db, now) {
 
     // Yuk egasi uchun holat: → { mode, stopped, sent (nechta xabar yozildi), groups (nechta guruhga), queued (yana nechta kutmoqda) } | null
     shareStatus(postId) {
-      const post = db.prepare("SELECT * FROM share_posts WHERE post_id = ?").get(postId);
-      if (!post) return null;
-      const q = db.prepare("SELECT COALESCE(SUM(sent_count), 0) AS sent, COALESCE(SUM(sent_count > 0), 0) AS groups, COALESCE(SUM(state = 'queued'), 0) AS queued FROM share_queue WHERE post_id = ?").get(postId);
-      return { postId, chatId: post.chat_id, mode: post.mode, stopped: post.stopped_at != null, sent: q.sent, groups: q.groups, queued: q.queued };
+      const post = postOf(postId);
+      return post ? statusOf(post) : null;
     },
     // Yuk egasining «o'zim to'xtataman» rejimidagi hali to'xtatilmagan e'lonlari (ilova / bot tugma ko'rsatishi uchun)
     shareOpenPosts(chatId) {
       return db.prepare("SELECT post_id FROM share_posts WHERE chat_id = ? AND stopped_at IS NULL AND created_at > ? ORDER BY post_id DESC").all(chatId, now() - 2 * DAY).map((r) => r.post_id);
     },
 
-    // «⛔ To'xtatish» (yuk yopildi): hali yuborilmaganlari bekor, guruhlarga yozilganlari o'chirishga belgilanadi (collector
-    // o'chiradi — tarqatuvchi akkaunt o'z xabarini o'chira oladi). chatId — faqat egasi to'xtata oladi (null — admin).
+    // «⛔ To'xtatish» (yuk ketdi): hali yozilmagan guruhlar bekor, yozilganlari guruhda qoladi (2026-12-24, Azimjon: «o'chirish
+    // yoki edit qilish ortiqcha»). chatId — faqat egasi to'xtata oladi (null — tizim). remove — takror / yuborilmagan yuk
+    // (bot directDone): yozib ulgurilganlari ham o'chiriladi va qayta tarqatib bo'lmaydi.
     // → { cancelled, toRemove } | null (bunday e'lon yo'q yoki begona)
-    stopShare(postId, chatId = null) {
-      const post = db.prepare("SELECT * FROM share_posts WHERE post_id = ?").get(postId);
-      if (!post || (chatId != null && post.chat_id !== Number(chatId))) return null;
+    stopShare(postId, chatId = null, { remove = false } = {}) {
+      const post = postOf(postId, chatId);
+      if (!post) return null;
       const time = now();
-      db.prepare("UPDATE share_posts SET stopped_at = COALESCE(stopped_at, ?) WHERE post_id = ?").run(time, postId);
-      const cancelled = db
-        .prepare("UPDATE share_queue SET state = CASE WHEN sent_count > 0 THEN 'sent' ELSE 'skipped' END, error = 'yuk egasi to''xtatdi' WHERE post_id = ? AND state = 'queued'")
-        .run(postId).changes;
-      const toRemove = db
-        .prepare("UPDATE share_sends SET remove = 1 WHERE remove = 0 AND message_id IS NOT NULL AND at > ? AND queue_id IN (SELECT id FROM share_queue WHERE post_id = ?)")
-        .run(time - 2 * DAY, postId).changes; // Telegram o'z xabarini 48 soat ichida o'chirishga ruxsat beradi
+      db.prepare("UPDATE share_posts SET stopped_at = COALESCE(stopped_at, ?), mode = CASE WHEN ? = 1 THEN 'off' ELSE mode END WHERE post_id = ?").run(time, remove ? 1 : 0, postId);
+      const cancelled = db.prepare("UPDATE share_queue SET state = 'skipped', error = 'yuk egasi to''xtatdi' WHERE post_id = ? AND state = 'queued'").run(postId).changes;
+      const toRemove = remove
+        ? db
+            .prepare("UPDATE share_sends SET remove = 1, check_at = NULL WHERE remove = 0 AND message_id IS NOT NULL AND at > ? AND queue_id IN (SELECT id FROM share_queue WHERE post_id = ?)")
+            .run(time - 2 * DAY, postId).changes // Telegram o'z xabarini 48 soat ichida o'chirishga ruxsat beradi
+        : 0;
       return { cancelled, toRemove };
     },
+
+    // «🔁 Qayta tarqatish»: o'sha guruhlarga yana bir marta. → { ok: true, queued } | { ok: false, reason, waitMs? }
+    // reason: missing (yo'q / begona / tarqatilmagan) | old (bir sutkadan eski) | running (hozir ketyapti) | early | off
+    repeatShare(postId, chatId) {
+      const s = settings();
+      const post = postOf(postId, chatId);
+      const time = now();
+      if (!post || post.mode === "off") return { ok: false, reason: "missing" };
+      if (time - post.created_at > DAY) return { ok: false, reason: "old" };
+      expire(s);
+      const status = statusOf(post);
+      if (status.queued) return { ok: false, reason: "running" };
+      if (time - status.startedAt < SHARE_AGAIN_MS) return { ok: false, reason: "early", waitMs: SHARE_AGAIN_MS - (time - status.startedAt) };
+      if (!s.enabled) return { ok: false, reason: "off" };
+      const ownOn = s.own && prefsOf(post.chat_id).own;
+      const rows = db
+        .prepare("SELECT q.id, q.account, q.own, q.priority, t.enabled, t.can_send FROM share_queue q LEFT JOIN share_targets t ON t.account = q.account AND t.name = q.target WHERE q.post_id = ?")
+        .all(postId)
+        .map((r) => ({ ...r, usable: r.can_send !== 0 && (r.own ? ownOn : r.enabled === 1 && s.accounts.includes(r.account) && time >= pausedUntil(r.account)) }));
+      const queued = rows.filter((r) => r.usable).length;
+      if (!queued) return { ok: false, reason: "off" };
+      db.exec("SAVEPOINT share_repeat");
+      try {
+        for (const r of rows) {
+          db.prepare("UPDATE share_queue SET state = ?, error = ?, sent_count = 0, created_at = ?, due_at = ? WHERE id = ?").run(r.usable ? "queued" : "skipped", r.usable ? null : "guruh ro'yxatdan chiqqan", time, time + planDelay(s, PLAN_IDS[r.priority] ?? "free") * 1000, r.id);
+        }
+        db.prepare("UPDATE share_posts SET started_at = ?, stopped_at = NULL, card_done = 0 WHERE post_id = ?").run(time, postId);
+        db.exec("RELEASE share_repeat");
+      } catch (error) {
+        db.exec("ROLLBACK TO share_repeat; RELEASE share_repeat");
+        throw error;
+      }
+      return { ok: true, queued };
+    },
+    // O'sha e'lonning yuklari — o'z guruhimizga bot qayta joylashi uchun → { loads, post } | null
+    sharedLoads(postId) {
+      const row = db.prepare("SELECT id, shipper, sender, direct FROM posts WHERE id = ?").get(postId);
+      if (!row?.direct) return null;
+      return { loads: JSON.parse(row.direct), post: { id: row.id, source: `shipper:${row.shipper}`, shipper: row.shipper, sender: row.sender, link: null, postedAt: now() } };
+    },
+
+    // Botdagi holat xabarlari: hali yakunlanmagan e'lonlar. no — yuk beruvchining nechanchi e'loni (E'lon #3);
+    // issues — chiqmagan / o'chirilgan guruhlar sababi bilan
+    shareCards(postId = null) {
+      expire(settings());
+      const rows = postId != null
+        ? db.prepare("SELECT * FROM share_posts WHERE post_id = ?").all(postId)
+        : db.prepare("SELECT * FROM share_posts WHERE card_done = 0 AND COALESCE(started_at, created_at) > ? ORDER BY post_id").all(now() - 60 * MINUTE);
+      return rows.map((post) => ({
+        ...statusOf(post),
+        no: db.prepare("SELECT message_id AS n FROM posts WHERE id = ?").get(post.post_id)?.n ?? post.post_id,
+        cardId: post.card_id ?? null,
+        issues: [
+          ...db.prepare("SELECT target, error AS note FROM share_queue WHERE post_id = ? AND sent_count = 0 AND state IN ('skipped', 'failed') ORDER BY id").all(post.post_id),
+          ...db.prepare("SELECT x.target, 'o''chirildi: ' || COALESCE(x.gone_note, 'sababi noma''lum') AS note FROM share_sends x JOIN share_queue q ON q.id = x.queue_id WHERE q.post_id = ? AND x.at >= ? AND x.gone_at IS NOT NULL ORDER BY x.id").all(post.post_id, post.started_at ?? post.created_at),
+        ].map((r) => ({ target: r.target, note: r.note })),
+      }));
+    },
+    saveShareCard(postId, { cardId, done } = {}) {
+      db.prepare("UPDATE share_posts SET card_id = COALESCE(?, card_id), card_done = COALESCE(?, card_done) WHERE post_id = ?").run(cardId ?? null, done == null ? null : done ? 1 : 0, postId);
+    },
+
+    // Collector: yozilgan xabar joyidami — vaqti kelgan bittasi → { id, target, messageId } | null
+    nextShareCheck(account) {
+      const row = db.prepare("SELECT id, target, message_id FROM share_sends WHERE account = ? AND check_at <= ? AND remove = 0 ORDER BY check_at LIMIT 1").get(account, now());
+      return row ? { id: row.id, target: row.target, messageId: row.message_id } : null;
+    },
+    // alive: true — turibdi, false — o'chirilgan, null — tekshirib bo'lmadi. reason — admin botining javobidan aniqlangan
+    // sabab («yozish pullik», «odam qo'shish kerak») — guruh darhol o'chiriladi. → { disabled: guruh ro'yxatdan chiqdimi }
+    finishShareCheck(id, { alive = null, reason = null } = {}) {
+      const row = db.prepare("SELECT account, target, at, check_step FROM share_sends WHERE id = ?").get(id);
+      if (!row) return { disabled: false };
+      if (alive !== false) {
+        const step = row.check_step + 1;
+        const nextAt = SHARE_CHECKS_MS[step] == null ? null : Math.max(row.at + SHARE_CHECKS_MS[step], now());
+        db.prepare("UPDATE share_sends SET check_step = ?, check_at = ? WHERE id = ?").run(alive === null && nextAt == null ? 0 : step, nextAt, id);
+        if (alive && nextAt == null) db.prepare("UPDATE share_targets SET gone_count = 0 WHERE account = ? AND name = ?").run(row.account, row.target);
+        return { disabled: false };
+      }
+      db.prepare("UPDATE share_sends SET check_at = NULL, gone_at = ?, gone_note = ? WHERE id = ?").run(now(), reason, id);
+      db.prepare("UPDATE share_targets SET gone_count = gone_count + 1, note = ? WHERE account = ? AND name = ?").run(reason ?? "xabar guruhdan o'chirildi", row.account, row.target);
+      const target = getTarget(row.account, row.target);
+      const disabled = target?.enabled === 1 && (reason != null || target.gone_count >= GONE_LIMIT);
+      if (disabled) {
+        db.prepare("UPDATE share_targets SET enabled = 0 WHERE account = ? AND name = ?").run(row.account, row.target);
+        db.prepare("UPDATE share_queue SET state = 'skipped', error = ? WHERE account = ? AND target = ? AND state = 'queued'").run(reason ?? "guruh xabarlarni o'chiryapti", row.account, row.target);
+      }
+      return { disabled };
+    },
+    // Telegram akkauntni «spam» deb chekladi: until gacha yozilmaydi, navbatdagilari tashlanadi
+    pauseShares(account, until) {
+      db.prepare("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value").run(`share_paused:${account}`, String(until));
+      db.prepare("UPDATE share_queue SET state = 'skipped', error = 'Telegram akkauntni chekladi' WHERE account = ? AND state = 'queued'").run(account);
+    },
+    sharePausedUntil: pausedUntil,
     // Collector: shu akkaunt guruhdan o'chirishi kerak bo'lgan bitta xabar → { id, target, messageId } | null
     nextShareRemoval(account) {
       const row = db.prepare("SELECT id, target, message_id FROM share_sends WHERE account = ? AND remove = 1 ORDER BY id LIMIT 1").get(account);
@@ -592,9 +726,9 @@ export function createShareQueries(db, now) {
            ORDER BY COALESCE(t.members, 0) DESC, t.name LIMIT 1`,
         )
         .get(account, now() - 60 * MINUTE);
-      if (!row) return null;
       const recent = db.prepare("SELECT COUNT(*) AS n, MAX(at) AS last FROM reader_joins WHERE account = ? AND at > ?").get(account, now() - DAY);
-      if (recent.n >= SHARE_JOIN.perDay || now() - (recent.last ?? 0) < SHARE_JOIN.gapMs) return { wait: true };
+      if (recent.n >= SHARE_JOIN.perDay || now() - (recent.last ?? 0) < SHARE_JOIN.gapMs) return { wait: true }; // boshqa (o'qish uchun) guruhlarga ham shu sur'atda
+      if (!row) return null;
       db.prepare(
         `INSERT INTO reader_joins (name, account, state, at) VALUES (?, ?, 'claimed', ?)
          ON CONFLICT (name, account) DO UPDATE SET state = 'claimed', error = NULL, at = excluded.at`,

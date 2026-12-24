@@ -23,7 +23,7 @@ const CHANNEL = { id: -1009876543210, type: "channel", title: "Yuk Ekspert", use
 function setup({ fail, answer, slow, actionHoldMs = 0, config: extra = {}, appUrl, linkToken, callLink, postCallLink, parseLoad, onLoadQueued, onPhoneShared, apkDir = null, mediaDir, catchUpDelayMs, transcribeVoice, downloadFile } = {}) {
   const store = openStore({ file: ":memory:" });
   const config = { channel: "@Yuk_Ekspert", channelId: CHANNEL.id, admins: [], miniappUrl: null, ...extra };
-  const { bot, init, publish, deliver, deliverRaw, isBusy, canReceive, directDone, notices, sources, holdReminder, setCatchUp } = createBot({
+  const { bot, init, publish, deliver, deliverRaw, isBusy, canReceive, directDone, notices, sources, holdReminder, setCatchUp, shareCards } = createBot({
     actionHoldMs,
     token: `123456:${"x".repeat(35)}`,
     store,
@@ -64,7 +64,7 @@ function setup({ fail, answer, slow, actionHoldMs = 0, config: extra = {}, appUr
   const press = (data) =>
     send({ callback_query: { id: String(++updateId), from: USER, chat_instance: "x", data, message: { message_id: 101, date: 0, chat: PRIVATE, text: "..." } } });
   const webAppData = (data) => message(PRIVATE, undefined, { web_app_data: { data, button_text: MENU.settings } });
-  return { store, calls, send, message, command, press, webAppData, init, publish, deliver, deliverRaw, isBusy, canReceive, directDone, notices, sources, holdReminder, setCatchUp };
+  return { store, calls, send, message, command, press, webAppData, init, publish, deliver, deliverRaw, isBusy, canReceive, directDone, notices, sources, holdReminder, setCatchUp, shareCards };
 }
 
 const ROLE_QUESTION = /^Iltimos, tanlang/;
@@ -2131,4 +2131,26 @@ test("menyu: «👤 Hisobim» (eski «👤 Account» va «⚙️ Sozlamalar» tu
   assert.equal(texts(calls).at(-1), fresh, "eski tugma ham xuddi shu javobni beradi");
   await message(PRIVATE, "👤 Account");
   assert.equal(texts(calls).at(-1), fresh, "kechagi tugma ham");
+});
+
+test("tarqatish tugmalari: [⛔ To'xtatish] — qolgan guruhlar bekor, [🔁 Qayta tarqatish] — 15 daqiqadan oldin ogohlantirish", async () => {
+  const { store, calls, press, shareCards } = setup();
+  store.saveDriver(42, { role: "yuk_beruvchi", plan: "max", active: true });
+  store.saveTgAccount("s", { userId: "9", status: "ok" });
+  store.setShareSettings({ enabled: true, gapSec: 5 });
+  store.setShareAccount("s", true);
+  for (const name of ["@guruh_a", "@guruh_b"]) store.saveShareTarget("s", name, { enabled: true });
+  const { id } = store.addDirectPost({ chatId: 42, text: "A → B", loads: [{ phones: ["+998901234567"] }], via: "web" });
+  await shareCards.run();
+  const card = calls.findLast((c) => c.method === "sendMessage");
+  assert.match(card.payload.text, /0\/2/);
+  const job = store.nextShare("s");
+  store.finishShare(job.id, { ok: true, messageId: 1 });
+  await press(`yb:stop:${id}`);
+  assert.deepEqual([store.shareStatus(id).stopped, store.shareStatus(id).queued, store.shareStatus(id).groups], [true, 0, 1]);
+  const edited = calls.findLast((c) => c.method === "editMessageText");
+  assert.match(edited.payload.text, /to'xtatildi: 1 ta/);
+  assert.equal(edited.payload.reply_markup.inline_keyboard[0][0].callback_data, `yb:again:${id}`);
+  await press(`yb:again:${id}`);
+  assert.match(calls.findLast((c) => c.method === "answerCallbackQuery").payload.text, /15 daqiqadan keyin/);
 });

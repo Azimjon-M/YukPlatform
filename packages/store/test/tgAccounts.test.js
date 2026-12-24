@@ -210,7 +210,7 @@ test("e'lonlarni tarqatish (2026-12-05): akkaunt va guruh tugmalari, navbat, gur
   assert.notEqual(second.target, first.target);
   store.finishShare(second.id, { ok: true, messageId: 11 });
 
-  // Yana ikki e'lon: sekin rejimli guruh (30 daqiqa) kutadi, 1 daqiqalik guruh — eng yangisini oladi
+  // Yana ikki e'lon: sekin rejimli guruh (30 daqiqa) tashlab ketiladi, 1 daqiqalik guruh — eng yangisini oladi
   store.addDirectPost({ chatId: 5, text: "Andijon → Toshkent · 3 t", loads: [{ phones: ["+998900000001"] }] });
   now += 30_000;
   const post3 = store.addDirectPost({ chatId: 5, text: "Buxoro → Navoiy · 8 t", loads: [{ phones: ["+998900000001"] }] });
@@ -218,10 +218,10 @@ test("e'lonlarni tarqatish (2026-12-05): akkaunt va guruh tugmalari, navbat, gur
   const third = store.nextShare(A);
   assert.deepEqual([third.target, third.postId], [CLOSED, post3.id], "oralig'i o'tgan guruhga, eng yangi e'lon");
   // Telegram «kuting» dedi — guruh kutadi, xabar navbatda qoladi
-  store.finishShare(third.id, { retryAfterSec: 600, error: "sekin rejim" });
+  store.finishShare(third.id, { retryAfterSec: 300, error: "sekin rejim" });
   now += 21_000;
   assert.equal(store.nextShare(A), null);
-  now += 600_000;
+  now += 300_000;
   const again = store.nextShare(A);
   assert.equal(again.id, third.id);
   // Guruhga yozish taqiqlandi — guruh «yoza olmaydi», navbatdagilari bekor
@@ -284,7 +284,7 @@ test("tarqatish: har guruhga bir marta; guruhimiz havolasi; kunlik chegara; to'x
   assert.equal(store.nextShare(A), null, "kunlik chegara to'ldi");
   // To'xtatish (takror yoki yuborilmagan yuk — bot directDone; faqat egasi): navbatdagisi bekor, yozilgani o'chirishga
   assert.equal(store.stopShare(second.id, 999), null, "begona to'xtata olmaydi");
-  assert.deepEqual(store.stopShare(second.id, 5), { cancelled: 1, toRemove: 1 });
+  assert.deepEqual(store.stopShare(second.id, null, { remove: true }), { cancelled: 1, toRemove: 1 });
   assert.equal(store.shareStatus(second.id).stopped, true);
   const removal = store.nextShareRemoval(A);
   assert.equal(removal.messageId, 3);
@@ -294,7 +294,7 @@ test("tarqatish: har guruhga bir marta; guruhimiz havolasi; kunlik chegara; to'x
   store.close();
 });
 
-test("tarqatish: guruh cheklovi (sekin rejim) — e'lon tashlanmaydi, cheklov tugashi bilan ketadi; umumiy oraliq hamma guruhga qo'llanadi", () => {
+test("tarqatish: guruh cheklovi (sekin rejim) — 10 daqiqagacha kutadi, uzunroq bo'lsa shu safar tashlab ketadi; umumiy oraliq hamma guruhga qo'llanadi", () => {
   let now = 1_800_000_000_000;
   const store = openStore({ file: ":memory:", now: () => now });
   const A = "tarqatuvchi";
@@ -328,13 +328,16 @@ test("tarqatish: guruh cheklovi (sekin rejim) — e'lon tashlanmaydi, cheklov tu
   const p2 = store.addDirectPost({ chatId: 5, text: "Andijon → Toshkent · 3 t", loads: [{ phones: ["+998900000001"] }] }).id;
   now += 61_000;
   assert.deepEqual(sendAll(), [`${p2}→@tez_guruh`]);
-  // 45 daqiqa o'tdi — cheklov hali tugamagan; e'lon navbatda turibdi, tashlanmagan
-  now += 45 * 60_000;
-  assert.equal(store.nextShare(A), null);
-  assert.equal(store.shareGroups(A).find((g) => g.name === "@sekin_guruh").queued, 1);
-  // Cheklov (1 soat + 5 s zaxira) tugashi bilan — ketadi
-  now += 5 * 60_000;
-  assert.deepEqual(sendAll(), [`${p2}→@sekin_guruh`]);
+  // Cheklov yana 45 daqiqadan keyin tugaydi — e'lon u paytga eskiradi: kutilmaydi
+  const slow = store.shareHistory().find((h) => h.postId === p2 && h.target === "@sekin_guruh");
+  assert.deepEqual([slow.state, slow.error], ["skipped", "sekin rejim — bu safar tashlab ketildi"]);
+  // Cheklov tugashiga 5 daqiqa qolganda berilgan e'lon — kutadi va chiqadi
+  now += 43 * 60_000;
+  const p4 = store.addDirectPost({ chatId: 5, text: "Navoiy → Buxoro · 3 t", loads: [{ phones: ["+998900000001"] }] }).id;
+  now += 61_000;
+  assert.deepEqual(sendAll(), [`${p4}→@tez_guruh`]);
+  now += 6 * 60_000;
+  assert.deepEqual(sendAll(), [`${p4}→@sekin_guruh`]);
   // Telegram baribir «yana 30 s kuting» desa — navbatda qoladi va keyin ketadi
   const p3 = store.addDirectPost({ chatId: 5, text: "Buxoro → Navoiy · 8 t", loads: [{ phones: ["+998900000001"] }] }).id;
   now += 61_000;
@@ -452,7 +455,7 @@ test("yuk beruvchi tanlovi: saqlangan guruhlar bo'yicha ketadi; o'z akkauntidan 
   assert.equal(store.nextShare(A), null, "bizning akkaunt o'z guruhlariga tegmaydi");
 
   const first = store.nextShare(U);
-  assert.equal(first.target, "-1005550005");
+  assert.equal(first.target, "-1005550001", "eng katta guruhdan boshlab");
   assert.doesNotMatch(first.text, /Yuk Ekspert|@/, "o'z nomidan — havolasiz oddiy matn");
   store.finishShare(first.id, { ok: true, messageId: 2 });
   now += 20_000;
@@ -544,5 +547,118 @@ test("tarqatuvchi akkaunt a'zo bo'lmagan guruhlarga sekin qo'shiladi: 2 soatda b
   }
   assert.deepEqual([...joined].sort(), Array.from({ length: 7 }, (_, i) => `@guruh_${i}`), "a'zo bo'lgani va yopig'i yo'q, takror yo'q");
   assert.equal(store.claimShareJoin("s"), null);
+  store.close();
+});
+
+// 20 ta guruhli tarqatuvchi: g0 — eng kattasi
+function shareSetup(count = 4, settings = {}) {
+  const clock = { t: 1_800_000_000_000 };
+  const store = openStore({ file: ":memory:", now: () => clock.t });
+  store.saveTgAccount("s", { userId: "9", status: "ok" });
+  store.saveDriver(5, { name: "Yuk beruvchi", role: "yuk_beruvchi", plan: "max", active: true });
+  store.setShareSettings({ enabled: true, gapSec: 5, defaultGapMin: 1, ...settings });
+  store.setShareAccount("s", true);
+  for (let i = 0; i < count; i++) {
+    store.saveShareTarget("s", `@guruh_${i}`, { enabled: true });
+    store.saveShareScan("s", `@guruh_${i}`, { canSend: true, members: 1000 - i });
+  }
+  const post = () => store.addDirectPost({ chatId: 5, text: "A → B · 5 t", loads: [{ phones: ["+998901234567"] }] }).id;
+  let messageId = 0;
+  const send = (max = Infinity) => {
+    const out = [];
+    for (let job; out.length < max && (job = store.nextShare("s")); clock.t += 5_000) {
+      store.finishShare(job.id, { ok: true, messageId: ++messageId });
+      out.push(`${job.postId}:${job.target}`);
+    }
+    return out;
+  };
+  return { clock, store, post, send };
+}
+
+test("tarqatish 2026-12-24: 20 guruh 5 s oraliqda, kattasidan boshlab; to'xtatilsa yozilgani qoladi; qayta tarqatish 15 daqiqada bir", () => {
+  const { clock, store, post, send } = shareSetup(20);
+  store.setSetting("group_topics", JSON.stringify({ chat: "@Yuk_Ekspert_chat", topics: {} }));
+  store.saveShareTarget("s", "@Yuk_Ekspert_chat", { enabled: true });
+  const start = clock.t;
+  const id = post();
+  assert.deepEqual(send(), Array.from({ length: 20 }, (_, i) => `${id}:@guruh_${i}`), "o'z guruhimizga bot yozadi — bu ro'yxatda yo'q");
+  assert.ok(clock.t - start <= 100_000);
+  assert.deepEqual(store.repeatShare(id, 5), { ok: false, reason: "early", waitMs: 15 * 60_000 - 100_000 });
+  assert.equal(store.repeatShare(id, 6).reason, "missing", "begona");
+
+  clock.t += 5 * 60_000;
+  const second = post();
+  send(12);
+  assert.equal(store.stopShare(second, 6), null, "begona to'xtata olmaydi");
+  assert.deepEqual(store.stopShare(second, 5), { cancelled: 8, toRemove: 0 });
+  assert.equal(store.nextShareRemoval("s"), null, "guruhdagi xabarga tegilmaydi");
+  assert.deepEqual(send(), []);
+  let card = store.shareCards(second)[0];
+  assert.deepEqual([card.no, card.groups, card.total, card.stopped], [2, 12, 20, true]);
+  // To'xtatilgan e'lon boshqasiga xalaqit bermaydi
+  const third = post();
+  clock.t += 61_000;
+  assert.equal(send().length, 20);
+
+  clock.t += 15 * 60_000;
+  store.saveShareTarget("s", "@guruh_3", { enabled: false });
+  assert.deepEqual(store.repeatShare(second, 5), { ok: true, queued: 19 });
+  assert.equal(store.repeatShare(second, 5).reason, "running");
+  card = store.shareCards(second)[0];
+  assert.deepEqual([card.groups, card.queued, card.stopped, card.gone], [0, 19, false, 0], "sanoq boshidan");
+  assert.equal(send().length, 19);
+  assert.deepEqual(store.sharedLoads(third).loads, [{ phones: ["+998901234567"] }]);
+  clock.t += 25 * 3_600_000;
+  assert.equal(store.repeatShare(second, 5).reason, "old");
+  // Takror yuk (bot directDone): qayta tarqatib bo'lmaydi
+  const dup = post();
+  send(1);
+  assert.equal(store.stopShare(dup, null, { remove: true }).toRemove, 1);
+  clock.t += 16 * 60_000;
+  assert.equal(store.repeatShare(dup, 5).reason, "missing");
+  store.close();
+});
+
+test("tarqatish: yozilgan xabar tekshiriladi — sababi aniq o'chirish guruhni darhol, sababsizi ikkinchisida ro'yxatdan chiqaradi", () => {
+  const { clock, store, post, send } = shareSetup(3);
+  const id = post();
+  send();
+  assert.equal(store.nextShareCheck("s"), null, "20 soniya o'tmagan");
+  clock.t += 20_000;
+  const checks = (verdict) => {
+    const out = [];
+    for (let job; (job = store.nextShareCheck("s")); ) out.push([job.target, store.finishShareCheck(job.id, verdict[job.target] ?? { alive: true }).disabled]);
+    return out;
+  };
+  assert.deepEqual(checks({ "@guruh_1": { alive: false, reason: "yozish pullik" }, "@guruh_2": { alive: false } }), [["@guruh_0", false], ["@guruh_1", true], ["@guruh_2", false]]);
+  clock.t += 60_000;
+  assert.deepEqual(checks({}), [["@guruh_0", false]]);
+  clock.t += 10 * 60_000;
+  checks({});
+  assert.equal(store.nextShareCheck("s"), null);
+  const card = store.shareCards(id)[0];
+  assert.deepEqual([card.alive, card.gone, card.checking], [1, 2, 0]);
+  assert.deepEqual(card.issues, [{ target: "@guruh_1", note: "o'chirildi: yozish pullik" }, { target: "@guruh_2", note: "o'chirildi: sababi noma'lum" }]);
+  post();
+  assert.deepEqual(send().map((x) => x.split(":")[1]), ["@guruh_0", "@guruh_2"], "pullik guruhga yozilmaydi");
+  clock.t += 30_000;
+  assert.deepEqual(checks({ "@guruh_2": { alive: false } }), [["@guruh_0", false], ["@guruh_2", true]]);
+  // Admin qaytadan yoqsa — sanoq boshidan
+  store.saveShareTarget("s", "@guruh_2", { enabled: true });
+  assert.equal(store.db.prepare("SELECT gone_count FROM share_targets WHERE name = '@guruh_2'").get().gone_count, 0);
+  store.close();
+});
+
+test("tarqatish: Telegram spam cheklovi bazada saqlanadi — muddati tugaguncha yozilmaydi", () => {
+  const { clock, store, post, send } = shareSetup(2);
+  const id = post();
+  send(1);
+  store.pauseShares("s", clock.t + 3_600_000);
+  assert.equal(store.shareStatus(id).queued, 0);
+  post();
+  assert.deepEqual(send(), []);
+  clock.t += 3_600_001;
+  post();
+  assert.equal(send().length, 2);
   store.close();
 });

@@ -15,6 +15,7 @@
 // Kim a'zo — har membershipMs (10 daq) da bitta so'rov bilan tekshiriladi.
 import { setTimeout as wait } from "node:timers/promises";
 import { extractPhones, fastLook } from "@yuk/parser";
+import { removalReason } from "./shareCheck.js";
 import { DEFAULT_DEDUPE_WINDOW_MS, telegramUsername } from "@yuk/shared";
 import { MAIN_TG_ACCOUNT, isBulkSource } from "@yuk/store";
 import { CLOSED_PROBE, MISSING_ERROR, PROBE, judgeClosed, judgeProbe } from "./probe.js";
@@ -519,7 +520,7 @@ export async function runLive({
     return true;
   }
 
-  let nextReaderJoinAt = now() + 2 * MINUTE;
+  let nextReaderJoinAt = Math.max(now() + 2 * MINUTE, store.sharePausedUntil?.(readerJoins) ?? 0); // spam cheklovida qo'shilmaydi ham
   async function readerJoinNext() {
     nextReaderJoinAt = now() + joinGapMs;
     if (!store.readerJoinCandidates || !reader.join || joinsStopped || now() < pauseUntil) return;
@@ -615,9 +616,8 @@ export async function runLive({
   let nextShareScanAt = -Infinity;
   // Telegram akkauntni «spam» deb cheklagan: davom etsa — butunlay bloklanadi. Bir sutka yozilmaydi va guruhga qo'shilmaydi
   const SHARE_SPAM = /PEER_FLOOD|USER_RESTRICTED|FROZEN/;
-  let shareStoppedUntil = -Infinity;
   async function shareStep() {
-    if (!shareAccount || !reader.sendText || !store.nextShare || now() < pauseUntil || now() < shareStoppedUntil) return;
+    if (!shareAccount || !reader.sendText || !store.nextShare || now() < pauseUntil) return;
     if (reader.chatInfo && now() >= nextShareScanAt) {
       const name = store.shareTargetToScan(shareAccount);
       nextShareScanAt = now() + (name ? 20_000 : MINUTE);
@@ -637,7 +637,7 @@ export async function runLive({
       }
     }
     if (now() < nextShareAt) return;
-    nextShareAt = now() + 5_000;
+    nextShareAt = now() + 1_000; // oraliqlarni (5 s va h.k.) store o'zi saqlaydi
     // Avval — o'chirish (yuk egasi to'xtatdi): yuborishdan muhimroq, yopilgan yukka qo'ng'iroq bo'lmasin
     const removal = reader.deleteMessage && store.nextShareRemoval ? store.nextShareRemoval(shareAccount) : null;
     if (removal) {
@@ -657,9 +657,10 @@ export async function runLive({
       return;
     }
     const job = store.nextShare(shareAccount);
-    if (!job) return;
-    await pace();
-    if (signal?.aborted) return;
+    if (!job) return shareCheck();
+    // pace() siz: yozishning o'z oralig'i bor; guruhlarni o'qish navbatini kutsa, 20 ta guruh 2 daqiqaga sig'maydi
+    lastRequestAt = now();
+    requests++;
     try {
       const messageId = await call(reader.sendText(normalizeSource(job.target), job.text));
       ok();
@@ -675,8 +676,9 @@ export async function runLive({
         handleFlood(error);
       } else if (SHARE_SPAM.test(code)) {
         store.finishShare(job.id, { error: code });
-        shareStoppedUntil = now() + DAY;
-        nextReaderJoinAt = Math.max(nextReaderJoinAt, shareStoppedUntil);
+        const until = now() + DAY;
+        store.pauseShares?.(shareAccount, until);
+        nextReaderJoinAt = Math.max(nextReaderJoinAt, until);
         log(`⛔ Tarqatish to'xtatildi (24 soat): Telegram akkauntni spam deb chekladi — ${code}`);
       } else if (SHARE_FORBIDDEN.test(code)) {
         store.finishShare(job.id, { forbid: true, error: code });
@@ -684,6 +686,25 @@ export async function runLive({
         store.finishShare(job.id, { error: code });
       }
       log(`Tarqatish: ${job.target} ga yuborilmadi — ${code}`);
+    }
+  }
+
+  // Yozilgan xabar joyidami: admin boti o'chirgan bo'lsa — sababi uning javobidan (shareCheck.js); guruh ro'yxatdan chiqadi
+  async function shareCheck() {
+    const job = reader.checkMessage && store.nextShareCheck ? store.nextShareCheck(shareAccount) : null;
+    if (!job) return;
+    await pace();
+    if (signal?.aborted) return;
+    try {
+      const { alive, reply } = await call(reader.checkMessage(normalizeSource(job.target), job.messageId));
+      ok();
+      const reason = alive ? null : removalReason(reply);
+      const { disabled } = store.finishShareCheck(job.id, { alive, reason });
+      if (!alive) log(`Tarqatish: ${job.target} xabarimizni o'chirdi — ${reason ?? "sababi noma'lum"}${disabled ? "; guruh ro'yxatdan chiqarildi" : ""}${reply ? ` (bot javobi: ${reply.slice(0, 120).replace(/\s+/g, " ")})` : ""}`);
+    } catch (error) {
+      if (handleFlood(error)) return;
+      store.finishShareCheck(job.id, { alive: null });
+      log(`Tarqatish: ${job.target} dagi xabarni tekshirib bo'lmadi — ${errorText(error)}`);
     }
   }
 

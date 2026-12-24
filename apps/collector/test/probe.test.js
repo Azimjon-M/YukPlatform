@@ -524,3 +524,39 @@ test("tarqatuvchi akkaunt: e'lon guruhlariga sekin qo'shiladi va yozadi; Telegra
   assert.ok(logs.some((l) => /Tarqatish to'xtatildi/.test(l)));
   store.close();
 });
+
+test("tarqatish: 20 ta guruh ~2 daqiqada; admin boti o'chirgan guruh sababi bilan ro'yxatdan chiqadi", async () => {
+  const clock = { t: NOW };
+  const store = openStore({ file: ":memory:", now: () => clock.t });
+  store.saveTgAccount("sarvar", { userId: "9", status: "ok" });
+  store.saveDriver(5, { role: "yuk_beruvchi", plan: "max", active: true });
+  store.setShareSettings({ enabled: true, gapSec: 5, defaultGapMin: 1 });
+  store.setShareAccount("sarvar", true);
+  for (let i = 0; i < 20; i++) {
+    store.saveShareTarget("sarvar", `@guruh_${i}`, { enabled: true });
+    store.saveShareScan("sarvar", `@guruh_${i}`, { canSend: true, members: 100 - i });
+  }
+  const times = [];
+  const checked = [];
+  const reader = {
+    async latestId() { return 1; },
+    async since() { return []; },
+    async chatInfo() { return { canSend: true }; },
+    async sendText() { times.push(clock.t); return times.length; },
+    async checkMessage(source) {
+      checked.push(source.value);
+      return source.value === "guruh_2" ? { alive: false, reply: "Sarvar, guruhga yozish pullik!" } : { alive: true, reply: null };
+    },
+  };
+  const options = { sources: () => [], reader, store, probeAccount: null, shareAccount: "sarvar" };
+  const { id } = store.addDirectPost({ chatId: 5, text: "A → B", loads: [{ phones: ["+998901234567"] }] });
+  const logs = await simulate({ clock, minutes: 20, ...options });
+  assert.equal(times.length, 20);
+  assert.ok(times.slice(1).every((t, i) => t - times[i] >= 5_000), "kamida 5 soniya");
+  assert.ok(times.at(-1) - times[0] <= 150_000, `${(times.at(-1) - times[0]) / 1000} s`);
+  const card = store.shareCards(id)[0];
+  assert.deepEqual([card.groups, card.alive, card.gone, card.checking], [20, 19, 1, 0]);
+  assert.equal(store.shareGroups("sarvar").find((g) => g.name === "@guruh_2").enabled, false);
+  assert.ok(logs.some((l) => /guruh_2 xabarimizni o'chirdi — yozish pullik; guruh ro'yxatdan chiqarildi/.test(l)));
+  store.close();
+});

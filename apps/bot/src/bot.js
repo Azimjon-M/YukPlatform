@@ -57,6 +57,7 @@ import { IDLE_BUTTONS } from "./idle.js";
 import { REMIND_EVERY_MS, SUB_CHECK, createMembership, isMember, joinPrompt, remindText } from "./members.js";
 import { MENU, OLD_MENU, PHONE, mainMenu, matchesLabel, miniAppUrl, phoneKeyboard, settingsLabel } from "./menu.js";
 import { createGroupPoster } from "./groupTopics.js";
+import { SHARE_CALLBACKS, againError, createShareCards } from "./shareCards.js";
 import { createNoticeLoop } from "./notices.js";
 import { inviteNewsText, inviteScreen, inviterFromStart } from "./invite.js";
 import { normalizeStarCode } from "@yuk/store";
@@ -1659,13 +1660,26 @@ export function createBot({
     await ctx.editMessageText(`${LOAD_TEXT.sending}\n\n${shown}`, { parse_mode: "HTML", link_preview_options: { is_disabled: true } }).catch(() => {});
   });
 
-  // [⛔ TO'XTATISH — yuk yopildi]: tarqatish to'xtaydi, guruhlarga yozilgan xabarlar o'chiriladi (collector). Faqat egasi
-  bot.callbackQuery(LOAD_CALLBACKS.stop, async (ctx) => {
+  // Guruhlarga tarqatish holati (shareCards.js): [⛔ To'xtatish] — qolgan guruhlarga yozilmaydi, yozilganlari qoladi
+  const shareCards = createShareCards({ api: bot.api, store, detailsFor: (chatId) => isAdmin(store.getDriver(chatId) ?? { chatId }, config.admins ?? []), log });
+  bot.callbackQuery(SHARE_CALLBACKS.stop, async (ctx) => {
     if (ctx.chat?.type !== "private") return ctx.answerCallbackQuery();
-    // Eski xabardagi tugma (rejim olib tashlangan): tarqatish to'xtatiladi, tugma olinadi
-    store.stopShare?.(Number(ctx.match[1]), ctx.chat.id);
-    await ctx.answerCallbackQuery({ text: "⛔ To'xtatildi" });
-    await ctx.editMessageReplyMarkup().catch(() => {});
+    const id = Number(ctx.match[1]);
+    const before = store.shareStatus(id);
+    const stopped = before?.queued ? store.stopShare(id, ctx.chat.id) : null;
+    await ctx.answerCallbackQuery({ text: stopped ? "⛔ To'xtatildi" : "Tarqatish allaqachon tugagan" });
+    if (before?.chatId === ctx.chat.id) await shareCards.run(id);
+  });
+  // [🔁 Qayta tarqatish] — o'sha guruhlarga yana bir marta (15 daqiqada bir); o'z guruhimizga bot o'zi yozadi
+  bot.callbackQuery(SHARE_CALLBACKS.again, async (ctx) => {
+    if (ctx.chat?.type !== "private") return ctx.answerCallbackQuery();
+    const id = Number(ctx.match[1]);
+    const result = store.repeatShare(id, ctx.chat.id);
+    if (!result.ok) return ctx.answerCallbackQuery({ text: againError(result), show_alert: true });
+    const shared = store.sharedLoads(id);
+    for (const load of shared?.loads ?? []) group?.push(load, shared.post);
+    await ctx.answerCallbackQuery({ text: "🔁 Qayta tarqatilyapti" });
+    await shareCards.run(id);
   });
 
   // [❌ Bekor qilish]
@@ -2155,7 +2169,7 @@ export function createBot({
     if (!driver || driver.deletedAt) return;
     // Takror yoki yuborilmagan yuk tashqi guruhlarga ham ketmasin (store shares.js)
     const known = post.id != null ? (store.shareStatus?.(post.id) ?? null) : null;
-    if (known && !known.stopped && !(outcome.status === "done" && outcome.fresh !== 0)) store.stopShare?.(post.id);
+    if (known && !known.stopped && !(outcome.status === "done" && outcome.fresh !== 0)) store.stopShare?.(post.id, null, { remove: true });
     await bot.api.sendMessage(post.shipper, resultText(outcome), html(driver));
   }
 
@@ -2185,5 +2199,5 @@ export function createBot({
   // Guruh bo'limlariga asl matn (pipeline.js quick chaqiradi; GROUP_LOADS bo'lmasa — null)
   const groupRaw = group ? (post, look) => group.pushRaw(post, look) : null;
   const setCatchUp = (fn) => (catchUpFn = fn);
-  return { bot, init, publish, deliver, deliverRaw, groupRaw, setCatchUp, isBusy, canReceive, directDone, members, syncMembers, commands, notices, sources, group, holdReminder };
+  return { bot, init, publish, deliver, deliverRaw, groupRaw, setCatchUp, isBusy, canReceive, directDone, members, syncMembers, commands, notices, sources, group, holdReminder, shareCards };
 }
