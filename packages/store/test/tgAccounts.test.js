@@ -202,7 +202,7 @@ test("e'lonlarni tarqatish (2026-12-05): akkaunt va guruh tugmalari, navbat, gur
   now += 181_000;
   assert.equal(store.nextShare("ikkinchi"), null, "guruh birinchi akkauntga tushgan");
   const first = store.nextShare(A);
-  assert.match(first.text, /^📦 Toshkent → Samarqand\n5 t\n\+998900000001\n\n✅ Yuk Ekspert orqali berildi/);
+  assert.match(first.text, /^Toshkent → Samarqand\n5 t\n\+998900000001\n\n✅ Yuk Ekspert orqali berildi/);
   store.finishShare(first.id, { ok: true, messageId: 10 });
   assert.equal(store.nextShare(A), null, "ikki yuborish orasi 20 s");
   now += 21_000;
@@ -243,8 +243,8 @@ test("e'lonlarni tarqatish (2026-12-05): akkaunt va guruh tugmalari, navbat, gur
 
 test("tarqatish: har guruhga bir marta; guruhimiz havolasi; kunlik chegara; to'xtatish — navbatdagisi bekor, yozilgani o'chirishga", async () => {
   const { shareText } = await import("../src/shares.js");
-  assert.equal(shareText("A → B · 5 t", { footer: true, bot: "bot_x", group: "@bizning_guruh" }), "📦 A → B\n5 t\n\n✅ Yuk Ekspert orqali berildi — @bot_x\n👥 Guruhimiz — @bizning_guruh");
-  assert.equal(shareText("A → B", { footer: false, group: "@bizning_guruh" }), "📦 A → B\n\n👥 Guruhimiz — @bizning_guruh");
+  assert.equal(shareText("A → B · 5 t", { footer: true, bot: "bot_x", group: "@bizning_guruh" }), "A → B\n5 t\n\n✅ Yuk Ekspert orqali berildi — @bot_x\n👥 Guruhimiz — @bizning_guruh");
+  assert.equal(shareText("A → B", { footer: false, group: "@bizning_guruh" }), "A → B\n\n👥 Guruhimiz — @bizning_guruh");
   let now = 1_800_000_000_000;
   const store = openStore({ file: ":memory:", now: () => now });
   const A = "tarqatuvchi";
@@ -495,8 +495,8 @@ test("yuk beruvchi tanlovi: saqlangan guruhlar bo'yicha ketadi; o'z akkauntidan 
 test("tarqatish: raqam alohida berilgan bo'lsa ham guruhga chiqadi; raqamsiz e'lon hech qachon yozilmaydi (2026-12-23)", async () => {
   const { shareHasPhone, shareText } = await import("../src/shares.js");
   const phones = ["+998901234567"];
-  assert.equal(shareText("Yuk bor bagdoddan samarqandga", { footer: false, phones }), "📦 Yuk bor bagdoddan samarqandga\n📞 +998 90 123 45 67");
-  assert.equal(shareText("A → B · 90 123 45 67", { footer: false, phones }), "📦 A → B\n90 123 45 67", "matnda bor — takrorlanmaydi");
+  assert.equal(shareText("Yuk bor bagdoddan samarqandga", { footer: false, phones }), "Yuk bor bagdoddan samarqandga\n📞 +998 90 123 45 67");
+  assert.equal(shareText("A → B · 90 123 45 67", { footer: false, phones }), "A → B\n90 123 45 67", "matnda bor — takrorlanmaydi");
   assert.ok(shareHasPhone(shareText("x".repeat(5000), { phones })), "uzun matnda ham raqam kesilmaydi");
   assert.ok(shareHasPhone(shareText("A → B", { phones: ["+905321234567"] })), "chet el raqami");
   assert.equal(shareHasPhone("📦 Toshkent → Samarqand\n20 tonna, 3 000 000 so'm"), false, "narx va vazn — raqam emas");

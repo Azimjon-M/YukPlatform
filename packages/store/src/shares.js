@@ -165,13 +165,14 @@ export const shareHasPhone = (text) => /^📞 \+?\d[\d ]{7,}/mu.test(text ?? "")
 export const NO_PHONE_SHARE = "telefon raqamsiz — yuborilmadi";
 
 // Yuk beruvchi e'lonining matni (posts.text — «A → B · yuk · mashina · narx · telefon») → guruhga yoziladigan ko'rinish:
-// har qism alohida qatorda, oxirida (xohlasa) bizning imzo. phones — e'longa biriktirilgan raqamlar: matnda yo'qlari
+// har qism alohida qatorda, bezak va reklamasiz (2026-12-24, Azimjon: «qanday e'lon bo'lsa anashunday yoz»), oxirida (faqat
+// sozlamada yoqilsa) bizning imzo. phones — e'longa biriktirilgan raqamlar: matnda yo'qlari
 // «📞» qatori bo'lib qo'shiladi
 export function shareText(postText, { footer = true, bot = null, group = "", phones = [] } = {}) {
   const parts = String(postText ?? "").split(" · ").map((p) => p.trim()).filter(Boolean);
   if (!parts.length) return "";
   // Uzun matn qisqaradi — raqam va imzo hech qachon kesilmaydi
-  const body = [`📦 ${parts[0]}`, ...parts.slice(1)].join("\n").slice(0, 3000);
+  const body = parts.join("\n").slice(0, 3000);
   const written = new Set(phonesInText(body));
   const missing = [...new Set(phones.filter(Boolean))].filter((p) => !written.has(p));
   const lines = [body];
