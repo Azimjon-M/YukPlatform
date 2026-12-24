@@ -560,3 +560,29 @@ test("tarqatish: 20 ta guruh ~2 daqiqada; admin boti o'chirgan guruh sababi bila
   assert.ok(logs.some((l) => /guruh_2 xabarimizni o'chirdi — yozish pullik; guruh ro'yxatdan chiqarildi/.test(l)));
   store.close();
 });
+
+test("3 xil guruh ketma-ket «taqiqlangan» desa — akkauntning o'zi cheklangan: tarqatish bir sutka to'xtaydi (2026-12-24 hodisasi)", async () => {
+  const clock = { t: NOW };
+  const store = openStore({ file: ":memory:", now: () => clock.t });
+  store.saveTgAccount("sarvar", { userId: "9", status: "ok" });
+  store.setShareSettings({ enabled: true, maxDelaySec: 0, delaySec: 0, freeMaxTargets: 20, gapSec: 5, defaultGapMin: 1 });
+  const names = Array.from({ length: 6 }, (_, i) => `@guruh_${i}`);
+  for (const name of names) {
+    store.saveShareTarget("sarvar", name, { enabled: true });
+    store.saveShareScan("sarvar", name, { canSend: true });
+  }
+  store.setShareAccount("sarvar", true);
+  store.setTgDialogs("sarvar", names.map((name, i) => ({ id: `-100${i}`, title: name, username: name.slice(1), type: "guruh" })));
+  let tries = 0;
+  const reader = {
+    async latestId() { return 1; },
+    async since() { return []; },
+    async chatInfo() { return { canSend: true }; },
+    async sendText() { tries += 1; throw Object.assign(new Error("USER_BANNED_IN_CHANNEL"), { errorMessage: "USER_BANNED_IN_CHANNEL" }); },
+  };
+  store.addDirectPost({ chatId: 5, text: "A → B", loads: [{ phones: ["+998901234567"] }] });
+  const logs = await simulate({ clock, minutes: 5, sources: () => [], reader, store, probeAccount: null, shareAccount: "sarvar" });
+  assert.equal(tries, 3);
+  assert.ok(store.sharePausedUntil("sarvar") > clock.t + 23 * 3_600_000);
+  void logs;
+});

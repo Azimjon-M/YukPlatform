@@ -616,6 +616,15 @@ export async function runLive({
   let nextShareScanAt = -Infinity;
   // Telegram akkauntni «spam» deb cheklagan: davom etsa — butunlay bloklanadi. Bir sutka yozilmaydi va guruhga qo'shilmaydi
   const SHARE_SPAM = /PEER_FLOOD|USER_RESTRICTED|FROZEN/;
+  // Spam cheklovi guruhlarda PEER_FLOOD emas, USER_BANNED_IN_CHANNEL bo'lib ham keladi (2026-12-24 hodisasi: reklama paytida 8 ta
+  // guruh ketma-ket shunday dedi, @SpamBot — 3 kunlik cheklov). Bitta guruh — o'sha guruhning taqiqi; 10 daqiqada 3 xil guruh — akkaunt
+  const bannedIn = new Map(); // guruh → vaqt
+  const bannedEverywhere = (code, target) => {
+    if (!/USER_BANNED_IN_CHANNEL/.test(code)) return false;
+    bannedIn.set(target, now());
+    for (const [name, at] of bannedIn) if (now() - at > 10 * MINUTE) bannedIn.delete(name);
+    return bannedIn.size >= 3;
+  };
   async function shareStep() {
     if (!shareAccount || !reader.sendText || !store.nextShare || now() < pauseUntil) return;
     if (reader.chatInfo && now() >= nextShareScanAt) {
@@ -676,7 +685,7 @@ export async function runLive({
       } else if (seconds != null) {
         store.finishShare(job.id, { retryAfterSec: seconds, error: `Telegram chekladi: ${seconds} s` });
         handleFlood(error);
-      } else if (SHARE_SPAM.test(code)) {
+      } else if (SHARE_SPAM.test(code) || bannedEverywhere(code, job.target)) {
         store.finishShare(job.id, { error: code });
         const until = now() + DAY;
         store.pauseShares?.(shareAccount, until);
