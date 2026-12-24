@@ -71,10 +71,10 @@ export function createHourlyAdQueries(db, now) {
       retryAt = time + RETRY_MS;
       scannedAt = time;
       const targets = db
-        .prepare("SELECT name, COALESCE(title, (SELECT d.title FROM tg_dialogs d WHERE d.account = share_targets.account AND (lower('@' || d.username) = lower(name) OR d.peer_id = name) LIMIT 1)) AS title FROM share_targets WHERE account = ? AND hourly = 1 AND COALESCE(can_send, 1) = 1 AND lower(name) NOT IN (?, '@yuk_ekspert_chat') ORDER BY COALESCE(members, 0) DESC")
+        .prepare("SELECT name FROM share_targets WHERE account = ? AND hourly = 1 AND COALESCE(can_send, 1) = 1 AND lower(name) NOT IN (?, '@yuk_ekspert_chat') ORDER BY COALESCE(members, 0) DESC")
         .all(account, ownGroup())
-        .filter((r) => freightCheck(db)(r.name, r.title)) // begona guruhga hech qachon
-        .map((r) => r.name);
+        .map((r) => r.name)
+        .filter(freightCheck(db)); // filtrdan o'tmagan guruhga hech qachon
       if (!targets.length) return null;
       const posts = db.prepare("SELECT id, source, text, posted_at, shipper, media FROM posts ORDER BY id DESC LIMIT ?").all(SCAN_POSTS);
       const spread = new Map(); // matn → shu matn chiqqan guruhlar
@@ -121,7 +121,7 @@ export function createHourlyAdQueries(db, now) {
       const unknown = list.find((n) => n.toLowerCase() === ownGroup() || !dialogs.has(n.toLowerCase()));
       if (unknown) return { ok: false, unknown };
       const isFreight = freightCheck(db);
-      const foreign = list.find((n) => !isFreight(n, dialogs.get(n.toLowerCase()).title));
+      const foreign = list.find((n) => !isFreight(n));
       if (foreign) return { ok: false, foreign };
       const time = now();
       const gap = (json("share_settings").defaultGapMin ?? 1) * 60;

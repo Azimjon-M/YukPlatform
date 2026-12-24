@@ -287,6 +287,8 @@ test("soatlik e'lon boshqaruvi: sozlama, 5 soniya o'zgarmas, pauza, hozir yubori
   assert.equal((await send("POST", "/api/share/hourly/run", { account: "sh" })).body.hourly.searching, true);
   store.setTgDialogs("sh", ["guruh_a", "guruh_b"].map((u, i) => ({ id: `-1007${i}`, title: `Yuk ${u}`, username: u, type: "guruh", members: 5 })));
   assert.equal((await send("PUT", "/api/share/hourly/groups", { account: "sh", groups: ["@yoq_guruh"] })).status, 400);
+  assert.equal((await send("PUT", "/api/share/hourly/groups", { account: "sh", groups: ["@guruh_a"] })).status, 400, "filtrdan o'tmagan");
+  for (const n of ["@guruh_a", "@guruh_b"]) store.db.prepare("INSERT OR IGNORE INTO sources (name, enabled, created_at, check_state) VALUES (?, 1, 0, 'ok')").run(n);
   assert.equal((await send("PUT", "/api/share/hourly/groups", { account: "sh", groups: [] })).status, 400);
   assert.equal((await send("PUT", "/api/share/hourly/groups", { account: "sh", groups: ["@guruh_a", "@guruh_b"] })).status, 200);
   assert.equal((await send("PUT", "/api/share/hourly", { maxGroups: 1 })).status, 400, "tanlov maksimumdan ko'p");

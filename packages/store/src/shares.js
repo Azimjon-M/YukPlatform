@@ -11,7 +11,7 @@
 //                   akkaunt sessiyasi faqat o'sha jarayonda ochiq.
 // O'z e'lonimiz o'quvchi akkauntlar orqali qaytib yig'ilmasligi uchun: yuborgan akkauntning xabarlari o'qishda tashlanadi
 // (ownSenderIds → collector addMessage).
-import { PLAN_IDS, PLANS, formatContactPhone, isCargoTitle, isClosedSource, planRankOf, typedPhone, stripAdLinks } from "@yuk/shared";
+import { PLAN_IDS, PLANS, formatContactPhone, isClosedSource, planRankOf, typedPhone, stripAdLinks } from "@yuk/shared";
 import { OWNS_ACCOUNT_SQL } from "./tgAccounts.js";
 export const SHARES_SQL = `
 CREATE TABLE IF NOT EXISTS share_targets (
@@ -183,11 +183,12 @@ export function shareText(postText, { footer = true, bot = null, group = "", pho
   return lines.join("\n").slice(0, 3500);
 }
 
-// Yuk guruhimi: yuk manbamiz (yoqilgan) yoki nomi yuk tashishga oid. Notanishlar akkauntni begona guruhlarga ham qo'shib
-// qo'yadi (2026-12-24: mol bozori, metan zapravka, restoran ishi) — soatlik e'lon ularga ketmasin
+// Loyihadagi yuk guruhimi: Auto scan / qo'shish filtridan o'tgan (check_state ok) yoki boshqaruv markazidan qo'lda qo'shilgan
+// (NULL) va yoqilgan manba (2026-12-24, Azimjon: «faqat Auto scandagi aynan filterdan o'tgan guruhlar»). Notanishlar akkauntni
+// begona guruhlarga ham qo'shib qo'yadi (mol bozori, metan zapravka) — nomi «yuk» bo'lsa ham, filtrdan o'tmagani hisobga kirmaydi
 export const freightCheck = (db) => {
-  const source = db.prepare("SELECT 1 FROM sources WHERE lower(name) = lower(?) AND enabled = 1");
-  return (name, title) => source.get(name) != null || isCargoTitle(title);
+  const source = db.prepare("SELECT 1 FROM sources WHERE lower(name) = lower(?) AND enabled = 1 AND COALESCE(check_state, 'ok') = 'ok'");
+  return (name) => source.get(name) != null;
 };
 
 export function createShareQueries(db, now) {
@@ -430,8 +431,8 @@ export function createShareQueries(db, now) {
         targets.delete(name.toLowerCase());
         out.push({ account, ...blank, ...(saved ?? {}), name, closed: isClosedSource(name), title: r.title ?? saved?.title ?? null, members: r.members ?? saved?.members ?? null, member: true });
       }
-      for (const g of out) g.freight = isFreight(g.name, g.title);
-      for (const saved of targets.values()) out.push({ ...saved, freight: isFreight(saved.name, saved.title), member: false }); // akkaunt guruhdan chiqqan (yoki ro'yxat hali yangilanmagan)
+      for (const g of out) g.freight = isFreight(g.name);
+      for (const saved of targets.values()) out.push({ ...saved, freight: isFreight(saved.name), member: false }); // akkaunt guruhdan chiqqan (yoki ro'yxat hali yangilanmagan)
       return out.sort((a, b) => Number(b.enabled) - Number(a.enabled) || (b.members ?? 0) - (a.members ?? 0));
     },
 
