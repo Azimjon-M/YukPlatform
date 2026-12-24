@@ -8,11 +8,19 @@ import { Badge, Button } from "../ui.jsx";
 const PAGE = 5;
 const count = (ad, ...states) => ad.groups.filter((g) => states.includes(g.state)).length;
 
-export function HourlyHistory({ ads, busy, onCheck, onRemove }) {
+const KINDS = { soatlik: "🕐 soatlik e'lon", yuk: "📦 yuk beruvchining e'loni", boshqa: "boshqa xabar" };
+
+export function HourlyHistory({ ads, day, who, busy, onCheck, onRemove }) {
   const [limit, setLimit] = useState(PAGE);
   return (
     <details className="share-more" open>
-      <summary>🕘 Tarix: qaysi e'lon qayerga chiqdi ({ads.length})</summary>
+      <summary>🕘 Tarix: qaysi e'lon qaysi guruhga tarqatildi ({ads.length})</summary>
+      {day && (
+        <p className="small">
+          <b>{who}</b> oxirgi 24 soatda {day.groups} ta guruhga {day.messages} ta xabar yubordi
+          {day.lastAt ? `, oxirgisi ${formatDateTime(day.lastAt)}` : ""}. Unga yozganlar: <b>{day.people} kishi</b>.
+        </p>
+      )}
       {ads.length === 0 && <p className="muted small">Hali e'lon qo'yilmagan.</p>}
       {ads.slice(0, limit).map((ad) => {
         const standing = count(ad, "sent");
@@ -22,7 +30,7 @@ export function HourlyHistory({ ads, busy, onCheck, onRemove }) {
             <div>
               <b>{formatDateTime(ad.at)}</b>{" "}
               <span className="muted small">
-                · {ad.groups.length} ta guruhdan {count(ad, "sent", "gone", "removing", "removed")} tasiga yuborildi
+                · {KINDS[ad.kind]} · {ad.groups.length} ta guruhdan {count(ad, "sent", "gone", "removing", "removed")} tasiga yuborildi
                 {confirmed ? `, ${confirmed} tasida turgani tasdiqlandi` : ""}
                 {count(ad, "queued") ? `, ${count(ad, "queued")} tasi navbatda` : ""}
               </span>
@@ -37,7 +45,7 @@ export function HourlyHistory({ ads, busy, onCheck, onRemove }) {
               {ad.groups.map((g) => {
                 const st = sendStatus(g);
                 return (
-                  <li key={g.name}>
+                  <li key={`${g.name}:${g.messageId}`}>
                     <div>
                       <b>{g.title ?? g.name}</b> {g.title && g.name.startsWith("@") && <span className="muted small">{g.name}</span>}
                       <div>
@@ -46,7 +54,7 @@ export function HourlyHistory({ ads, busy, onCheck, onRemove }) {
                         </Badge>
                       </div>
                       <span className="muted small">
-                        {g.sentAt ? `Yuborildi: ${formatDateTime(g.sentAt)}` : ""}
+                        {g.sentAt ? `${who} tarqatdi: ${formatDateTime(g.sentAt)}` : ""}
                         {g.goneAt ? ` · o'chgani bilindi: ${formatDateTime(g.goneAt)}` : g.checkedAt ? ` · tekshirildi: ${formatDateTime(g.checkedAt)}` : ""}
                       </span>
                     </div>
@@ -66,9 +74,11 @@ export function HourlyHistory({ ads, busy, onCheck, onRemove }) {
                     🔎 Turibdimi, tekshirish
                   </Button>
                 )}
-                <Button disabled={busy} onClick={() => onRemove(ad)}>
-                  🗑 Guruhlardan olish
-                </Button>
+                {ad.kind === "soatlik" && (
+                  <Button disabled={busy} onClick={() => onRemove(ad)}>
+                    🗑 Guruhlardan olish
+                  </Button>
+                )}
               </div>
             )}
           </article>

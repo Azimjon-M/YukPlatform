@@ -836,3 +836,18 @@ test("soatlik e'lon tarixi: havola, turgani qayta so'raladi, guruh natijalari va
   assert.deepEqual([names.size, names.has("@yangi_1")], [4, true]);
   store.close();
 });
+
+test("tarqatish tarixi: yuk beruvchining e'loni ham, har guruhdagi xabar havolasi va yozganlar soni bilan", () => {
+  const { store, post, send } = shareSetup(2, { perDay: 100 });
+  const ad = post();
+  assert.equal(send().length, 2);
+  store.touchAgentContact(501);
+  store.touchAgentContact(501);
+  const view = store.hourlyAdView("s");
+  assert.deepEqual([view.day.messages, view.day.groups, view.day.people], [2, 2, 1]);
+  assert.deepEqual([view.ads.length, view.ads[0].id, view.ads[0].kind, view.ads[0].source], [1, ad, "yuk", null]);
+  assert.ok(view.ads[0].text && view.ads[0].groups.every((g) => g.state === "sent" && g.url.startsWith("https://t.me/guruh_")));
+  assert.equal(store.checkHourlyAd(ad), 2);
+  assert.equal(store.removeHourlyAd(ad), null, "yuk beruvchi e'loni bu tugma bilan o'chmaydi");
+  store.close();
+});

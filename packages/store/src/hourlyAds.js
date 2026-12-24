@@ -183,18 +183,24 @@ export function createHourlyAdQueries(db, now) {
       }
       const groups = db.prepare(
         `SELECT q.target, q.state, q.error, x.message_id, x.at, x.gone_at, x.gone_note, x.remove, x.checked_at, x.check_at, t.title
-           FROM share_queue q LEFT JOIN share_sends x ON x.queue_id = q.id LEFT JOIN share_targets t ON t.account = q.account AND t.name = q.target WHERE q.post_id = ? ORDER BY q.id`,
+           FROM share_queue q LEFT JOIN share_sends x ON x.queue_id = q.id LEFT JOIN share_targets t ON t.account = q.account AND t.name = q.target WHERE q.post_id = ? AND q.account = ? AND q.own = 0 ORDER BY q.id, x.id`,
       );
       const ads = db
-        .prepare("SELECT h.post_id, h.at, p.source, p.text, p.link FROM hourly_ads h LEFT JOIN posts p ON p.id = h.post_id ORDER BY h.at DESC LIMIT ?")
-        .all(limit)
+        .prepare(
+          // Akkaunt tarqatgan HAMMA e'lonlar: soatlik va yuk beruvchilarniki (own = 1 — egasining o'z akkauntidan, bu yerga kirmaydi)
+          `SELECT a.post_id, a.at, a.text, p.source, p.link, p.shipper, EXISTS (SELECT 1 FROM hourly_ads h WHERE h.post_id = a.post_id) AS hourly
+             FROM (SELECT post_id, MIN(created_at) AS at, text FROM share_queue WHERE account = ? AND own = 0 GROUP BY post_id ORDER BY at DESC LIMIT ?) a
+             LEFT JOIN posts p ON p.id = a.post_id ORDER BY a.at DESC`,
+        )
+        .all(account, limit)
         .map((h) => ({
           id: h.post_id,
           at: h.at,
-          source: h.source ?? null,
+          kind: h.hourly ? "soatlik" : h.shipper != null ? "yuk" : "boshqa",
+          source: h.shipper != null ? null : (h.source ?? null),
           text: h.text ?? null,
           link: h.link ?? null, // asl e'lon
-          groups: groups.all(h.post_id).map((g) => ({
+          groups: groups.all(h.post_id, account).map((g) => ({
             name: g.target,
             // sent | queued | failed | skipped | gone (guruh o'chirdi) | removing | removed (o'zimiz oldik)
             state: g.remove === 1 ? "removing" : g.remove === 2 ? "removed" : g.gone_at != null ? "gone" : g.state,
@@ -223,14 +229,17 @@ export function createHourlyAdQueries(db, now) {
         out.last = { state: r.gone_at != null ? "gone" : r.state, note: r.gone_note ?? r.error ?? null, at: r.at };
       }
       const scanning = db.prepare("SELECT name FROM share_targets WHERE account = ? AND rescan = 1").all(account).map((r) => r.name);
-      return { account, results, scanning, ownGroup: ownGroup(), settings: s, pausedUntil: paused > time ? paused : null, searching: wantedAt > 0 && time - wantedAt < RUN_NOW_MS, nextAt, ads };
+      // Oxirgi sutka: nechta xabar nechta guruhga ketdi va akkauntga necha kishi yozdi
+      const day = db.prepare("SELECT COUNT(*) AS messages, COUNT(DISTINCT x.target) AS groups, MAX(x.at) AS lastAt FROM share_sends x JOIN share_queue q ON q.id = x.queue_id WHERE x.account = ? AND q.own = 0 AND x.at > ?").get(account, time - DAY);
+      const people = db.prepare("SELECT COUNT(*) AS n FROM agent_contacts WHERE last_at > ?").get(time - DAY).n;
+      return { account, day: { ...day, people }, results, scanning, ownGroup: ownGroup(), settings: s, pausedUntil: paused > time ? paused : null, searching: wantedAt > 0 && time - wantedAt < RUN_NOW_MS, nextAt, ads };
     },
     // «Turibdimi»: shu e'lonning hamma xabarini Telegram'dan hozir so'rash (collector shareCheck) → nechta | null
     checkHourlyAd(postId) {
       const time = now();
-      if (!db.prepare("SELECT 1 FROM hourly_ads WHERE post_id = ?").get(postId)) return null;
+      if (!db.prepare("SELECT 1 FROM share_queue WHERE post_id = ? AND own = 0 LIMIT 1").get(postId)) return null;
       return db
-        .prepare("UPDATE share_sends SET check_at = ?, check_step = CASE WHEN at + ? > ? THEN -1 WHEN at + ? > ? THEN 0 WHEN at + ? > ? THEN 1 ELSE 2 END WHERE message_id IS NOT NULL AND gone_at IS NULL AND remove = 0 AND queue_id IN (SELECT id FROM share_queue WHERE post_id = ?)")
+        .prepare("UPDATE share_sends SET check_at = ?, check_step = CASE WHEN at + ? > ? THEN -1 WHEN at + ? > ? THEN 0 WHEN at + ? > ? THEN 1 ELSE 2 END WHERE message_id IS NOT NULL AND gone_at IS NULL AND remove = 0 AND queue_id IN (SELECT id FROM share_queue WHERE post_id = ? AND own = 0)")
         .run(time, ...SHARE_CHECKS_MS.flatMap((ms) => [ms, time]), postId).changes; // avtomatik tekshiruvlar jadvali o'z joyida qoladi
     },
     // Guruhlar cheklovini qayta tekshirish: tanlanganlar yoki akkaunt a'zo bo'lgan hammasi (collector 20 soniyada bittadan) → nechta

@@ -763,7 +763,7 @@ export function createApp({
   });
   api.post("/share/hourly/ads/:id/check", (req, res) => {
     const count = store.checkHourlyAd(Number(req.params.id));
-    if (count == null) throw httpError(404, "Bunday soatlik e'lon yo'q");
+    if (count == null) throw httpError(404, "Bunday e'lon yo'q");
     if (!count) throw httpError(409, "Bu e'londan guruhlarda turgan xabar yo'q");
     res.json(shareView());
   });

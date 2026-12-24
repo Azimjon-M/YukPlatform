@@ -129,6 +129,8 @@ export function HourlyAdCard({ hourly, who, shareOn, groups, onChange }) {
 
       <HourlyHistory
         ads={ads}
+        day={hourly.day}
+        who={who}
         busy={busy}
         onCheck={(ad) => run(() => post(`/api/share/hourly/ads/${ad.id}/check`), "Telegram'dan so'ralyapti — natija yarim daqiqada chiqadi")}
         onRemove={(ad) =>
