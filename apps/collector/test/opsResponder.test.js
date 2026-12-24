@@ -14,7 +14,7 @@ import { GUEST_LIMIT_TEXT, GUEST_PITCH, USER_DAILY, agySettingsFor, cleanAgentEn
 const OWNER = "1000";
 const HOUR = 3_600_000;
 
-function setup({ replies = [], transcribe = null, memberCheck = async () => ({ member: null, missing: [] }) } = {}) {
+function setup({ replies = [], transcribe = null, memberCheck = async () => ({ member: null, missing: [] }), guestWait = { quietMs: 0, maxMs: 0 } } = {}) {
   let time = Date.UTC(2026, 10, 27, 6);
   const store = openStore({ file: ":memory:", now: () => time });
   store.setPlanSettings({ prices: { pro: 50_000, max: 120_000 }, days: 30, payInfo: "Click: 8600 0000 0000 0001 (A. A.)", holdHours: 48 });
@@ -34,7 +34,7 @@ function setup({ replies = [], transcribe = null, memberCheck = async () => ({ m
     return { ok: true, text: typeof next === "function" ? next(options) : (next ?? "Javob."), sessionId: "s1" };
   };
   const dir = mkdtempSync(path.join(tmpdir(), "yuk-ops-"));
-  const responder = createResponder({ client, name: "t", ownerId: OWNER, opsDir: dir, root: dir, audit: async () => {}, store, receiptsDir: path.join(dir, "receipts"), run, now: () => time, memberCheck, transcribe });
+  const responder = createResponder({ client, name: "t", ownerId: OWNER, opsDir: dir, root: dir, audit: async () => {}, store, receiptsDir: path.join(dir, "receipts"), run, now: () => time, memberCheck, transcribe, guestWait });
   const say = (fromId, text, extra = {}) => responder.handle({ fromId: String(fromId), from: `@u${fromId}`, text, id: 1, bot: false, ...extra }, String(fromId));
   const settle = () => responder.idle(); // navbatlar bo'shaguncha (vaqtga bog'liq emas)
   return { store, responder, sent, files, prompts, say, settle, advance: (ms) => (time += ms), to: (id) => sent.filter(([peer]) => peer === String(id)).map(([, text]) => text) };
@@ -504,6 +504,15 @@ test("mehmon yozmang desa — taklif qo'shilmaydi; foydalanuvchimizga ham taklif
   await say(8, "Yuk bormi?");
   await settle();
   assert.deepEqual([to(78), to(8)], [["Uzr, boshqa yozmayman.", "Javob."], ["Javob."]]);
+});
+
+test("mehmon gapini bo'lib yozsa — hammasiga bitta javob, limitdan bitta", async () => {
+  const { prompts, say, settle, to } = setup({ guestWait: { quietMs: 40, maxMs: 400 } });
+  await Promise.all([say(79, "Assalomu aleykum"), say(79, "Yukiz bormi"), say(79, "Qancha")]);
+  await settle();
+  assert.deepEqual([prompts.length, to(79).length, prompts[0].prompt], [1, 1, "Assalomu aleykum\nYukiz bormi\nQancha"]);
+  for (let i = 0; i < 4; i++) { await say(79, "savol"); await settle(); }
+  assert.deepEqual([prompts.length, to(79).includes(GUEST_LIMIT_TEXT)], [5, false]);
 });
 
 test("guruhdagi murojaat: lichkaga taklif; bir odamga 12 soatda bir marta, guruhda daqiqada bitta; bot va begona guruh — jim", async () => {

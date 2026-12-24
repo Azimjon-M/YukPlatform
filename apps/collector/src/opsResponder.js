@@ -239,6 +239,10 @@ const FIX_DENY = [
 
 const STYLE = `Javobni o'zbek tilida (lotin), qisqa va Telegram uchun qulay yoz — markdown jadval va sarlavhalarsiz, oddiy matn.`;
 
+// Sarvarning gapirishi (2026-12-24, Azimjon: «aniq, kam gap va muloyimlik bo'lsin»)
+const TONE = `Ohang: aniq, kam gap, muloyim. Birinchi jumlada savolning javobi, keraksiz izoh va takrorsiz. Doim «siz» de; jinsi yoki yoshini
+taxmin qilma («aka», «opa» dema). Salom bersa — qisqa alik ol, bermagan bo'lsa ham bir marta salomlash yetadi.`;
+
 const ownerPrompt = (name, facts = "") => `Sen Azimjon (YukPlatform egasi) bilan Telegram orqali gaplashyapsan: u «${name}» operator akkauntiga yozdi,
 sen serverda Antigravity agent (\`agy -p\`) orqali ishga tushirilding. ${STYLE} Yakuniy javobing avtomatik unga yuboriladi — unga \`npm run ops -- send\`
 bilan alohida yozma. Bu suhbatda qo'ling faqat o'qish: kod o'zgartirish kerak bo'lsa — tiketlar orqali bo'ladi
@@ -271,6 +275,9 @@ const paidEnd = (user, plan) => (user?.next?.plan === plan ? user.next.until : u
 // (2026-12-24, Azimjon: «oddiy gaplashish bo'lsa 10 tagacha … loyiha bo'yicha yordam bo'lsa 3 ta va obunalarga qarab»)
 export const CHAT_DAILY = 10;
 export const GUEST_DAILY = 5;
+// Odamlar bitta gapni 2–4 xabarga bo'lib yozadi («Assalomu aleykum» / «yukiz bormi» / «Qancha») — oxirgisidan keyin shuncha
+// kutib, hammasiga bitta javob beriladi (jami maxMs dan oshmaydi)
+const GUEST_WAIT = { quietMs: 7_000, maxMs: 25_000 };
 const CHAT_MARK = "<<SUHBAT>>";
 const LIMIT_MARK = "<<LIMIT>>";
 const BOT_NAME = "Yuk_Ekspert_agent";
@@ -283,13 +290,14 @@ const NO_PITCH_MARK = "<<TAKLIFSIZ>>";
 
 // Mehmon: guruhdagi yuk e'lonini ko'rib yozgan. ctx: { pitch, ads: [{ at, stopped, text }], now }
 export const guestPrompt = (entry, ctx = {}) => `Sen Sarvarsan — «Yuk Ekspert» loyihasining sun'iy intellekt yordamchisi (Telegram akkaunting @YukExperti). ${STYLE}
+${TONE}
 Senga ${entry.from} yozdi. U hali botimizdan foydalanmaydi: odatda sening nomingdan guruhga chiqqan yuk e'lonini ko'rib yozgan haydovchi yoki yuk beruvchi.
 
 ${ctx.pitch
     ? `Javobing oxiriga tizim o'zi shu matnni qo'shadi: «${GUEST_PITCH}» — shuning uchun O'ZINGNI TANISHTIRMA va botga taklif qilma, faqat salomlash va savoliga javob ber.
 U yozmaslikni so'rasa yoki jahli chiqqan bo'lsa — javobing oxiriga ${NO_PITCH_MARK} qo'sh (u ko'rmaydi, taklif qo'shilmaydi).`
     : `Oldin tanishgansizlar, botga taklif ham aytilgan — ikkalasini ham takrorlama. Botni faqat o'zi so'rasa yoki savoliga javob shu bo'lsa ayt (@${BOT_NAME}).`}
-Maqsad: savoliga aniq javob ber, 1–4 jumla.
+Maqsad: savoliga aniq javob ber, 1–2 jumla (faqat bot qanday ishlashini so'rasa — 3 tagacha).
 
 Bot haqida (faqat shu faktlar, ortig'ini va'da qilma):
 - Haydovchi: yo'nalishi va mashinasini tanlaydi — ko'plab guruhlardagi mos yuklar raqami bilan o'ziga kelib turadi. Boshlash bepul.
@@ -313,6 +321,7 @@ export const receptionPrompt = (entry, ctx = {}) => {
   const free = plan === "free";
   return `Sen «Yuk Eksperti» botining (@Yuk_Ekspert_agent) yordam xizmatisan. Senga ${ctx.inApp ? "YukApp ilovasidagi shaxsiy chatdan" : "Telegram'da"} ${entry.from}
 (Telegram id ${entry.fromId}) yozdi — odatda haydovchi yoki yuk beruvchi. ${STYLE}
+${TONE}
 Uning obunasi: ${planLabel(plan)}${ctx.planUntil ? ` (${dayText(ctx.planUntil)} gacha)` : ""}.${ctx.gift ? ` Bu obuna uning asosiy obunasi USTIDA alohida turibdi (sovg'a yoki keyin olingan kattaroq obuna); ${ctx.paidPlan && ctx.paidPlan !== "free" ? `ostidagi obunasi: ${planLabel(ctx.paidPlan)}${ctx.paidUntil ? ` (${dayText(ctx.paidUntil)} gacha)` : " (muddatsiz)"} — ustidagisi tugagach shu davom etadi, kunlari hozir o'tmayapti` : "u tugagach Free'ga qaytadi"}.` : ""}${ctx.next && !ctx.gift ? ` Navbatda kutayotgan obunasi ham bor: ${planLabel(ctx.next.plan)}${ctx.next.until ? ` (${dayText(ctx.next.until)} gacha)` : ""} — hozirgisi tugagach o'zi boshlanadi.` : ""}
 Obunalar qoidasi: bir xil obuna ustma-ust olinsa muddati qo'shiladi; Pro va Max birga bo'lsa avval Max ishlaydi, Pro o'chmaydi va kunlari o'tmaydi — Max tugagach davom etadi (qo'lda tanlash yo'q, hammasi avtomatik).${ctx.openPayment ? ` Ko'rib chiqilayotgan to'lovi bor: #${ctx.openPayment.id} (${payLabel(ctx.openPayment)}).` : ""}${ctx.inApp ? "\nEslatma: bu suhbat ilova ichidagi matnli chatda bormoqda — to'lov cheki rasmini yuborish kerak bo'lsa Telegram'da @YukExperti ga yuborishini ayt." : ""}
 
@@ -640,7 +649,7 @@ function lane() {
 }
 
 // store — @yuk/store (obuna va to'lovlar; bo'lmasa — hamma Free limitida, to'lov qabul qilinmaydi); run — agent (testda almashtiriladi)
-export function createResponder({ client, name, ownerId, opsDir, root, audit, groups = null, transcribe = null, store = null, receiptsDir = null, run = runAgent, now = () => Date.now(), memberCheck = checkMembership }) {
+export function createResponder({ client, name, ownerId, opsDir, root, audit, groups = null, transcribe = null, store = null, receiptsDir = null, run = runAgent, now = () => Date.now(), memberCheck = checkMembership, guestWait = GUEST_WAIT }) {
   const owner = String(ownerId);
   const usersDir = path.join(opsDir, `${name}.users`);
   const ticketsFile = path.join(opsDir, `${name}.tickets.json`);
@@ -651,6 +660,7 @@ export function createResponder({ client, name, ownerId, opsDir, root, audit, gr
   const lastReceipt = new Map(); // fromId → { path, at } — chekdan keyin yozilgan matn ham o'sha chekka tegishli
   const peers = new Map(); // fromId → inputChat (javob qaytadigan joy)
   const daily = new Map(); // fromId → { day, count }
+  const guestPending = new Map(); // fromId → { texts, last, done } — hali javob boshlanmagan mehmon xabarlari
   let ownerPending = []; // egasi Claude ishlab turganda yozganlari — keyingi safar birga
 
   const readJson = async (file, fallback) => {
@@ -1291,6 +1301,22 @@ To'lov: ${settings.payInfo}` : ""}`,
     u.chat += 1;
   }
 
+  // Mehmonning ketma-ket xabarlari → bitta javob
+  function guestTurn(entry, plan) {
+    const wait = { texts: [textOf(entry)], last: Date.now() };
+    const start = wait.last;
+    guestPending.set(entry.fromId, wait);
+    wait.done = (async () => {
+      for (;;) {
+        const left = Math.min(wait.last + guestWait.quietMs, start + guestWait.maxMs) - Date.now();
+        if (left <= 0) break;
+        await new Promise((resolve) => setTimeout(resolve, left));
+      }
+      guestPending.delete(entry.fromId);
+      reception({ ...entry, text: wait.texts.join("\n") }, plan, { mode: "guest" });
+    })();
+  }
+
   // Ovozli xabar → matnli yozuv. Eshitib bo'lmasa — yozib yuborish so'raladi va null
   const hearing = new Map(); // fromId → hozir o'girilayotgan ovozli xabari
   async function listenTo(entry) {
@@ -1320,7 +1346,7 @@ To'lov: ${settings.payInfo}` : ""}`,
     },
     notices,
     // Hamma navbat bo'shaguncha kutadi (testlar)
-    idle: async () => { for (const l of Object.values(lanes)) await l.idle(); },
+    idle: async () => { await Promise.all([...guestPending.values()].map((w) => w.done)); for (const l of Object.values(lanes)) await l.idle(); },
     // entry — inbox yozuvi (receipt — saqlangan chek fayli); inputChat — javob qaytadigan joy
     async handle(entry, inputChat) {
       if (entry.bot) return;
@@ -1352,6 +1378,12 @@ To'lov: ${settings.payInfo}` : ""}`,
       const limit = USER_DAILY[plan] ?? USER_DAILY.free;
       const isUser = Boolean(user) && user.deletedAt == null;
       store?.touchAgentContact?.(entry.fromId, { user: isUser });
+      const pending = guestPending.get(entry.fromId);
+      if (pending && !entry.receipt && !entry.audio) {
+        pending.texts.push(textOf(entry));
+        pending.last = Date.now();
+        return;
+      }
       // Chek yuborgan mehmon ham odatdagi to'lov yo'lidan boradi
       const mode = entry.receipt ? "project" : takeTurn(entry.fromId, limit, Boolean(store) && !isUser);
       if (!mode) {
@@ -1361,7 +1393,13 @@ To'lov: ${settings.payInfo}` : ""}`,
         return;
       }
       const heard = await listenTo(entry);
-      if (heard) reception(heard, plan, { mode });
+      const joining = mode === "guest" ? guestPending.get(entry.fromId) : null;
+      if (heard && joining) { // tinglash paytida oldingi xabari kutishga tushib bo'lgan — o'shanga qo'shiladi
+        joining.texts.push(textOf(heard));
+        joining.last = Date.now();
+        usageOf(entry.fromId).guest -= 1;
+      } else if (heard && mode === "guest" && guestWait.quietMs > 0) guestTurn(heard, plan);
+      else if (heard) reception(heard, plan, { mode });
       else if (!entry.receipt) usageOf(entry.fromId)[mode] -= 1; // eshita olmadik — hisobga kirmaydi
     },
     // YukApp ichki chatidan Sarvarga (agent) kelgan xabar — shu reception yo'lidan javob yozadi
