@@ -53,12 +53,14 @@ export function createAgentContactQueries(db, now) {
     recentShareAds(limit = 8) {
       return db
         .prepare(
-          `SELECT s.created_at, s.stopped_at, (SELECT q.text FROM share_queue q WHERE q.post_id = s.post_id AND q.own = 0 LIMIT 1) AS text
-             FROM share_posts s WHERE s.created_at > ? AND s.mode != 'off' ORDER BY s.post_id DESC LIMIT ?`,
+          `SELECT s.created_at, s.stopped_at, 0 AS found, (SELECT q.text FROM share_queue q WHERE q.post_id = s.post_id AND q.own = 0 LIMIT 1) AS text
+             FROM share_posts s WHERE s.created_at > ? AND s.mode != 'off'
+           UNION ALL SELECT h.at, NULL, 1, (SELECT q.text FROM share_queue q WHERE q.post_id = h.post_id AND q.state = 'sent' LIMIT 1) FROM hourly_ads h WHERE h.at > ?
+           ORDER BY 1 DESC LIMIT ?`,
         )
-        .all(now() - DAY, limit)
+        .all(now() - DAY, now() - DAY, limit)
         .filter((r) => r.text)
-        .map((r) => ({ at: r.created_at, stopped: r.stopped_at != null, text: r.text }));
+        .map((r) => ({ at: r.created_at, stopped: r.stopped_at != null, found: r.found === 1, text: r.text }));
     },
   };
 }

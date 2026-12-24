@@ -15,6 +15,7 @@
 // Kim a'zo — har membershipMs (10 daq) da bitta so'rov bilan tekshiriladi.
 import { setTimeout as wait } from "node:timers/promises";
 import { extractPhones, fastLook } from "@yuk/parser";
+import { hourlyAdPhones } from "./hourlyAd.js";
 import { removalReason } from "./shareCheck.js";
 import { DEFAULT_DEDUPE_WINDOW_MS, telegramUsername } from "@yuk/shared";
 import { MAIN_TG_ACCOUNT, isBulkSource } from "@yuk/store";
@@ -665,6 +666,8 @@ export async function runLive({
       nextShareAt = now() + 2_000;
       return;
     }
+    const hourly = store.planHourlyAd?.(shareAccount, hourlyAdPhones);
+    if (hourly) log(`Soatlik e'lon: #${hourly.postId} (${hourly.source}) → ${hourly.groups} ta guruhga navbatga qo'yildi`);
     const job = store.nextShare(shareAccount);
     if (!job) return shareCheck();
     // pace() siz: yozishning o'z oralig'i bor; guruhlarni o'qish navbatini kutsa, 20 ta guruh 2 daqiqaga sig'maydi

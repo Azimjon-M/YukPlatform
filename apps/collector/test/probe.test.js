@@ -586,3 +586,10 @@ test("3 xil guruh ketma-ket «taqiqlangan» desa — akkauntning o'zi cheklangan
   assert.ok(store.sharePausedUntil("sarvar") > clock.t + 23 * 3_600_000);
   void logs;
 });
+
+test("soatlik e'longa yaraydigan matn: bitta aniq yuk, raqamli, havolasiz, yo'nalishi bizniki", async () => {
+  const { hourlyAdPhones } = await import("../src/hourlyAd.js");
+  const good = "Toshkentdan\n\nNavoiyga\n\n10 tonnali isuzi kerak.\n\n901234567";
+  assert.equal(hourlyAdPhones(good)?.length, 1);
+  for (const bad of [`${good}\nsayt.uz`, good.replace("901234567", ""), `${good}\nhttps://t.me/x`, `${good}\n@guruh`, "Toshkentdan Moskvaga 20 tonna yuk bor 901234567", "Salom 901234567"]) assert.equal(hourlyAdPhones(bad), null, bad);
+});

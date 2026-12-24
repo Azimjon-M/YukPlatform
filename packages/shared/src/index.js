@@ -4,6 +4,7 @@ export * from "./categories.js";
 export * from "./places.js";
 export * from "./match.js";
 export * from "./dedupe.js";
+export * from "./adLinks.js";
 export * from "./profile.js";
 export * from "./feed.js";
 export * from "./roles.js";

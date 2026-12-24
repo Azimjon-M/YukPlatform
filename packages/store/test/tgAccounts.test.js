@@ -265,7 +265,7 @@ test("tarqatish: har guruhga bir marta; guruhimiz havolasi; kunlik chegara; to'x
   const first = store.addDirectPost({ chatId: 5, text: "Toshkent → Samarqand · 5 t", loads: [{ fromCity: "Toshkent", toCity: "Samarqand", phones: ["+998900000001"] }] });
   now += 61_000;
   const a = store.nextShare(A);
-  assert.match(a.text, /👥 Guruhimiz — @Yuk_Ekspert_chat$/);
+  assert.doesNotMatch(a.text, /@/, "guruhga @ yoki havola ketmaydi (2026-12-24)");
   store.finishShare(a.id, { ok: true, messageId: 1 });
   now += 6_000;
   const b = store.nextShare(A);
@@ -705,5 +705,50 @@ test("Sarvarga yozganlar: begona keyin botga kirsa — sanaladi", () => {
   store.markAgentPitched(2);
   assert.deepEqual([store.agentPitchDue(2), store.agentPitchDue(3)], [false, true]);
   assert.deepEqual({ ...store.agentContactStats() }, { people: 3, guests: 2, pitched: 1, joined: 1 });
+  store.close();
+});
+
+test("soatlik e'lon (2026-12-24): egasi o'zi tarqatayotgan yangi e'lon, o'z matnida, turmagan guruhlarga; soatiga bitta; yuk beruvchiniki oldin; pauzada va o'chiqda — jim", () => {
+  const { clock, store, post, send } = shareSetup(5);
+  const at = (hour) => Date.UTC(2027, 0, 20, hour - 5, 1); // Toshkent vaqti
+  clock.t = at(10);
+  let n = 0;
+  const seen = (text, ...groups) => groups.map((g) => store.addPost({ source: g, messageId: ++n, text, postedAt: clock.t }));
+  const phonesOf = (text) => /tel (\d+)/.exec(text)?.slice(1) ?? null;
+  seen("yuk tel 901234501", "@guruh_0", "@x", "@y");
+  assert.equal(store.planHourlyAd("s", phonesOf), null, "yoqilmagan");
+  store.setHourlyAd({ enabled: true });
+  assert.equal(store.planHourlyAd("boshqa", phonesOf), null, "tarqatuvchi emas");
+  store.pauseShares("s", clock.t + 1);
+  assert.equal(store.planHourlyAd("s", phonesOf), null, "pauza");
+  store.setSetting("share_paused:s", "0");
+  const plan = store.planHourlyAd("s", phonesOf);
+  assert.deepEqual([plan.groups, store.planHourlyAd("s", phonesOf)], [4, null]);
+  const ad = post();
+  const first = send();
+  clock.t += 60_000; // bitta guruhga ikki xabar orasi
+  const order = [...first, ...send()].map((x) => Number(x.split(":")[0]));
+  assert.deepEqual([order.slice(0, 5).every((id) => id === ad), order.slice(5)], [true, Array(4).fill(plan.postId)]);
+  assert.deepEqual(store.recentShareAds().find((a) => a.found)?.text, "yuk tel 901234501");
+  // Keyingi soat: o'sha raqam sutkada qaytarilmaydi, bitta guruhdagi, eskirgan va raqamsiz e'lon olinmaydi
+  clock.t = at(11);
+  seen("yana tel 901234501", "@a", "@b", "@c");
+  seen("yakka tel 901234502", "@a");
+  seen("raqamsiz", "@a", "@b", "@c");
+  assert.equal(store.planHourlyAd("s", phonesOf), null);
+  seen("eski tel 901234503", "@a", "@b", "@c");
+  clock.t += 5 * 60_000;
+  assert.equal(store.planHourlyAd("s", phonesOf), null);
+  seen("yangi tel 901234504", "@a", "@b", "@c");
+  clock.t += 61_000;
+  assert.equal(store.planHourlyAd("s", phonesOf).groups, 5);
+  store.setHourlyAd({ enabled: false });
+  assert.equal(store.nextShare("s"), null, "o'chirilsa navbatdagisi ham ketmaydi");
+  const { ads, sent, failed, gone } = store.hourlyAdStats();
+  assert.deepEqual([ads, sent, failed, gone], [2, 4, 0, 0]);
+  store.setHourlyAd({ enabled: true });
+  clock.t = at(23);
+  seen("kech tel 901234505", "@a", "@b", "@c");
+  assert.equal(store.planHourlyAd("s", phonesOf), null, "23 dan keyin yo'q");
   store.close();
 });

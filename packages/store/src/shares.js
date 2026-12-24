@@ -11,7 +11,7 @@
 //                   akkaunt sessiyasi faqat o'sha jarayonda ochiq.
 // O'z e'lonimiz o'quvchi akkauntlar orqali qaytib yig'ilmasligi uchun: yuborgan akkauntning xabarlari o'qishda tashlanadi
 // (ownSenderIds → collector addMessage).
-import { PLAN_IDS, PLANS, formatContactPhone, isClosedSource, planRankOf, typedPhone } from "@yuk/shared";
+import { PLAN_IDS, PLANS, formatContactPhone, isClosedSource, planRankOf, typedPhone, stripAdLinks } from "@yuk/shared";
 import { OWNS_ACCOUNT_SQL } from "./tgAccounts.js";
 export const SHARES_SQL = `
 CREATE TABLE IF NOT EXISTS share_targets (
@@ -568,7 +568,8 @@ export function createShareQueries(db, now) {
         db.prepare("UPDATE share_queue SET state = 'skipped', error = ? WHERE id = ?").run(NO_PHONE_SHARE, row.id);
         row = pick();
       }
-      return row ? { id: row.id, target: row.target, text: row.text, postId: row.post_id } : null;
+      // @username va havolasiz: guruhlar reklama deb bloklaydi (egasining o'z akkaunti — o'z ixtiyorida)
+      return row ? { id: row.id, target: row.target, text: ours ? stripAdLinks(row.text) : row.text, postId: row.post_id } : null;
     },
 
     // Yuborish natijasi. ok — ketdi; retryAfterSec — Telegram «kuting» dedi (navbatda qoladi); forbid — bu guruhga yozib
