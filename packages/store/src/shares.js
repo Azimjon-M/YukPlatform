@@ -410,10 +410,10 @@ export function createShareQueries(db, now) {
              FROM share_targets t WHERE t.account = ?`,
           )
           .all(since, account)
-          .map((r) => [r.name.toLowerCase(), { ...targetRow(r), sentDay: r.sent_day, queued: r.queued }]),
+          .map((r) => [r.name.toLowerCase(), { ...targetRow(r), hourly: r.hourly === 1, sentDay: r.sent_day, queued: r.queued }]),
       );
       const out = [];
-      const blank = { enabled: false, minPlan: "free", gapSec: settings().defaultGapMin * 60, slowSec: null, canSend: null, note: null, scannedAt: null, lastSentAt: null, waitUntil: null, sentDay: 0, queued: 0 };
+      const blank = { enabled: false, hourly: false, minPlan: "free", gapSec: settings().defaultGapMin * 60, slowSec: null, canSend: null, note: null, scannedAt: null, lastSentAt: null, waitUntil: null, sentDay: 0, queued: 0 };
       for (const r of db.prepare("SELECT peer_id, title, username, members FROM tg_dialogs WHERE account = ? AND type = 'guruh' ORDER BY members DESC, title").all(account)) {
         const name = r.username ? `@${r.username}` : r.peer_id;
         const saved = targets.get(name.toLowerCase());
@@ -556,7 +556,7 @@ export function createShareQueries(db, now) {
       if (db.prepare("SELECT COUNT(*) AS n FROM share_sends WHERE account = ? AND at > ?").get(account, time - DAY).n >= (ours ? s.perDay : OWN_SHARE.perDay)) return null;
       const next = db.prepare(
           `SELECT q.id, q.target, q.text, q.post_id FROM share_queue q JOIN share_targets t ON t.account = q.account AND t.name = q.target
-            WHERE q.account = ? AND q.state = 'queued' AND q.due_at <= ? AND (q.own = 1 OR (? = 1 AND t.enabled = 1)) AND COALESCE(t.can_send, 1) = 1
+            WHERE q.account = ? AND q.state = 'queued' AND q.due_at <= ? AND (q.own = 1 OR (? = 1 AND (t.enabled = 1 OR (t.hourly = 1 AND q.post_id IN (SELECT post_id FROM hourly_ads))))) AND COALESCE(t.can_send, 1) = 1
               AND COALESCE(t.wait_until, 0) <= ?
               AND COALESCE(t.last_sent_at, 0) + ${EFFECTIVE_GAP} <= ?
             ORDER BY q.sent_count, q.priority DESC, q.created_at DESC, q.id ASC LIMIT 1`,
@@ -714,9 +714,9 @@ export function createShareQueries(db, now) {
       db.prepare("UPDATE share_sends SET check_at = NULL, gone_at = ?, gone_note = ? WHERE id = ?").run(now(), reason, id);
       db.prepare("UPDATE share_targets SET gone_count = gone_count + 1, note = ? WHERE account = ? AND name = ?").run(reason ?? "xabar guruhdan o'chirildi", row.account, row.target);
       const target = getTarget(row.account, row.target);
-      const disabled = target?.enabled === 1 && (reason != null || target.gone_count >= GONE_LIMIT);
+      const disabled = (target?.enabled === 1 || target?.hourly === 1) && (reason != null || target.gone_count >= GONE_LIMIT);
       if (disabled) {
-        db.prepare("UPDATE share_targets SET enabled = 0 WHERE account = ? AND name = ?").run(row.account, row.target);
+        db.prepare("UPDATE share_targets SET enabled = 0, hourly = 0 WHERE account = ? AND name = ?").run(row.account, row.target);
         db.prepare("UPDATE share_queue SET state = 'skipped', error = ? WHERE account = ? AND target = ? AND state = 'queued'").run(reason ?? "guruh xabarlarni o'chiryapti", row.account, row.target);
       }
       return { disabled };
@@ -765,7 +765,7 @@ export function createShareQueries(db, now) {
       if (!uses(account)) return null;
       return (
         db
-          .prepare("SELECT name FROM share_targets WHERE account = ? AND enabled = 1 AND (rescan = 1 OR scanned_at IS NULL OR scanned_at < ?) ORDER BY rescan DESC, COALESCE(scanned_at, 0) LIMIT 1")
+          .prepare("SELECT name FROM share_targets WHERE account = ? AND (enabled = 1 OR hourly = 1) AND (rescan = 1 OR scanned_at IS NULL OR scanned_at < ?) ORDER BY rescan DESC, COALESCE(scanned_at, 0) LIMIT 1")
           .get(account, now() - DAY)?.name ?? null
       );
     },

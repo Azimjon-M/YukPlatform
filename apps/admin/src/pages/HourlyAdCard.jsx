@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { del, post, put } from "../api.js";
 import { formatDateTime } from "../format.js";
+import { HourlyGroups } from "./HourlyGroups.jsx";
 import { Badge, Button, Card, ConfirmDialog, Toggle, useToast } from "../ui.jsx";
 
 const STATES = {
@@ -18,7 +19,7 @@ const FIELDS = [
   ["everyHours", "Necha soatda bir marta", "Har safar bitta e'lon", "soat", 1, 24],
   ["fromHour", "Boshlanish", "Toshkent vaqti", ":00 dan", 0, 23],
   ["toHour", "Tugash", "Shu soatdan keyin yangi e'lon qo'yilmaydi", ":00 gacha", 1, 24],
-  ["maxGroups", "Bitta e'lon nechta guruhga", "Eng katta guruhdan boshlab. Guruhlar ro'yxati pastdagi «📣 Tarqatish» bo'limida", "ta guruh", 1, 50],
+  ["maxGroups", "Ko'pi bilan nechta guruh", "Pastdagi ro'yxatdan shuncha yoki kamroq guruh tanlaysiz", "ta guruh", 1, 50],
   ["minGroups", "Egasi o'zi nechta guruhga qo'ygan bo'lsin", "Kam bo'lsa — olinmaydi: egasi keng tarqatishni xohlagani ko'rinsin", "ta guruh", 1, 20],
 ];
 const ERRORS = { USER_BANNED_IN_CHANNEL: "taqiqlagan", CHAT_WRITE_FORBIDDEN: "yozish yopiq" };
@@ -43,7 +44,8 @@ export function HourlyAdCard({ hourly, who, shareOn, groups, onChange }) {
       setAsk(null);
     }
   };
-  const ready = groups.filter((g) => g.canSend !== false).length;
+  const chosen = groups.filter((g) => g.hourly);
+  const ready = chosen.filter((g) => g.canSend !== false).length;
   const status = !shareOn
     ? "Pastdagi umumiy tarqatish o'chiq — e'lon chiqmaydi"
     : searching && !pausedUntil
@@ -58,7 +60,7 @@ export function HourlyAdCard({ hourly, who, shareOn, groups, onChange }) {
         <div className="share-main">
           <b>{s.enabled ? "✅ Yoqilgan" : "⏸ O'chiq"}</b>
           <div className="muted small">
-            {status} · {who} · {ready} ta guruh tayyor
+            {status} · {who} · {chosen.length} ta guruh tanlangan{ready < chosen.length ? `, ${chosen.length - ready} tasiga hozir yozib bo'lmaydi` : ""}
           </div>
         </div>
       </div>
@@ -125,6 +127,14 @@ export function HourlyAdCard({ hourly, who, shareOn, groups, onChange }) {
           </div>
         </form>
       </details>
+
+      <HourlyGroups
+        key={chosen.map((g) => g.name).join()}
+        groups={groups.filter((g) => g.member !== false && g.name.toLowerCase() !== hourly.ownGroup)}
+        max={s.maxGroups}
+        busy={busy}
+        onSave={(names) => run(() => put("/api/share/hourly/groups", { account, groups: names }), `${names.length} ta guruh saqlandi`)}
+      />
 
       <details className="share-more" open>
         <summary>🕘 Qo'yilgan e'lonlar ({ads.length})</summary>

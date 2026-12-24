@@ -321,7 +321,7 @@ export function ShareCard() {
   const hint = `${s.enabled ? "yoqilgan" : "o'chiq"} · ${used.length} ta akkaunt · ${groups} ta guruh`;
   return (
     <>
-    {data.hourly && main && <HourlyAdCard key={JSON.stringify(data.hourly.settings)} hourly={data.hourly} who={who(main)} shareOn={s.enabled} groups={(main.groups ?? []).filter((g) => g.enabled)} onChange={update} />}
+    {data.hourly && main && <HourlyAdCard key={JSON.stringify(data.hourly.settings)} hourly={data.hourly} who={who(main)} shareOn={s.enabled} groups={main.groups ?? []} onChange={update} />}
     <Card title="📣 E'lonlarni guruhlarga tarqatish" collapsible hint={hint}>
       <MasterSwitch settings={s} summary={`${used.length} ta akkauntdan ${groups} ta guruhga yuboriladi`} onSaved={update} />
 

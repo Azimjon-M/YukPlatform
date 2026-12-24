@@ -285,6 +285,13 @@ test("soatlik e'lon boshqaruvi: sozlama, 5 soniya o'zgarmas, pauza, hozir yubori
   assert.equal((await send("POST", "/api/share/pause", { account: "sh", hours: 0 })).body.hourly.pausedUntil, null);
   assert.equal((await send("POST", "/api/share/hourly/run", { account: "yoq" })).status, 400);
   assert.equal((await send("POST", "/api/share/hourly/run", { account: "sh" })).body.hourly.searching, true);
+  store.setTgDialogs("sh", ["guruh_a", "guruh_b"].map((u, i) => ({ id: `-1007${i}`, title: u, username: u, type: "guruh", members: 5 })));
+  assert.equal((await send("PUT", "/api/share/hourly/groups", { account: "sh", groups: ["@yoq_guruh"] })).status, 400);
+  assert.equal((await send("PUT", "/api/share/hourly/groups", { account: "sh", groups: [] })).status, 400);
+  assert.equal((await send("PUT", "/api/share/hourly/groups", { account: "sh", groups: ["@guruh_a", "@guruh_b"] })).status, 200);
+  assert.equal((await send("PUT", "/api/share/hourly", { maxGroups: 1 })).status, 400, "tanlov maksimumdan ko'p");
+  const chosen = await send("PUT", "/api/share/hourly/groups", { account: "sh", groups: ["@guruh_a"] });
+  assert.deepEqual(chosen.body.accounts.find((a) => a.name === "sh").groups.filter((g) => g.hourly).map((g) => g.name), ["@guruh_a"]);
   store.addPost({ source: "@manba", messageId: 77, text: "Toshkentdan Buxoroga 20 tonna 901234567", postedAt: Date.now() });
   const plan = store.planHourlyAd("sh", () => ["+998901234567"]);
   const job = store.nextShare("sh");

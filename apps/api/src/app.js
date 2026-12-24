@@ -738,7 +738,17 @@ export function createApp({
   });
   // «🕐 Soatlik e'lon»: sozlama, hozir yuborish, pauza, bitta e'lonni guruhlardan olish
   api.put("/share/hourly", (req, res) => {
+    const used = store.shareSettings().accounts[0];
+    const picked = used ? store.hourlyGroupCount(used) : 0;
+    const max = Number(req.body?.maxGroups);
+    if (max >= 1 && picked > max) throw httpError(400, `Hozir ${picked} ta guruh tanlangan — avval tanlovni ${max} tagacha kamaytiring`);
     if (!store.setHourlyAd(req.body ?? {})) throw httpError(400, "Boshlanish soati tugash soatidan oldin bo'lsin");
+    res.json(shareView());
+  });
+  api.put("/share/hourly/groups", (req, res) => {
+    const result = store.setHourlyGroups(shareAccount(req), req.body?.groups);
+    if (result.unknown) throw httpError(400, `${result.unknown} — akkaunt bu guruhga a'zo emas yoki bu o'z guruhimiz`);
+    if (!result.ok) throw httpError(400, `1 dan ${result.max} tagacha guruh tanlang`);
     res.json(shareView());
   });
   api.post("/share/hourly/run", (req, res) => {

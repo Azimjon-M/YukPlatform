@@ -15,6 +15,12 @@ const RETRY_MS = MINUTE; // mos e'lon topilmasa — shu soat ichida yana qaralad
 
 export function createHourlyAdQueries(db, now) {
   db.exec("CREATE TABLE IF NOT EXISTS hourly_ads (post_id INTEGER PRIMARY KEY, at INTEGER NOT NULL, phones TEXT NOT NULL)");
+  // hourly = 1 — soatlik e'lon uchun tanlangan guruh (yuk beruvchilar e'loni ro'yxatidan — enabled — mustaqil). Birinchi marta: hozirgilari
+  if (!db.prepare("PRAGMA table_info(share_targets)").all().some((c) => c.name === "hourly")) {
+    db.exec("ALTER TABLE share_targets ADD COLUMN hourly INTEGER NOT NULL DEFAULT 0");
+    db.exec("UPDATE share_targets SET hourly = 1 WHERE enabled = 1");
+  }
+  const ownGroup = () => String(json("group_topics").chat ?? "@Yuk_Ekspert_chat").toLowerCase();
   const get = (key) => db.prepare("SELECT value FROM settings WHERE key = ?").get(key)?.value ?? null;
   const set = (key, value) => db.prepare("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value").run(key, String(value));
   const json = (key) => {
@@ -59,10 +65,9 @@ export function createHourlyAdQueries(db, now) {
       if (time < Number(get(`share_paused:${account}`) ?? 0)) return null;
       retryAt = time + RETRY_MS;
       scannedAt = time;
-      const own = String(json("group_topics").chat ?? "@Yuk_Ekspert_chat").toLowerCase();
       const targets = db
-        .prepare("SELECT name FROM share_targets WHERE account = ? AND enabled = 1 AND COALESCE(can_send, 1) = 1 AND name LIKE '@%' AND lower(name) NOT IN (?, '@yuk_ekspert_chat') ORDER BY COALESCE(members, 0) DESC")
-        .all(account, own)
+        .prepare("SELECT name FROM share_targets WHERE account = ? AND hourly = 1 AND COALESCE(can_send, 1) = 1 AND lower(name) NOT IN (?, '@yuk_ekspert_chat') ORDER BY COALESCE(members, 0) DESC")
+        .all(account, ownGroup())
         .map((r) => r.name);
       if (!targets.length) return null;
       const posts = db.prepare("SELECT id, source, text, posted_at, shipper, media FROM posts ORDER BY id DESC LIMIT ?").all(SCAN_POSTS);
@@ -73,6 +78,7 @@ export function createHourlyAdQueries(db, now) {
       }
       const used = new Set(db.prepare("SELECT phones FROM hourly_ads WHERE at > ?").all(time - DAY).flatMap((r) => JSON.parse(r.phones)));
       const banned = db.prepare("SELECT 1 FROM bans WHERE kind = 'phone' AND value = ?");
+      let best = null; // tanlangan guruhlarning eng ko'pida hali yo'q e'lon; teng bo'lsa — yangirog'i
       for (const p of posts.sort((a, b) => b.posted_at - a.posted_at)) {
         if (time - p.posted_at > FRESH_MS) break;
         const where = spread.get(p.text);
@@ -80,7 +86,11 @@ export function createHourlyAdQueries(db, now) {
         const phones = phonesOf(p.text);
         if (!phones?.length || phones.some((x) => used.has(x) || banned.get(x))) continue;
         const to = targets.filter((t) => !where.has(t.toLowerCase())).slice(0, s.maxGroups);
-        if (!to.length) continue;
+        if (to.length > (best?.to.length ?? 0)) best = { p, to, phones };
+        if (best?.to.length === Math.min(targets.length, s.maxGroups)) break;
+      }
+      if (best) {
+        const { p, to, phones } = best;
         const insert = db.prepare("INSERT OR IGNORE INTO share_queue (post_id, account, target, text, due_at, created_at, times, priority, own) VALUES (?, ?, ?, ?, ?, ?, 1, -1, 0)");
         db.prepare("INSERT OR IGNORE INTO hourly_ads (post_id, at, phones) VALUES (?, ?, ?)").run(p.id, time, JSON.stringify(phones));
         set("hourly_ad_last", slot);
@@ -91,6 +101,46 @@ export function createHourlyAdQueries(db, now) {
       }
       return null;
     },
+    // Soatlik e'lon guruhlari: names — to'liq yangi tanlov (akkaunt a'zo guruhlardan). → { ok, count } | { ok: false, max | unknown }
+    setHourlyGroups(account, names) {
+      const list = [...new Map((Array.isArray(names) ? names : []).map((n) => [String(n).trim().toLowerCase(), String(n).trim()])).values()];
+      const max = settings().maxGroups;
+      if (!list.length || list.length > max) return { ok: false, max };
+      const dialogs = new Map(
+        db
+          .prepare("SELECT peer_id, username, title, members FROM tg_dialogs WHERE account = ? AND type = 'guruh'")
+          .all(account)
+          .map((d) => [(d.username ? `@${d.username}` : String(d.peer_id)).toLowerCase(), d]),
+      );
+      const unknown = list.find((n) => n.toLowerCase() === ownGroup() || !dialogs.has(n.toLowerCase()));
+      if (unknown) return { ok: false, unknown };
+      const time = now();
+      const gap = (json("share_settings").defaultGapMin ?? 1) * 60;
+      const find = db.prepare("SELECT name, hourly FROM share_targets WHERE account = ? AND lower(name) = lower(?)");
+      db.exec("SAVEPOINT hourly_groups");
+      try {
+        const keep = new Set(list.map((n) => n.toLowerCase()));
+        for (const r of db.prepare("SELECT name FROM share_targets WHERE account = ? AND hourly = 1").all(account)) {
+          if (keep.has(r.name.toLowerCase())) continue;
+          db.prepare("UPDATE share_targets SET hourly = 0 WHERE account = ? AND name = ?").run(account, r.name);
+          db.prepare("UPDATE share_queue SET state = 'skipped', error = 'tanlovdan olindi' WHERE account = ? AND target = ? AND state = 'queued' AND post_id IN (SELECT post_id FROM hourly_ads)").run(account, r.name);
+        }
+        for (const picked of list) {
+          const d = dialogs.get(picked.toLowerCase());
+          const name = d.username ? `@${d.username}` : String(d.peer_id); // Telegram'dagi asl yozilishi
+          const row = find.get(account, name);
+          // Yangi tanlangan guruhni collector tekshiradi: yozsa bo'ladimi, sekin rejim (rescan)
+          if (!row) db.prepare("INSERT INTO share_targets (account, name, title, enabled, min_plan, gap_s, added_at, members, rescan, hourly) VALUES (?, ?, ?, 0, 'free', ?, ?, ?, 1, 1)").run(account, name, d.title ?? null, gap, time, d.members ?? null);
+          else if (row.hourly !== 1) db.prepare("UPDATE share_targets SET hourly = 1, rescan = 1, gone_count = 0 WHERE account = ? AND name = ?").run(account, row.name);
+        }
+        db.exec("RELEASE hourly_groups");
+      } catch (error) {
+        db.exec("ROLLBACK TO hourly_groups; RELEASE hourly_groups");
+        throw error;
+      }
+      return { ok: true, count: list.length };
+    },
+    hourlyGroupCount: (account) => db.prepare("SELECT COUNT(*) AS n FROM share_targets WHERE account = ? AND hourly = 1").get(account).n,
     // Boshqaruv markazi: jadvalni kutmay bitta e'lon. → { ok } | { ok: false, pausedUntil } | { ok: false, off: true }
     runHourlyAdNow(account) {
       const time = now();
@@ -146,7 +196,7 @@ export function createHourlyAdQueries(db, now) {
             messageId: g.message_id ?? null,
           })),
         }));
-      return { account, settings: s, pausedUntil: paused > time ? paused : null, searching: wantedAt > 0 && time - wantedAt < RUN_NOW_MS, nextAt, ads };
+      return { account, ownGroup: ownGroup(), settings: s, pausedUntil: paused > time ? paused : null, searching: wantedAt > 0 && time - wantedAt < RUN_NOW_MS, nextAt, ads };
     },
     // Qo'lda pauza / davom ettirish (himoya ham shu joyga yozadi). until null — davom
     setSharePause(account, until = null) {
