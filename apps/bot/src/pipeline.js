@@ -131,7 +131,9 @@ export async function handleParsed(post, result, deps) {
   const keys = loadKeys(loads, { truck: post.shipper != null });
   const fresh = [];
   loads.forEach((load, i) => {
-    if (store.hasRecentLoad(keys[i], windowMs, kind)) return;
+    // Yuk beruvchining o'z e'loni takror deb rad etilmaydi (2026-12-24): bir xil 2 ta ish — 2 ta e'lon, guruhdan olingan
+    // e'lonni o'zi tarqatsa ham o'tadi. Sur'ati yuborishda cheklangan (store sameAdWait). Guruh e'lonlari — avvalgidek
+    if (post.shipper != null ? store.hasPostLoad(post.id, keys[i]) : store.hasRecentLoad(keys[i], windowMs, kind)) return;
     fresh.push({ id: store.addLoad({ postId: post.id, key: keys[i], load, kind }), load });
   });
 
@@ -152,7 +154,9 @@ export async function handleParsed(post, result, deps) {
     // Kanal faqat yuklar uchun (va faqat CHANNEL_LOADS=1 bo'lsa — bot.js publish)
     const channelMessageId = kind === "yuk" && !closed ? ((await deps.publish?.(load, post)) ?? null) : null;
     let count = 0;
+    const got = post.shipper != null ? new Set(store.groupLoadReceivers(loadKeys([load])[0], 60 * 60_000)) : null;
     for (const user of users) {
+      if (got?.has(user.chatId)) continue; // shu yukni oxirgi 1 soatda guruh e'lonidan olgan
       if (kind === "yuk" && deps.sortingOff && post.shipper == null) break;
       // Yukni ilovada haydovchining o'zi bergan bo'lishi mumkin (ilovada rol yo'q, 2026-11-25) — o'ziga qaytib kelmasin
       if (post.shipper != null && user.chatId === post.shipper) continue;

@@ -196,7 +196,7 @@ test("e'lonlarni tarqatish (2026-12-05): akkaunt va guruh tugmalari, navbat, gur
   store.saveShareScan(A, "@katta_guruh", { title: "Katta guruh", slowSec: 1800, canSend: true });
   store.saveShareScan(A, CLOSED, { canSend: true });
 
-  const post1 = store.addDirectPost({ chatId: 5, text: "Toshkent → Samarqand · 5 t · +998900000001", loads: [{ phones: ["+998900000001"] }] });
+  const post1 = store.addDirectPost({ chatId: 5, text: "Toshkent → Samarqand · 5 t · +998900000001", loads: [{ fromCity: "Toshkent", toCity: "Samarqand", phones: ["+998900000001"] }] });
   assert.equal(store.shareHistory().length, 2, "bir guruh ikki akkauntda yoqilgan — baribir bir marta");
   assert.equal(store.nextShare(A), null, "3 daqiqa o'tmagan");
   now += 181_000;
@@ -211,9 +211,9 @@ test("e'lonlarni tarqatish (2026-12-05): akkaunt va guruh tugmalari, navbat, gur
   store.finishShare(second.id, { ok: true, messageId: 11 });
 
   // Yana ikki e'lon: sekin rejimli guruh (30 daqiqa) tashlab ketiladi, 1 daqiqalik guruh — eng yangisini oladi
-  store.addDirectPost({ chatId: 5, text: "Andijon → Toshkent · 3 t", loads: [{ phones: ["+998900000001"] }] });
+  store.addDirectPost({ chatId: 5, text: "Andijon → Toshkent · 3 t", loads: [{ fromCity: "Andijon", toCity: "Toshkent", phones: ["+998900000001"] }] });
   now += 30_000;
-  const post3 = store.addDirectPost({ chatId: 5, text: "Buxoro → Navoiy · 8 t", loads: [{ phones: ["+998900000001"] }] });
+  const post3 = store.addDirectPost({ chatId: 5, text: "Buxoro → Navoiy · 8 t", loads: [{ fromCity: "Buxoro", toCity: "Navoiy", phones: ["+998900000001"] }] });
   now += 181_000;
   const third = store.nextShare(A);
   assert.deepEqual([third.target, third.postId], [CLOSED, post3.id], "oralig'i o'tgan guruhga, eng yangi e'lon");
@@ -230,7 +230,7 @@ test("e'lonlarni tarqatish (2026-12-05): akkaunt va guruh tugmalari, navbat, gur
   assert.equal(closed.canSend, false);
   assert.equal(closed.queued, 0);
   // 2-bosqich: guruh o'chirildi — navbatdagisi bekor; akkaunt o'chirildi — undan yuborilmaydi
-  store.addDirectPost({ chatId: 5, text: "Nukus → Urganch · 2 t", loads: [{ phones: ["+998900000001"] }] });
+  store.addDirectPost({ chatId: 5, text: "Nukus → Urganch · 2 t", loads: [{ fromCity: "Nukus", toCity: "Urganch", phones: ["+998900000001"] }] });
   store.saveShareTarget(A, "@katta_guruh", { enabled: false });
   assert.equal(store.shareGroups(A).find((g) => g.name === "@katta_guruh").queued, 0);
   store.setShareAccount(A, false);
@@ -262,7 +262,7 @@ test("tarqatish: har guruhga bir marta; guruhimiz havolasi; kunlik chegara; to'x
     store.saveShareScan(A, name, { canSend: true });
   }
   assert.equal(store.shareActive(), true);
-  const first = store.addDirectPost({ chatId: 5, text: "Toshkent → Samarqand · 5 t", loads: [{ phones: ["+998900000001"] }] });
+  const first = store.addDirectPost({ chatId: 5, text: "Toshkent → Samarqand · 5 t", loads: [{ fromCity: "Toshkent", toCity: "Samarqand", phones: ["+998900000001"] }] });
   now += 61_000;
   const a = store.nextShare(A);
   assert.match(a.text, /👥 Guruhimiz — @Yuk_Ekspert_chat$/);
@@ -276,7 +276,7 @@ test("tarqatish: har guruhga bir marta; guruhimiz havolasi; kunlik chegara; to'x
   assert.equal(store.nextShare(A), null);
   assert.deepEqual(store.shareHistory().map((h) => [h.state, h.sentCount, h.times]), [["sent", 1, 1], ["sent", 1, 1]]);
   // kunlik chegara (3 ta yuborish): ikkinchi e'londan faqat bittasi ketadi
-  const second = store.addDirectPost({ chatId: 5, text: "Buxoro → Navoiy · 8 t", loads: [{ phones: ["+998900000001"] }] });
+  const second = store.addDirectPost({ chatId: 5, text: "Buxoro → Navoiy · 8 t", loads: [{ fromCity: "Buxoro", toCity: "Navoiy", phones: ["+998900000001"] }] });
   now += 61_000;
   const c = store.nextShare(A);
   store.finishShare(c.id, { ok: true, messageId: 3 });
@@ -320,12 +320,12 @@ test("tarqatish: guruh cheklovi (sekin rejim) — 10 daqiqagacha kutadi, uzunroq
     }
     return out;
   };
-  const p1 = store.addDirectPost({ chatId: 5, text: "Toshkent → Samarqand · 5 t", loads: [{ phones: ["+998900000001"] }] }).id;
+  const p1 = store.addDirectPost({ chatId: 5, text: "Toshkent → Samarqand · 5 t", loads: [{ fromCity: "Toshkent", toCity: "Samarqand", phones: ["+998900000001"] }] }).id;
   now += 61_000;
   assert.deepEqual(sendAll().sort(), [`${p1}→@sekin_guruh`, `${p1}→@tez_guruh`]);
   // 10 daqiqadan keyin yangi e'lon: tez guruhga darhol, sekin guruh esa hali cheklovda
   now += 10 * 60_000;
-  const p2 = store.addDirectPost({ chatId: 5, text: "Andijon → Toshkent · 3 t", loads: [{ phones: ["+998900000001"] }] }).id;
+  const p2 = store.addDirectPost({ chatId: 5, text: "Andijon → Toshkent · 3 t", loads: [{ fromCity: "Andijon", toCity: "Toshkent", phones: ["+998900000001"] }] }).id;
   now += 61_000;
   assert.deepEqual(sendAll(), [`${p2}→@tez_guruh`]);
   // Cheklov yana 45 daqiqadan keyin tugaydi — e'lon u paytga eskiradi: kutilmaydi
@@ -333,13 +333,13 @@ test("tarqatish: guruh cheklovi (sekin rejim) — 10 daqiqagacha kutadi, uzunroq
   assert.deepEqual([slow.state, slow.error], ["skipped", "sekin rejim — bu safar tashlab ketildi"]);
   // Cheklov tugashiga 5 daqiqa qolganda berilgan e'lon — kutadi va chiqadi
   now += 43 * 60_000;
-  const p4 = store.addDirectPost({ chatId: 5, text: "Navoiy → Buxoro · 3 t", loads: [{ phones: ["+998900000001"] }] }).id;
+  const p4 = store.addDirectPost({ chatId: 5, text: "Navoiy → Buxoro · 3 t", loads: [{ fromCity: "Navoiy", toCity: "Buxoro", phones: ["+998900000001"] }] }).id;
   now += 61_000;
   assert.deepEqual(sendAll(), [`${p4}→@tez_guruh`]);
   now += 6 * 60_000;
   assert.deepEqual(sendAll(), [`${p4}→@sekin_guruh`]);
   // Telegram baribir «yana 30 s kuting» desa — navbatda qoladi va keyin ketadi
-  const p3 = store.addDirectPost({ chatId: 5, text: "Buxoro → Navoiy · 8 t", loads: [{ phones: ["+998900000001"] }] }).id;
+  const p3 = store.addDirectPost({ chatId: 5, text: "Buxoro → Navoiy · 8 t", loads: [{ fromCity: "Buxoro", toCity: "Navoiy", phones: ["+998900000001"] }] }).id;
   now += 61_000;
   const tez = store.nextShare(A);
   store.finishShare(tez.id, { retryAfterSec: 30, error: "sekin rejim: 30 s kutish" });
@@ -376,12 +376,12 @@ test("obuna ta'siri tarqatishga: Free 2 daq va faqat free guruh, Pro 30 s va pro
   assert.equal(store.sharePlanOptions("max").canSelect, true);
 
   // 1. Free: faqat 1 ta guruh (freeMaxTargets=1) va 120 s kechikish
-  const freePost = store.addDirectPost({ chatId: 10, text: "A → B · free", loads: [{ phones: ["+998900000001"] }] });
+  const freePost = store.addDirectPost({ chatId: 10, text: "A → B · free", loads: [{ fromCity: "A", toCity: "B", phones: ["+998900000001"] }] });
   assert.equal(freePost.shareQueued, 1);
   assert.equal(store.nextShare(A), null, "Free uchun 120 s kutiladi");
 
   // 2. Max darhol (0 s) va faqat tanlangan guruhga (-100222)
-  const maxPost = store.addDirectPost({ chatId: 30, text: "A → B · max", loads: [{ phones: ["+998900000001"] }], targets: ["-100222"] });
+  const maxPost = store.addDirectPost({ chatId: 30, text: "A → B · max", loads: [{ fromCity: "A", toCity: "B", phones: ["+998900000001"] }], targets: ["-100222"] });
   assert.equal(maxPost.shareQueued, 1);
   const immediate = store.nextShare(A);
   assert.deepEqual([immediate.postId, immediate.target], [maxPost.id, "-100222"]);
@@ -389,8 +389,8 @@ test("obuna ta'siri tarqatishga: Free 2 daq va faqat free guruh, Pro 30 s va pro
 
   // 3. Bir vaqtda Pro va Free tayyor bo'lsa — Pro birinchi ketadi (ustuvorlik)
   now += 150_000;
-  const freeEarly = store.addDirectPost({ chatId: 10, text: "A → B · free2", loads: [{ phones: ["+998900000001"] }] });
-  const proPost = store.addDirectPost({ chatId: 20, text: "A → B · pro", loads: [{ phones: ["+998900000001"] }] });
+  const freeEarly = store.addDirectPost({ chatId: 10, text: "A → B · free2", loads: [{ fromCity: "A", toCity: "B", phones: ["+998900000001"] }] });
+  const proPost = store.addDirectPost({ chatId: 20, text: "A → B · pro", loads: [{ fromCity: "A", toCity: "B", phones: ["+998900000001"] }] });
   assert.equal(proPost.shareQueued, 2);
   now += 125_000;
   const first = store.nextShare(A);
@@ -446,7 +446,7 @@ test("yuk beruvchi tanlovi: saqlangan guruhlar bo'yicha ketadi; o'z akkauntidan 
   assert.equal(view.eligibleCount, 4);
   assert.deepEqual(store.setSharePrefs(11, { own: true, ownTargets: ["-1005550001"] }, "free").own.selected, [], "begona akkaunt guruhi");
 
-  const { id, shareQueued } = store.addDirectPost({ chatId: 10, text: "Toshkent → Samarqand · 5 t · +998901112233", loads: [{ phones: ["+998900000001"] }] });
+  const { id, shareQueued } = store.addDirectPost({ chatId: 10, text: "Toshkent → Samarqand · 5 t · +998901112233", loads: [{ fromCity: "Toshkent", toCity: "Samarqand", phones: ["+998900000001"] }] });
   assert.equal(shareQueued, 4);
   const ours = store.nextShare(A);
   assert.equal(ours.target, "@pub_uch");
@@ -474,21 +474,21 @@ test("yuk beruvchi tanlovi: saqlangan guruhlar bo'yicha ketadi; o'z akkauntidan 
   const owner = store.setSharePrefs(777, { targets: [], own: true, ownTargets: ["-1007770001", "@pub_bir"] }, "free");
   assert.deepEqual([owner.own.linked, owner.own.selected], [true, ["-1007770001"]]);
   now += 10 * 60_000;
-  assert.equal(store.addDirectPost({ chatId: 777, text: "Termiz → Denov · 1 t · +998901112233", loads: [{ phones: ["+998900000001"] }] }).shareQueued, 1);
+  assert.equal(store.addDirectPost({ chatId: 777, text: "Termiz → Denov · 1 t · +998901112233", loads: [{ fromCity: "Termiz", toCity: "Denov", phones: ["+998900000001"] }] }).shareQueued, 1);
   assert.equal(store.nextShare(A).target, "-1007770001");
   store.finishShare(store.nextShare(A).id, { ok: true, messageId: 9 });
 
   // Rozilik olib tashlansa — keyingi e'lon faqat bizning akkauntdan
   store.setSharePrefs(10, { own: false }, "free");
   now += 10 * 60_000;
-  assert.equal(store.addDirectPost({ chatId: 10, text: "Buxoro → Navoiy · 3 t · +998901112233", loads: [{ phones: ["+998900000001"] }] }).shareQueued, 1);
+  assert.equal(store.addDirectPost({ chatId: 10, text: "Buxoro → Navoiy · 3 t · +998901112233", loads: [{ fromCity: "Buxoro", toCity: "Navoiy", phones: ["+998900000001"] }] }).shareQueued, 1);
   // «Hammasi»ga qaytarish
   assert.equal(store.setSharePrefs(10, { targets: null }, "free").selected, null);
   // Bosh sozlamada o'chirilsa — o'z akkauntidan yuborilmaydi
   store.setSharePrefs(10, { own: true, ownTargets: ["-1005550005"] }, "free");
   store.setShareSettings({ own: false });
   assert.equal(store.sharePlanOptions("free", 10).own.enabled, false);
-  assert.equal(store.addDirectPost({ chatId: 10, text: "Jizzax → Guliston · 2 t · +998901112233", loads: [{ phones: ["+998900000001"] }] }).shareQueued, 2);
+  assert.equal(store.addDirectPost({ chatId: 10, text: "Jizzax → Guliston · 2 t · +998901112233", loads: [{ fromCity: "Jizzax", toCity: "Guliston", phones: ["+998900000001"] }] }).shareQueued, 2);
   store.close();
 });
 
@@ -562,7 +562,8 @@ function shareSetup(count = 4, settings = {}) {
     store.saveShareTarget("s", `@guruh_${i}`, { enabled: true });
     store.saveShareScan("s", `@guruh_${i}`, { canSend: true, members: 1000 - i });
   }
-  const post = () => store.addDirectPost({ chatId: 5, text: "A → B · 5 t", loads: [{ phones: ["+998901234567"] }] }).id;
+  let trip = 0; // har e'lon — boshqa yuk (bir xillarining o'z testi bor)
+  const post = () => store.addDirectPost({ chatId: 5, text: "A → B · 5 t", loads: [{ fromCity: "A", toCity: `B${++trip}`, phones: ["+998901234567"] }] }).id;
   let messageId = 0;
   const send = (max = Infinity) => {
     const out = [];
@@ -607,7 +608,7 @@ test("tarqatish 2026-12-24: 20 guruh 5 s oraliqda, kattasidan boshlab; to'xtatil
   card = store.shareCards(second)[0];
   assert.deepEqual([card.groups, card.queued, card.stopped, card.gone], [0, 19, false, 0], "sanoq boshidan");
   assert.equal(send().length, 19);
-  assert.deepEqual(store.sharedLoads(third).loads, [{ phones: ["+998901234567"] }]);
+  assert.deepEqual(store.sharedLoads(third).loads, [{ fromCity: "A", toCity: "B3", phones: ["+998901234567"] }]);
   clock.t += 25 * 3_600_000;
   assert.equal(store.repeatShare(second, 5).reason, "old");
   // Takror yuk (bot directDone): qayta tarqatib bo'lmaydi
@@ -660,5 +661,34 @@ test("tarqatish: Telegram spam cheklovi bazada saqlanadi — muddati tugaguncha 
   clock.t += 3_600_001;
   post();
   assert.equal(send().length, 2);
+  store.close();
+});
+
+test("bir xil e'lon (2026-12-24): 1 daqiqada 2 tagacha; guruhlarga 5 daqiqa oraliq bilan, 10 daqiqadan uzog'i chiqmaydi", () => {
+  const { clock, store, send } = shareSetup(2);
+  const LOAD = { fromCity: "Andijon", toCity: "Toshkent", weightT: 20, truckClass: "fura", phones: ["+998901234567"] };
+  const post = (load = LOAD) => store.addDirectPost({ chatId: 5, text: "A → B", loads: [load] }).id;
+  const a = post();
+  clock.t += 20_000;
+  assert.equal(store.sameAdWait(5, [LOAD]), 0);
+  const b = post();
+  assert.equal(store.sameAdWait(5, [LOAD]), 40_000, "3-si — birinchisidan 60 s o'tgach");
+  assert.equal(store.sameAdWait(5, [{ ...LOAD, truckClass: "isuzu" }]), 0, "boshqa mashina — boshqa yuk");
+  assert.equal(store.sameAdWait(6, [LOAD]), 0, "boshqa odam");
+  clock.t += 40_001;
+  assert.equal(store.sameAdWait(5, [LOAD]), 0);
+  const c = post();
+  const d = post();
+  const other = post({ ...LOAD, toCity: "Buxoro" });
+  assert.deepEqual([a, b, c, d, other].map((id) => store.shareStatus(id).queued), [2, 2, 2, 0, 2], "4-si 14 daqiqa kutardi — guruhga chiqmaydi");
+  assert.equal(store.shareCards(d)[0].issues.length, 2);
+  // Boshqa yuk kutmaydi; bir xillari 5 daqiqadan keyin
+  assert.deepEqual([...new Set(send().map((x) => Number(x.split(":")[0])))], [other], "eng yangisi birinchi");
+  clock.t += 61_000; // guruhning o'z oralig'i
+  assert.deepEqual([...new Set(send().map((x) => Number(x.split(":")[0])))], [a]);
+  clock.t += 5 * 60_000;
+  assert.deepEqual([...new Set(send().map((x) => Number(x.split(":")[0])))], [b]);
+  clock.t += 5 * 60_000;
+  assert.deepEqual([...new Set(send().map((x) => Number(x.split(":")[0])))], [c]);
   store.close();
 });

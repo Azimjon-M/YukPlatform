@@ -37,6 +37,12 @@ export function loadKeys(loads, { truck = false } = {}) {
   });
 }
 
+// Yuk beruvchining O'Z e'loni (2026-12-24, Azimjon: «2 ta bir xil ishga 2 ta e'lon bersam 1 taga aylanmasin … 1 daqiqada
+// faqat 2 ta bir xil e'lon»): takror deb rad etilmaydi, faqat sur'ati cheklanadi. Kalitda mashina turi ham bor
+export const SAME_AD = { limit: 2, windowMs: 60_000 };
+export const adKey = (loads) => (loads ?? []).map((load) => `${loadKey(load)}|${load.truckClass ?? ""}`).sort().join(" & ");
+export const sameAdText = (waitMs) => `Bir xil e'lon 1 daqiqada ${SAME_AD.limit} tagacha — ${Math.max(1, Math.ceil(waitMs / 1000))} soniyadan keyin yuboring`;
+
 // Xotirada ishlaydigan takror tekshiruvchi. Keyinroq kalitlar bazada saqlanadi, qoida esa shu.
 export function createDeduper({ windowMs = DEFAULT_DEDUPE_WINDOW_MS, now = () => Date.now() } = {}) {
   const seenAt = new Map(); // kalit → birinchi ko'rilgan vaqt

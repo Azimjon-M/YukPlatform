@@ -2154,3 +2154,14 @@ test("tarqatish tugmalari: [⛔ To'xtatish] — qolgan guruhlar bekor, [🔁 Qay
   await press(`yb:again:${id}`);
   assert.match(calls.findLast((c) => c.method === "answerCallbackQuery").payload.text, /15 daqiqadan keyin/);
 });
+
+test("yuk beruvchi: bir xil e'lon 1 daqiqada 2 tagacha — 3-sida qancha kutish aytiladi, qoralama qoladi", async () => {
+  const { store, calls, message, press } = shipperSetup({ ok: true, postType: "yuk_bor", loads: [{ ...LOAD, phones: ["+998900000001"] }], by: "rules" });
+  for (let i = 0; i < 3; i++) {
+    await message(PRIVATE, "Andijondan Toshkentga 20 tonna un, tent fura kerak. 90 000 00 01");
+    await press("yb:send");
+  }
+  assert.equal(store.shipperPosts(42).length, 2);
+  assert.match(calls.findLast((c) => c.method === "answerCallbackQuery").payload.text, /1 daqiqada 2 tagacha — \d+ soniyadan keyin/);
+  assert.ok(store.loadDraft(42), "qoralama saqlanadi");
+});

@@ -104,6 +104,7 @@ import {
   routeInScope,
   sameArea,
   sanitizeProfileFor,
+  sameAdText,
   sanitizeShipperLoad,
   shipperLoadForm,
   shipperLoadText,
@@ -1252,6 +1253,8 @@ export function createPublicApp({ store, env = process.env, sessions, calls = nu
     const { load, error, field } = sanitizeShipperLoad(req.body?.load, { scope });
     if (error) return res.status(400).json({ error, field: field ?? null });
     const targets = canSelectShareTargets(req.driver) && Array.isArray(req.body?.targets) ? req.body.targets : null;
+    const waitMs = store.sameAdWait(chatId, [load]);
+    if (waitMs > 0) throw httpError(429, sameAdText(waitMs), "limit");
     const { id, shareQueued = 0 } = store.addDirectPost({
       chatId,
       text: shipperLoadText(load),
@@ -1382,6 +1385,7 @@ export function createPublicApp({ store, env = process.env, sessions, calls = nu
       const sent = chat.send(chatId, req.driver, { sender: telegramUsername(req.driver.username), targets });
       if (sent.ok) say(chatId, CHAT_TEXT.sending, { postId: sent.id, cards: view.cards });
       else if (sent.reason === "limit") say(chatId, shipperLimitText(planOf(req.driver)));
+      else if (sent.reason === "same") said(chatId, { ...view, text: sent.text });
       else said(chatId, view);
     } else said(chatId, view);
     res.json({ messages: chatView(chatId, store.chatMessages(chatId, 100)).filter((m) => m.id >= me.id), ...quota(req.driver) });
@@ -1392,6 +1396,7 @@ export function createPublicApp({ store, env = process.env, sessions, calls = nu
     const sent = chat.send(chatId, req.driver, { sender: telegramUsername(req.driver.username), targets });
     if (!sent.ok) {
       if (sent.reason === "limit") throw httpError(429, shipperLimitText(planOf(req.driver)), "limit");
+      if (sent.reason === "same") throw httpError(429, sent.text, "limit");
       if (sent.reason === "phone") throw httpError(409, "Avval raqamni yozing", "phone");
       throw httpError(409, CHAT_TEXT.stale, "stale");
     }

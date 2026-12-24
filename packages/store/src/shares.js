@@ -111,6 +111,8 @@ export const OWN_SHARE = {
 export const SHARE_WAIT_MAX_MS = 10 * MINUTE;
 // «🔁 Qayta tarqatish» — bitta e'lon uchun eng ko'pi shuncha vaqtda bir marta, e'lon berilganidan bir sutkagacha
 export const SHARE_AGAIN_MS = 15 * MINUTE;
+// Yuk beruvchining bir xil ikki e'loni bitta guruhga shuncha oraliq bilan yoziladi (yonma-yon bir xil xabar — spam)
+export const SAME_AD_GAP_MS = 5 * MINUTE;
 // Yozilgan xabar guruhda turibdimi (admin boti o'chirmadimi) — yuborilganidan shuncha keyin qaraladi
 export const SHARE_CHECKS_MS = [20_000, MINUTE, 10 * MINUTE];
 // Sababi noma'lum o'chirish ketma-ket shuncha marta bo'lsa — guruh ro'yxatdan chiqariladi (sababi aniq bo'lsa — darhol)
@@ -203,6 +205,7 @@ export function createShareQueries(db, now) {
   // Botdagi holat xabari («12/20 guruh», to'xtatish / qayta tarqatish): started_at — oxirgi tarqatish boshlangani
   const postCols = db.prepare("PRAGMA table_info(share_posts)").all().map((c) => c.name);
   if (!postCols.includes("card_id")) db.exec("ALTER TABLE share_posts ADD COLUMN started_at INTEGER; ALTER TABLE share_posts ADD COLUMN card_id INTEGER; ALTER TABLE share_posts ADD COLUMN card_done INTEGER NOT NULL DEFAULT 0");
+  if (!postCols.includes("ad_key")) db.exec("ALTER TABLE share_posts ADD COLUMN ad_key TEXT"); // @yuk/shared adKey: bir xil e'lonlar
   const setting = (key) => db.prepare("SELECT value FROM settings WHERE key = ?").get(key)?.value ?? null;
   const settings = () => {
     try {
@@ -350,6 +353,20 @@ export function createShareQueries(db, now) {
     const c = db.prepare("SELECT COALESCE(SUM(x.check_at IS NOT NULL), 0) AS checking, COALESCE(SUM(x.gone_at IS NOT NULL), 0) AS gone, COALESCE(SUM(x.check_at IS NULL AND x.gone_at IS NULL AND x.check_step > 0), 0) AS alive FROM share_sends x JOIN share_queue q ON q.id = x.queue_id WHERE q.post_id = ? AND x.at >= ?").get(id, since);
     return { postId: id, chatId: post.chat_id, mode: post.mode, stopped: post.stopped_at != null, sent: q.sent, groups: q.groups, queued: q.queued, total: q.total, dueAt: q.due ?? null, startedAt: since, checking: c.checking, gone: c.gone, alive: c.alive };
   };
+  // Shu guruhga e'lon qachon yozilsin: egasining bir xil e'loni yaqinda yozilgan (yoki navbatda) bo'lsa — undan 5 daqiqa
+  // keyin. 10 daqiqadan uzoq kutish kerak bo'lsa — null (bu guruhga chiqmaydi: e'lon u paytga eskiradi)
+  const SAME_AD_ERROR = "bir xil e'lonlar ko'p — bu guruhga chiqmadi";
+  const spacedDue = (postId, chatId, key, target, dueAt) => {
+    if (!key || chatId == null) return dueAt;
+    const last = db
+      .prepare(
+        `SELECT MAX(q.due_at) AS at FROM share_posts p JOIN share_queue q ON q.post_id = p.post_id
+          WHERE p.chat_id = ? AND p.ad_key = ? AND p.post_id != ? AND q.target = ? AND q.state IN ('queued', 'sent')`,
+      )
+      .get(Number(chatId), key, postId, target).at;
+    const due = Math.max(dueAt, (last ?? -Infinity) + SAME_AD_GAP_MS);
+    return due - dueAt > SHARE_WAIT_MAX_MS ? null : due;
+  };
   const postOf = (postId, chatId) => {
     const post = db.prepare("SELECT * FROM share_posts WHERE post_id = ?").get(postId);
     return !post || (chatId != null && post.chat_id !== Number(chatId)) ? null : post;
@@ -490,7 +507,7 @@ export function createShareQueries(db, now) {
     // foydalanuvchining o'zi a'zo guruhlarga (roziligi bo'lsa) — uning bog'lagan akkauntidan, havolalarsiz oddiy matn bilan
     // (guruh adminlari reklama havolasi uchun odamni chiqarib yuboradi). Har guruhga BIR MARTA. → nechta qo'yildi
     // phones — e'lonning raqamlari (loads[].phones); raqamsiz e'lon tashqi guruhlarga chiqmaydi (0)
-    enqueueShare(postId, postText, { chatId = null, plan = "free", targets = null, phones = [] } = {}) {
+    enqueueShare(postId, postText, { chatId = null, plan = "free", targets = null, phones = [], adKey = null } = {}) {
       const s = settings();
       if (!s.enabled) return 0;
       const norm = PLAN_IDS.includes(plan) ? plan : "free";
@@ -505,15 +522,20 @@ export function createShareQueries(db, now) {
         console.error(`Tarqatish: e'lon #${postId} — ${NO_PHONE_SHARE}`);
         return 0;
       }
-      if (chatId != null) db.prepare("INSERT OR IGNORE INTO share_posts (post_id, chat_id, mode, created_at, started_at) VALUES (?, ?, 'once', ?, ?)").run(postId, chatId, now(), now());
+      if (chatId != null) db.prepare("INSERT OR IGNORE INTO share_posts (post_id, chat_id, mode, created_at, started_at, ad_key) VALUES (?, ?, 'once', ?, ?, ?)").run(postId, chatId, now(), now(), adKey);
       const dueAt = now() + planDelay(s, norm) * 1000;
-      const insert = db.prepare("INSERT OR IGNORE INTO share_queue (post_id, account, target, text, due_at, created_at, times, priority, own) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)");
+      const insert = db.prepare("INSERT OR IGNORE INTO share_queue (post_id, account, target, text, due_at, created_at, times, priority, own, state, error) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)");
       let count = 0;
-      for (const t of ours) count += insert.run(postId, t.account, t.name, text, dueAt, now(), rank, 0).changes;
+      const add = (t, body, own) => {
+        const due = spacedDue(postId, chatId, adKey, t.name, dueAt);
+        const { changes } = insert.run(postId, t.account, t.name, body, due ?? dueAt, now(), rank, own, due == null ? "skipped" : "queued", due == null ? SAME_AD_ERROR : null);
+        if (due != null) count += changes;
+      };
+      for (const t of ours) add(t, text, 0);
       for (const t of p.ownPicked) {
         // Guruh holati (kutish, yozib bo'lmasligi) shu jadvalda saqlanadi; enabled = 0 — bizning ro'yxatga kirmaydi
         db.prepare("INSERT OR IGNORE INTO share_targets (account, name, title, enabled, gap_s, rescan, added_at) VALUES (?, ?, ?, 0, ?, 0, ?)").run(t.account, t.name, t.title, OWN_SHARE.groupGapSec, now());
-        count += insert.run(postId, t.account, t.name, plain, dueAt, now(), rank, 1).changes;
+        add(t, plain, 1);
       }
       return count;
     },
@@ -623,7 +645,7 @@ export function createShareQueries(db, now) {
       if (!s.enabled) return { ok: false, reason: "off" };
       const ownOn = s.own && prefsOf(post.chat_id).own;
       const rows = db
-        .prepare("SELECT q.id, q.account, q.own, q.priority, t.enabled, t.can_send FROM share_queue q LEFT JOIN share_targets t ON t.account = q.account AND t.name = q.target WHERE q.post_id = ?")
+        .prepare("SELECT q.id, q.account, q.target, q.own, q.priority, t.enabled, t.can_send FROM share_queue q LEFT JOIN share_targets t ON t.account = q.account AND t.name = q.target WHERE q.post_id = ?")
         .all(postId)
         .map((r) => ({ ...r, usable: r.can_send !== 0 && (r.own ? ownOn : r.enabled === 1 && s.accounts.includes(r.account) && time >= pausedUntil(r.account)) }));
       const queued = rows.filter((r) => r.usable).length;
@@ -631,7 +653,9 @@ export function createShareQueries(db, now) {
       db.exec("SAVEPOINT share_repeat");
       try {
         for (const r of rows) {
-          db.prepare("UPDATE share_queue SET state = ?, error = ?, sent_count = 0, created_at = ?, due_at = ? WHERE id = ?").run(r.usable ? "queued" : "skipped", r.usable ? null : "guruh ro'yxatdan chiqqan", time, time + planDelay(s, PLAN_IDS[r.priority] ?? "free") * 1000, r.id);
+          const base = time + planDelay(s, PLAN_IDS[r.priority] ?? "free") * 1000;
+          const due = r.usable ? spacedDue(postId, post.chat_id, post.ad_key, r.target, base) : null;
+          db.prepare("UPDATE share_queue SET state = ?, error = ?, sent_count = 0, created_at = ?, due_at = ? WHERE id = ?").run(due != null ? "queued" : "skipped", due != null ? null : r.usable ? SAME_AD_ERROR : "guruh ro'yxatdan chiqqan", time, due ?? base, r.id);
         }
         db.prepare("UPDATE share_posts SET started_at = ?, stopped_at = NULL, card_done = 0 WHERE post_id = ?").run(time, postId);
         db.exec("RELEASE share_repeat");

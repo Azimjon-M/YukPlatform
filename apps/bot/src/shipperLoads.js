@@ -11,7 +11,7 @@
 // Chegara: 24 soatda SHIPPER_LOAD_LIMIT ta e'lon (Azimjon: «Darhol, kunlik limit bilan»; spam — boshqaruv markazidan blok).
 import { InlineKeyboard } from "grammy";
 import { extractPhones, parseByRules } from "@yuk/parser";
-import { AI_TRUCK_CLASSES, fillTruck, formatContactPhone, hasRoute, loadNeedsText, missingLoadParts, placeText, planOf, readLoadText, routeInScope, scopeCountries, shipperDailyLimit, shipperLimitText } from "@yuk/shared";
+import { AI_TRUCK_CLASSES, fillTruck, formatContactPhone, hasRoute, loadNeedsText, missingLoadParts, placeText, planOf, readLoadText, routeInScope, sameAdText, scopeCountries, shipperDailyLimit, shipperLimitText } from "@yuk/shared";
 import { escapeHtml, formatLoad } from "./format.js";
 import { MENU } from "./menu.js";
 
@@ -214,13 +214,15 @@ export function createLoadDesk({ store, parse, scope, now = Date.now, limit = nu
       return show(chatId, withPhones(draft, [phone]), user);
     },
 
-    // «✅ Yuborish». → { ok: true, id, loads } | { ok: false, reason: "stale" | "phone" | "limit" }
+    // «✅ Yuborish». → { ok: true, id, loads } | { ok: false, reason: "stale" | "phone" | "limit" | "same", text? }
     send(chatId, user, { sender = null } = {}) {
       const draft = current(chatId);
       // Shart ma'lumotsiz qoralama (yetishmagani hali yozilmagan) yuborilmaydi
       if (!draft || missingLoadParts(draft.loads).length) return { ok: false, reason: "stale" };
       if (draft.stage !== "confirm" || !draft.loads.every((load) => load.phones?.length)) return { ok: false, reason: "phone" };
       if (store.shipperPostCount(chatId) >= limitFor(user)) return { ok: false, reason: "limit" };
+      const waitMs = store.sameAdWait(chatId, draft.loads); // qoralama qoladi — tugma keyin yana bosiladi
+      if (waitMs > 0) return { ok: false, reason: "same", text: `⏳ ${sameAdText(waitMs)}` };
       const { id } = store.addDirectPost({ chatId, text: draft.text, loads: draft.loads, via: "bot", sender });
       store.setLoadDraft(chatId, null);
       store.setLoadPhones(chatId, draft.loads[0].phones);

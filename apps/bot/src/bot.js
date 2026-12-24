@@ -38,6 +38,7 @@ import {
   roleOf,
   routeChosen,
   sanitizeProfileFor,
+  sameAdText,
   sanitizeShipperLoad,
   shipperLoadText,
   shouldAskPhone,
@@ -1636,6 +1637,8 @@ export function createBot({
     if (store.shipperPostCount(ctx.chat.id) >= shipperDailyLimit(driver)) return ctx.reply(shipperLimitText(planOf(driver)), menu(driver));
     const { load, error } = sanitizeShipperLoad(data?.load, { scope });
     if (error) return ctx.reply(`⚠️ Yuborilmadi: ${error}. Formani qaytadan oching.`, menu(driver));
+    const waitMs = store.sameAdWait(ctx.chat.id, [load]);
+    if (waitMs > 0) return ctx.reply(`⏳ ${sameAdText(waitMs)}.`, menu(driver));
     store.addDirectPost({ chatId: ctx.chat.id, text: shipperLoadText(load), loads: [load], via: "web", sender: telegramUsername(ctx.from.username) });
     store.setLoadPhones(ctx.chat.id, load.phones);
     if (data.fromDraft) store.setLoadDraft(ctx.chat.id, null);
@@ -1650,7 +1653,7 @@ export function createBot({
     const driver = rememberUser(ctx);
     const sent = roleOf(driver) === "yuk_beruvchi" ? desk.send(ctx.chat.id, driver, { sender: telegramUsername(ctx.from.username) }) : { ok: false, reason: "stale" };
     if (!sent.ok) {
-      const text = sent.reason === "limit" ? shipperLimitText(planOf(driver)) : sent.reason === "phone" ? "Avval raqamni yozing" : LOAD_TEXT.stale;
+      const text = sent.text ? sent.text : sent.reason === "limit" ? shipperLimitText(planOf(driver)) : sent.reason === "phone" ? "Avval raqamni yozing" : LOAD_TEXT.stale;
       await ctx.answerCallbackQuery({ text, show_alert: true });
       if (sent.reason === "stale") await ctx.editMessageReplyMarkup().catch(() => {});
       return;
@@ -2167,9 +2170,9 @@ export function createBot({
   async function directDone(post, outcome) {
     const driver = store.getDriver(post.shipper);
     if (!driver || driver.deletedAt) return;
-    // Takror yoki yuborilmagan yuk tashqi guruhlarga ham ketmasin (store shares.js)
+    // Yuborilmagan yuk (yo'nalishi mos emas, xato) tashqi guruhlarga ham ketmasin (store shares.js)
     const known = post.id != null ? (store.shareStatus?.(post.id) ?? null) : null;
-    if (known && !known.stopped && !(outcome.status === "done" && outcome.fresh !== 0)) store.stopShare?.(post.id, null, { remove: true });
+    if (known && !known.stopped && outcome.status !== "done") store.stopShare?.(post.id, null, { remove: true });
     await bot.api.sendMessage(post.shipper, resultText(outcome), html(driver));
   }
 

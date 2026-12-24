@@ -30,6 +30,7 @@ export function cardText(card, { now = Date.now(), details = false } = {}) {
       ? `⛔ ${name} to'xtatildi: ${card.groups} ta yuk guruhiga chiqdi.`
       : `✅ ${name} — ${card.groups}${card.groups < card.total ? `/${card.total}` : ""} ta yuk guruhiga chiqdi.`,
   ];
+  if (state === "done" && !card.groups && card.issues[0]) lines.push(`Sababi: ${escapeHtml(card.issues[0].note ?? "yuborilmadi")}.`);
   if (card.gone) lines.push(`🔎 ${card.gone} tasida guruh xabarni o'chirdi.`);
   // Guruhlar nomi va sababi — faqat adminga (yuk beruvchiga keraksiz)
   if (details && state === "done" && card.issues.length) lines.push("", ...card.issues.slice(0, 25).map((i) => `• ${escapeHtml(i.target)} — ${escapeHtml(i.note ?? "yuborilmadi")}`));

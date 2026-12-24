@@ -6,7 +6,7 @@ import { createAuditQueries } from "./audit.js";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { foldText, shipperDailyLimit } from "@yuk/shared";
+import { SAME_AD, adKey, foldText, shipperDailyLimit } from "@yuk/shared";
 import { fileURLToPath } from "node:url";
 import { createAdminQueries } from "./admin.js";
 import { createUserSourceQueries } from "./userSources.js";
@@ -788,12 +788,22 @@ export function openStore({ file = DEFAULT_DB_FILE, now = () => Date.now() } = {
       // Tashqi guruhlarga tarqatish navbati (shares.js; o'chiq bo'lsa hech narsa qilmaydi). Xatosi e'lonni to'xtatmaydi
       let shareQueued = 0;
       try {
-        shareQueued = this.enqueueShare?.(id, text, { chatId, plan, targets, phones: loads.flatMap((load) => load?.phones ?? []) }) ?? 0;
+        shareQueued = this.enqueueShare?.(id, text, { chatId, plan, targets, phones: loads.flatMap((load) => load?.phones ?? []), adKey: adKey(loads) }) ?? 0;
       } catch (error) {
         console.error(`Tarqatish: e'lon #${id} navbatga qo'yilmadi — ${error.message}`);
         // navbatga qo'yilmadi — e'lon o'zimiznikilarga baribir ketadi
       }
       return { id, shareQueued };
+    },
+
+    // Shu yuk beruvchi bir xil e'lonni yana necha ms dan keyin bera oladi (0 — hozir). Oxirgi 60 soniyada 2 tagacha
+    sameAdWait(chatId, loads) {
+      const key = adKey(loads);
+      const same = db
+        .prepare("SELECT created_at, direct FROM posts WHERE source = ? AND created_at > ? ORDER BY created_at DESC")
+        .all(`shipper:${chatId}`, now() - SAME_AD.windowMs)
+        .filter((row) => row.direct && adKey(JSON.parse(row.direct)) === key);
+      return same.length < SAME_AD.limit ? 0 : same[SAME_AD.limit - 1].created_at + SAME_AD.windowMs - now();
     },
 
     // Oxirgi sinceMs ichida shu yuk beruvchi nechta yuk e'loni yubordi (kunlik limit — @yuk/shared shipperDailyLimit)
@@ -863,6 +873,23 @@ export function openStore({ file = DEFAULT_DB_FILE, now = () => Date.now() } = {
     // Shu kalitli yuk (yoki mashina) oxirgi windowMs ichida bo'lganmi (bo'lsa — takror, yuborilmaydi)
     hasRecentLoad(key, windowMs, kind = "yuk") {
       return Boolean(q.recentLoad.get(key, kind, now() - windowMs));
+    },
+
+    // Shu e'lonning shu yuki allaqachon yozilganmi (bot yuborish o'rtasida to'xtab, qayta boshlaganda ikkilanmasin)
+    hasPostLoad(postId, key) {
+      return db.prepare("SELECT 1 FROM loads WHERE key = ? AND post_id = ? LIMIT 1").get(key, postId) != null;
+    },
+    // Shu yukni oxirgi windowMs ichida GURUH e'lonidan olgan haydovchilar (yuk beruvchi o'sha e'lonni o'zi tarqatsa — qayta bormaydi)
+    groupLoadReceivers(key, windowMs) {
+      return db
+        .prepare(
+          `SELECT l.id, l.post_id FROM loads l JOIN posts p ON p.id = l.post_id WHERE l.key = ? AND l.created_at > ? AND p.shipper IS NULL`,
+        )
+        .all(key, now() - windowMs)
+        .flatMap((l) => [
+          ...(this.postDeliveredTo?.(l.post_id) ?? []), // asl matn bilan (tezkor yo'l)
+          ...db.prepare("SELECT DISTINCT chat_id FROM deliveries WHERE load_id = ? AND ok = 1").all(l.id).map((r) => r.chat_id),
+        ]);
     },
 
     addLoad({ postId, key, load, kind = "yuk" }) {

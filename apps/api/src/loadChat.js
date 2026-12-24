@@ -16,6 +16,7 @@ import {
   planOf,
   readLoadText,
   routeInScope,
+  sameAdText,
   scopeCountries,
   shipperDailyLimit,
   shipperLimitText,
@@ -175,13 +176,15 @@ export function createLoadChat({ store, parse, scope, now = Date.now, limit = nu
       return show(chatId, withPhones(draft, phones), user);
     },
 
-    // → { ok: true, id, shareQueued } | { ok: false, reason: "stale" | "phone" | "limit" }
+    // → { ok: true, id, shareQueued } | { ok: false, reason: "stale" | "phone" | "limit" | "same", text? }
     send(chatId, user, { sender = null, targets = null } = {}) {
       const draft = current(chatId);
       // Shart ma'lumotsiz (qoida o'zgarishidan oldingi) qoralama ham o'tmaydi
       if (!draft || missingLoadParts(draft.loads).length) return { ok: false, reason: "stale" };
       if (draft.stage !== "confirm" || !draft.loads.every((load) => load.phones?.length)) return { ok: false, reason: "phone" };
       if (store.shipperPostCount(chatId) >= limitFor(user)) return { ok: false, reason: "limit" };
+      const waitMs = store.sameAdWait(chatId, draft.loads);
+      if (waitMs > 0) return { ok: false, reason: "same", text: `⏳ ${sameAdText(waitMs)}` };
       const picked = canSelectShareTargets(user) && Array.isArray(targets) ? targets : null;
       const { id, shareQueued = 0 } = store.addDirectPost({ chatId, text: draft.text, loads: draft.loads, via: "app", sender, targets: picked });
       store.setLoadDraft(chatId, null);

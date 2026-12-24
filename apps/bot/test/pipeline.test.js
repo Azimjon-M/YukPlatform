@@ -741,11 +741,28 @@ test("yuk beruvchi yuki: AI'siz, eskirmasdan darhol mos haydovchilarga; natija y
   assert.ok(logs.some((m) => / 📦 yuk beruvchidan$/.test(m)));
   assert.equal(store.shipperPosts(9)[0].sent, 1);
 
-  // Xuddi o'sha yuk qayta yuborilsa — takror: haydovchiga ikkinchi marta bormaydi, yuk beruvchiga aytiladi
+  // Bir xil ikkinchi ish — alohida e'lon (2026-12-24): takror deb rad etilmaydi
   store.addDirectPost({ chatId: 9, text: "yana o'sha", loads: [LOAD], via: "web" });
   await worker.runOnce();
+  assert.deepEqual(delivered, [1, 1]);
+  assert.equal(told[1][1].fresh, 1);
+});
+
+test("guruhdan olingan e'lonni yuk beruvchi o'zi tarqatsa — o'tadi; oldin olgan haydovchiga qayta bormaydi; guruh takrori avvalgidek tashlanadi", async () => {
+  const load = { ok: true, postType: "yuk_bor", loads: [LOAD] };
+  const { store, deps, delivered, add } = setup([load, load]);
+  add(1);
+  await processPost(store.takeNewPosts()[0], deps);
   assert.deepEqual(delivered, [1]);
-  assert.equal(told[1][1].fresh, 0);
+  const told = [];
+  deps.onDirect = async (post, outcome) => told.push(outcome);
+  store.addDirectPost({ chatId: 9, text: "o'sha e'lon", loads: [LOAD] });
+  await createWorker(deps, { log: () => {} }).runOnce();
+  assert.deepEqual([told[0].status, told[0].fresh], ["done", 1], "takror emas");
+  assert.deepEqual(delivered, [1], "haydovchida bu yuk bor");
+  add(2);
+  const again = await processPost(store.takeNewPosts()[0], deps);
+  assert.equal(again.fresh, 0, "guruhdagi takror — avvalgidek");
 });
 
 test("yuk beruvchi yuki AI navbatiga tushmaydi: take() uni o'tkazib yuboradi", async () => {
