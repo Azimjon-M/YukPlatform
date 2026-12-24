@@ -32,6 +32,7 @@ import { createGroupResponder } from "./opsGroup.js";
 import { createResponder } from "./opsResponder.js";
 import { createMentionReplier } from "./opsMentions.js";
 import { contextOf } from "./opsContext.js";
+import { TELEGRAM_ID, mediaText, missedMessages } from "./opsInbox.js";
 import { audioOf } from "./opsVoice.js";
 import { createClient, sendLoginCode, signInWithCode, signInWithPassword } from "./telegram.js";
 
@@ -519,13 +520,11 @@ async function listen(name) {
       }, 2_500).unref();
     }
   }
-  client.addEventHandler(async (event) => {
-    const m = event.message;
-    if (event.isGroup && !m.out && m.mentioned && mentions) mentions(m).catch((e) => console.error(`Guruhdagi murojaat xatosi: ${e.message}`));
-    if (event.isGroup && !m.out && groups) {
-      return groups.handle(m).catch((e) => console.error(`Guruh xabari xatosi: ${e.message}`));
-    }
-    if (!event.isPrivate || m.out) return;
+  const seen = new Set(); // shu ishga tushishda ko'rilgan shaxsiy xabarlar: bitta xabarga ikki marta javob bo'lmasin
+  async function receive(m) {
+    if (seen.has(m.id)) return;
+    seen.add(m.id);
+    if (seen.size > 5000) seen.delete(seen.values().next().value);
     try {
       const sender = await m.getSender();
       const entry = {
@@ -534,7 +533,7 @@ async function listen(name) {
         from: sender?.username ? `@${sender.username}` : [sender?.firstName, sender?.lastName].filter(Boolean).join(" ") || String(m.senderId),
         bot: Boolean(sender?.bot),
         id: m.id,
-        text: m.message ?? "",
+        text: m.message || (audioOf(m) ? "" : mediaText(m)) || "",
         media: m.media && !m.message ? m.media.className.replace("MessageMedia", "") : null,
         ...(m.replyTo || m.fwdFrom ? await contextOf(client, m) : {}), // reply / forward (opsContext.js)
       };
@@ -549,14 +548,40 @@ async function listen(name) {
       // To'lov cheki bo'lishi mumkin (rasm / PDF) — egasidan boshqa odamniki saqlanadi
       if (responder && !entry.bot && entry.fromId !== ownerId && m.media) {
         entry.receipt = await saveReceipt(client, m, entry.fromId).catch((e) => (console.error(`Chek saqlanmadi: ${e.message}`), null));
+        if (entry.receipt && !m.message) entry.text = ""; // faylning o'zi ochiladi — «[Fayl yubordi]» izohi kerak emas
       }
       await appendFile(inboxFile(name), `${JSON.stringify(entry)}\n`, { mode: 0o600 });
       console.log(JSON.stringify(entry));
-      await responder?.handle(entry, inputChat);
+      if (entry.fromId !== TELEGRAM_ID) await responder?.handle(entry, inputChat);
     } catch (error) {
       console.error(`Xabarni yozib bo'lmadi: ${error.message}`);
     }
+  }
+  client.addEventHandler(async (event) => {
+    const m = event.message;
+    if (event.isGroup && !m.out && m.mentioned && mentions) mentions(m).catch((e) => console.error(`Guruhdagi murojaat xatosi: ${e.message}`));
+    if (event.isGroup && !m.out && groups) {
+      return groups.handle(m).catch((e) => console.error(`Guruh xabari xatosi: ${e.message}`));
+    }
+    if (!event.isPrivate || m.out) return;
+    await receive(m);
   }, new NewMessage({ incoming: true }));
+  // Qayta ishga tushganda va har 3 daqiqada: aloqa uzilgan paytda kelgan (o'qilmay qolgan) xabarlarga ham javob beriladi
+  const catchUp = async () => {
+    try {
+      for (const m of await missedMessages(client)) {
+        if (seen.has(m.id)) continue;
+        console.error(`O'tkazib yuborilgan xabar topildi: #${m.id}`);
+        await receive(m);
+      }
+    } catch (error) {
+      console.error(`O'tkazib yuborilgan xabarlarni tekshirib bo'lmadi: ${error.message}`);
+    }
+  };
+  if (responder) {
+    let checking = catchUp().finally(() => (checking = null));
+    setInterval(() => (checking ??= catchUp().finally(() => (checking = null))), 3 * 60_000).unref();
+  }
   console.log(JSON.stringify({ listening: true, pid: process.pid, autoReplyTo: responder?.ownerId ?? null, groups: groupTitles }));
   // Ulanish osilib qolsa (logda «Error: TIMEOUT», xabarlar kelmay qoladi) — 3 marta ketma-ket javob bo'lmasa jarayon
   // chiqib ketadi, supervisor qayta ishga tushiradi (autorestart). Har 2 daqiqada tekshiradi.
