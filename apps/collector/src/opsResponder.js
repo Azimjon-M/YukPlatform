@@ -11,6 +11,7 @@
 //   • tuzatuvchi — faqat egasi «/ha N» degandan keyin: alohida `claude -p`, haydovchi matni unga buyruq emas, ma'lumot.
 //     Tuzatadi → test → kerakli qismni restart (scripts/restart-part.mjs) → faqat o'z fayllarini commit + push.
 //     Natija egasiga, <<FOYDALANUVCHIGA>> bo'limi muammoni aytgan odamga.
+import { VOICE_TEXT, hearVoice } from "./opsVoice.js";
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdir, readdir, readFile, unlink, writeFile } from "node:fs/promises";
@@ -593,7 +594,7 @@ function lane() {
 }
 
 // store — @yuk/store (obuna va to'lovlar; bo'lmasa — hamma Free limitida, to'lov qabul qilinmaydi); run — agent (testda almashtiriladi)
-export function createResponder({ client, name, ownerId, opsDir, root, audit, groups = null, store = null, receiptsDir = null, run = runAgent, now = () => Date.now(), memberCheck = checkMembership }) {
+export function createResponder({ client, name, ownerId, opsDir, root, audit, groups = null, transcribe = null, store = null, receiptsDir = null, run = runAgent, now = () => Date.now(), memberCheck = checkMembership }) {
   const owner = String(ownerId);
   const usersDir = path.join(opsDir, `${name}.users`);
   const ticketsFile = path.join(opsDir, `${name}.tickets.json`);
@@ -1215,6 +1216,25 @@ To'lov: ${settings.payInfo}` : ""}`,
     return d.count <= limit;
   }
 
+  // Ovozli xabar → matnli yozuv. Eshitib bo'lmasa — yozib yuborish so'raladi va null
+  const hearing = new Map(); // fromId → hozir o'girilayotgan ovozli xabari
+  async function listenTo(entry) {
+    if (!entry.audio) return entry;
+    const job = withTyping(entry.fromId, () => hearVoice({ audio: entry.audio, download: entry.download, transcribe }));
+    hearing.set(entry.fromId, job);
+    const { text, problem } = await job;
+    if (hearing.get(entry.fromId) === job) hearing.delete(entry.fromId);
+    if (problem) {
+      await sendTo(entry.fromId, VOICE_TEXT[problem]);
+      return null;
+    }
+    // Egasining so'zi bilan akkaunt boshqariladi — noto'g'ri eshitilgan gap o'chirish / yuborishga aylanmasin
+    const label = entry.fromId === owner
+      ? "[Ovozli xabar, avtomatik matnga o'girilgan — xato eshitilgan bo'lishi mumkin; biror amal (yuborish, o'chirish, a'zolik) so'ralsa, avval nima qilishingni yozib tasdiq so'ra]"
+      : "[Ovozli xabar]";
+    return { ...entry, text: `${entry.text ? `${entry.text}\n` : ""}${label}: ${text}` };
+  }
+
   return {
     ownerId: owner,
     // To'lov xabarlari taymeri (ops.js listen ishga tushiradi)
@@ -1230,9 +1250,14 @@ To'lov: ${settings.payInfo}` : ""}`,
     async handle(entry, inputChat) {
       if (entry.bot) return;
       peers.set(entry.fromId, inputChat);
+      // Oldingi ovozli xabari hali o'girilyapti — keyingi xabari undan oldinga o'tib ketmasin (buyruqlar kutmaydi)
+      const before = hearing.get(entry.fromId);
+      if (before && !(entry.fromId === owner && entry.text.startsWith("/"))) await before;
       if (entry.fromId === owner) {
         if (entry.text.startsWith("/") && (await ownerCommand(entry.text))) return;
-        ownerPending.push(entry);
+        const heard = await listenTo(entry);
+        if (!heard) return;
+        ownerPending.push(heard);
         return ownerChat();
       }
       const user = userOf(entry.fromId);
@@ -1254,7 +1279,9 @@ To'lov: ${settings.payInfo}` : ""}`,
         if (daily.get(entry.fromId).count === limit + 1) await sendTo(entry.fromId, limitText(plan, limit, store?.planSettings?.() ?? null));
         return;
       }
-      reception(entry, plan);
+      const heard = await listenTo(entry);
+      if (heard) reception(heard, plan);
+      else if (!entry.receipt) daily.get(entry.fromId).count -= 1; // eshita olmadik — savoli hisobga kirmaydi
     },
     // YukApp ichki chatidan Sarvarga (agent) kelgan xabar — shu reception yo'lidan javob yozadi
     handleAppMessage({ fromId, text, audio = false, agentId }) {

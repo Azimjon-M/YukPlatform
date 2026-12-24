@@ -30,6 +30,7 @@ import { authErrorAction } from "./authErrors.js";
 import { ask } from "./prompt.js";
 import { createGroupResponder } from "./opsGroup.js";
 import { createResponder } from "./opsResponder.js";
+import { audioOf } from "./opsVoice.js";
 import { createClient, sendLoginCode, signInWithCode, signInWithPassword } from "./telegram.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -481,15 +482,20 @@ async function listen(name) {
   const groupTitles = groups ? await groups.load().catch((e) => (console.error(`Guruhlar yuklanmadi: ${e.message}`), [])) : [];
   // Obunalar (2026-11-27): yordamchi foydalanuvchining obunasini (limitlar) va to'lovlarni bazadan ko'radi / yozadi
   let store = null;
+  let transcribe = null; // ovozli xabar → matn (opsVoice.js); ulanmasa — yozib yuborish so'raladi
   if (ownerId) {
     try {
-      store = (await import("@yuk/store")).openStore();
+      const { loadSecret, openStore } = await import("@yuk/store");
+      store = openStore();
+      const secret = loadSecret();
+      const { createVoiceTranscriber } = await import("@yuk/parser");
+      transcribe = createVoiceTranscriber({ connections: () => store.aiConnections({ secret, env: process.env }), log: console.error, label: "Yordamchiga ovozli xabar", maxTries: 3 });
     } catch (error) {
-      console.error(`Baza ochilmadi — obuna va to'lovlar ishlamaydi: ${error.message}`);
+      console.error(store ? `Ovozli xabarlar o'girilmaydi: ${error.message}` : `Baza ochilmadi — obuna va to'lovlar ishlamaydi: ${error.message}`);
     }
   }
   const responder = ownerId
-    ? createResponder({ client, name, ownerId, opsDir: OPS_DIR, root: ROOT, audit, groups, store, receiptsDir: RECEIPTS_DIR })
+    ? createResponder({ client, name, ownerId, opsDir: OPS_DIR, root: ROOT, audit, groups, store, receiptsDir: RECEIPTS_DIR, transcribe })
     : null;
   responder?.start?.();
   // YukApp shaxsiy chatida Sarvarga kelgan xabarlarni o'qib javob berish (har 2,5 s)
@@ -527,6 +533,12 @@ async function listen(name) {
         text: m.message ?? "",
         media: m.media && !m.message ? m.media.className.replace("MessageMedia", "") : null,
       };
+      const audio = audioOf(m);
+      if (audio) {
+        entry.audio = audio;
+        // enumerable emas — inbox fayliga yozilmaydi
+        Object.defineProperty(entry, "download", { value: () => client.downloadMedia(m, {}) });
+      }
       const inputChat = await m.getInputChat();
       await client.markAsRead(inputChat).catch(() => {});
       // To'lov cheki bo'lishi mumkin (rasm / PDF) — egasidan boshqa odamniki saqlanadi

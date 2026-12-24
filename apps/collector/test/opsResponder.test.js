@@ -7,12 +7,13 @@ import { chmod, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { openStore } from "@yuk/store";
+import { VOICE_TEXT, audioOf } from "../src/opsVoice.js";
 import { USER_DAILY, agySettingsFor, cleanAgentEnv, createResponder, limitText, plansText, receptionDeny, receptionPrompt, runAgent, runWithSession } from "../src/opsResponder.js";
 
 const OWNER = "1000";
 const HOUR = 3_600_000;
 
-function setup({ replies = [], memberCheck = async () => ({ member: null, missing: [] }) } = {}) {
+function setup({ replies = [], transcribe = null, memberCheck = async () => ({ member: null, missing: [] }) } = {}) {
   let time = Date.UTC(2026, 10, 27, 6);
   const store = openStore({ file: ":memory:", now: () => time });
   store.setPlanSettings({ prices: { pro: 50_000, max: 120_000 }, days: 30, payInfo: "Click: 8600 0000 0000 0001 (A. A.)", holdHours: 48 });
@@ -32,7 +33,7 @@ function setup({ replies = [], memberCheck = async () => ({ member: null, missin
     return { ok: true, text: typeof next === "function" ? next(options) : (next ?? "Javob."), sessionId: "s1" };
   };
   const dir = mkdtempSync(path.join(tmpdir(), "yuk-ops-"));
-  const responder = createResponder({ client, name: "t", ownerId: OWNER, opsDir: dir, root: dir, audit: async () => {}, store, receiptsDir: path.join(dir, "receipts"), run, now: () => time, memberCheck });
+  const responder = createResponder({ client, name: "t", ownerId: OWNER, opsDir: dir, root: dir, audit: async () => {}, store, receiptsDir: path.join(dir, "receipts"), run, now: () => time, memberCheck, transcribe });
   const say = (fromId, text, extra = {}) => responder.handle({ fromId: String(fromId), from: `@u${fromId}`, text, id: 1, bot: false, ...extra }, String(fromId));
   const settle = () => responder.idle(); // navbatlar bo'shaguncha (vaqtga bog'liq emas)
   return { store, responder, sent, files, prompts, say, settle, advance: (ms) => (time += ms), to: (id) => sent.filter(([peer]) => peer === String(id)).map(([, text]) => text) };
@@ -402,4 +403,57 @@ test("boshqa kartaga o'tkazilgan chek va begona summa (2026-12-12)", async () =>
   assert.deepEqual(prices.sort((a, b) => a - b), [15000, 15000, 45000, 49000, 159000]);
   assert.equal(withPayInfo("Chekdagi 50 so'm nima uchun to'langan?", pay, prices).card, null, "begona summa — karta qo'shilmaydi");
   assert.equal(withPayInfo("Pro oylik — 49 000 so'm.", pay, prices).card, "9860 0000 0000 0001");
+});
+
+const VOICE = { audio: { kind: "voice", mime: "audio/ogg", size: 9000, duration: 5 }, download: async () => Buffer.from("ogg") };
+
+test("ovozli xabar (2026-12-24): matnga o'girilib javob oladi; eshitilmasa — yozib yuborish so'raladi, limit yeyilmaydi", async () => {
+  const heard = ["Pro obuna qancha turadi", null, "", new Error("tarmoq")];
+  const { store, prompts, say, settle, to } = setup({
+    transcribe: async (data, mime) => {
+      assert.deepEqual([String(data), mime], ["ogg", "audio/ogg"]);
+      const next = heard.shift();
+      if (next instanceof Error) throw next;
+      return next;
+    },
+  });
+  store.saveDriver(7, { name: "Ali", role: "haydovchi" });
+  await say(7, "", VOICE);
+  await settle();
+  assert.match(prompts[0].prompt, /^\[Ovozli xabar\]: Pro obuna qancha turadi/);
+  assert.deepEqual(to(7), ["Javob."]);
+  for (let i = 0; i < 3; i++) await say(7, "", VOICE);
+  await say(7, "", { ...VOICE, audio: { ...VOICE.audio, duration: 600 } });
+  assert.deepEqual(to(7).slice(1), [VOICE_TEXT.failed, VOICE_TEXT.empty, VOICE_TEXT.failed, VOICE_TEXT.long]);
+  await say(7, "ikkinchi");
+  await say(7, "uchinchi");
+  await settle();
+  assert.equal(prompts.length, 3, "eshitilmagan 4 tasi Free'ning 3 ta limitiga kirmadi, Claude'ga ham bormadi");
+});
+
+test("ovozli xabar: keyingi matn undan oldinga o'tmaydi; egasining ovozi buyruq bo'lib ketmaydi; o'girgich yo'q — yozib yuborish so'raladi", async () => {
+  let finish;
+  const { prompts, say, settle } = setup({ transcribe: () => new Promise((resolve) => (finish = resolve)) });
+  const voice = say(OWNER, "", VOICE);
+  const text = say(OWNER, "keyingi xabar");
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(prompts.length, 0);
+  finish("/tolov 1 ha");
+  await Promise.all([voice, text]);
+  await settle();
+  const all = prompts.map((p) => p.prompt).join("\n");
+  assert.match(all, /tasdiq so'ra\]: \/tolov 1 ha[\s\S]*keyingi xabar/);
+
+  const off = setup();
+  await off.say(8, "", VOICE);
+  await off.settle();
+  assert.deepEqual([off.to(8), off.prompts.length], [[VOICE_TEXT.failed], 0]);
+});
+
+test("audioOf: ovozli, dumaloq video va audio fayl; rasm, oddiy video va PDF — yo'q", () => {
+  const doc = (mimeType, ...attributes) => ({ media: { document: { mimeType, size: 10, attributes } } });
+  assert.equal(audioOf(doc("audio/ogg", { className: "DocumentAttributeAudio", voice: true, duration: 4 })).kind, "voice");
+  assert.equal(audioOf(doc("video/mp4", { className: "DocumentAttributeVideo", roundMessage: true, duration: 4 })).kind, "round");
+  assert.equal(audioOf(doc("audio/mpeg")).kind, "audio");
+  for (const m of [doc("video/mp4", { className: "DocumentAttributeVideo" }), doc("application/pdf"), { media: { photo: {} } }, {}]) assert.equal(audioOf(m), null);
 });
