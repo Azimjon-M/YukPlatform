@@ -31,14 +31,40 @@ export function mediaText(m) {
   }
 }
 
-// O'qilmagan shaxsiy xabarlar: qayta ishga tushish yoki aloqa uzilishi paytida kelganlari. Javob berilgani doim «o'qilgan»
-// bo'ladi, shuning uchun o'qilmagani — ko'rilmagani. Bir sutkadan eskisiga kech javob yozilmaydi. → GramJS xabarlari
-export async function missedMessages(client, { now = Date.now(), maxAgeMs = DAY, perChat = 10 } = {}) {
+// Javobsiz qolgan shaxsiy xabarlar (qayta ishga tushish yoki aloqa uzilishi paytida kelganlari) → GramJS xabarlari:
+//  - o'qilmaganlari;
+//  - o'qilgan, lekin javob yozilmaganlari (2026-12-26: Sarvar o'chiq paytda telefonda ochilgan ikki xabar javobsiz qoldi) —
+//    oxirgi javobimizdan keyingilari; handled — Sarvar avval qabul qilganlari (qayta javob bo'lmasin); egasiniki kirmaydi
+//    (eski buyrug'i kech bajarilib ketmasin); 5 daqiqadan yangisi kutadi — balki telefonda javob yozilyapti.
+// Hamma dialog ko'riladi: 200 dan ortiq faol guruh shaxsiy suhbatlarni ro'yxat pastiga surib yuboradi.
+// Bir sutkadan eskisiga kech javob yozilmaydi.
+export async function missedMessages(client, { now = Date.now(), maxAgeMs = DAY, perChat = 10, handled = new Set(), ownerId = null, readGraceMs = 5 * 60_000 } = {}) {
   const out = [];
-  for (const dialog of await client.getDialogs({ limit: 50 })) {
-    if (!dialog.isUser || dialog.entity?.bot || dialog.entity?.self || String(dialog.entity?.id) === TELEGRAM_ID || !(dialog.unreadCount > 0)) continue;
-    const messages = await client.getMessages(dialog.inputEntity, { limit: Math.min(dialog.unreadCount, perChat) });
-    out.push(...messages.filter((m) => !m.out && m.className === "Message" && now - m.date * 1000 < maxAgeMs));
+  for await (const dialog of client.iterDialogs({})) {
+    if (!dialog.isUser || dialog.entity?.bot || dialog.entity?.self || String(dialog.entity?.id) === TELEGRAM_ID) continue;
+    const fresh = (m) => !m.out && m.className === "Message" && now - m.date * 1000 < maxAgeMs;
+    if (dialog.unreadCount > 0) {
+      const messages = await client.getMessages(dialog.inputEntity, { limit: Math.min(dialog.unreadCount, perChat) });
+      out.push(...messages.filter(fresh));
+      continue;
+    }
+    const last = dialog.message;
+    if (!last || !fresh(last) || handled.has(last.id) || String(dialog.entity?.id) === ownerId || now - last.date * 1000 < readGraceMs) continue;
+    const messages = await client.getMessages(dialog.inputEntity, { limit: perChat });
+    const answered = messages.findIndex((m) => m.out);
+    out.push(...(answered < 0 ? messages : messages.slice(0, answered)).filter((m) => fresh(m) && !handled.has(m.id)));
   }
   return out.sort((a, b) => a.date - b.date || a.id - b.id);
+}
+
+// inbox.jsonl matni → oxirgi ikki sutkada qabul qilingan xabarlar raqami
+export function handledIds(text, now = Date.now()) {
+  const ids = new Set();
+  for (const line of text.split("\n")) {
+    try {
+      const entry = JSON.parse(line);
+      if (now - Date.parse(entry.at) < 2 * DAY) ids.add(entry.id);
+    } catch {}
+  }
+  return ids;
 }

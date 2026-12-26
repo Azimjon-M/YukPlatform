@@ -9,6 +9,7 @@
 //   npm run ops -- login                 raqam → kod → (bo'lsa) 2FA parol, terminalda (parol ko'rinmaydi)
 //   npm run ops -- whoami
 //   npm run ops -- chats                 guruh/kanallar, qayerda admin ekani bilan
+//   npm run ops -- people [n]            oxirgi shaxsiy suhbatlar, qaysi biri javobsiz qolgani bilan
 //   npm run ops -- send <kimga> <matn>   kimga: @username, me (Saqlanganlar), -100… (guruh/kanal id)
 //   npm run ops -- read <kimga> [n]      oxirgi n ta xabar (standart 10) — tugmalari bilan (bot sinovi uchun)
 //   npm run ops -- press <kimga> <xabar id> <tugma matni>   inline tugmani bosish (bot sinovi)
@@ -33,7 +34,7 @@ import { createGroupResponder } from "./opsGroup.js";
 import { createResponder } from "./opsResponder.js";
 import { createMentionReplier } from "./opsMentions.js";
 import { contextOf } from "./opsContext.js";
-import { TELEGRAM_ID, mediaText, missedMessages } from "./opsInbox.js";
+import { TELEGRAM_ID, handledIds, mediaText, missedMessages } from "./opsInbox.js";
 import { audioOf } from "./opsVoice.js";
 import { createClient, sendLoginCode, signInWithCode, signInWithPassword } from "./telegram.js";
 
@@ -72,6 +73,8 @@ const NAME = /^[a-z][a-z0-9_-]{1,19}$/;
 export const opsSessionFile = (name) => path.join(OPS_DIR, `${name}.session`);
 const pidFile = (name) => path.join(OPS_DIR, `${name}.listen.pid`);
 const inboxFile = (name) => path.join(OPS_DIR, `${name}.inbox.jsonl`);
+// Oxirgi marta Telegram javob bergan payt (fayl vaqti) — /data/ops/yuk-watchdog.sh kuzatadi: eskirsa, qayta yoqadi
+const aliveFile = (name) => path.join(OPS_DIR, `${name}.alive`);
 const outboxDir = (name) => path.join(OPS_DIR, `${name}.outbox`);
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -237,6 +240,19 @@ async function runCommand(client, name, command, rest) {
       const e = d.entity;
       const role = e.creator ? "egasi" : e.adminRights ? "admin" : "a'zo";
       out.push(`${d.isChannel && !d.isGroup ? "kanal" : "guruh"} | ${role.padEnd(5)} | ${e.username ? `@${e.username}` : d.id} | ${d.title}`);
+    }
+  } else if (command === "people") {
+    // people [n] — oxirgi shaxsiy suhbatlar: kim, oxirgi xabar kimniki, javobsizmi («o'qildi» qilinmaydi)
+    const n = Math.min(Number(rest[0]) || 10, 50);
+    // Butun ro'yxat: yuzlab faol guruh shaxsiy suhbatlarni birinchi 100 tadan pastga surib yuboradi
+    let position = 0;
+    for await (const d of client.iterDialogs({})) {
+      position += 1;
+      if (!d.isUser || d.entity?.bot || d.entity?.self || String(d.entity?.id) === TELEGRAM_ID) continue;
+      if (out.length >= n) break;
+      const m = d.message;
+      const at = m ? new Date(m.date * 1000).toISOString() : "";
+      out.push(`${position}-o'rin | ${d.entity.id} | ${titleOf(d.entity)} | ${m?.out ? "javob berilgan" : "JAVOBSIZ"} | o'qilmagan: ${d.unreadCount} | ${at} | ${(m?.message ?? "").slice(0, 150).replace(/\s+/g, " ")}`);
     }
   } else if (command === "send") {
     const [to, ...words] = rest;
@@ -466,6 +482,8 @@ async function listen(name) {
   const client = await connect(name);
   await writeFile(pidFile(name), String(process.pid), { mode: 0o600 });
   const stop = async () => {
+    // disconnect osilib qolsa ham jarayon tugasin — aks holda supervisor uni qayta yoqmaydi
+    setTimeout(() => process.exit(1), 5_000);
     await unlink(pidFile(name)).catch(() => {});
     // process.exit withLock'ning finally'sini o'tkazib yuboradi — lockni shu yerda bo'shatamiz
     await unlink(path.join(OPS_DIR, `${name}.lock`)).catch(() => {});
@@ -563,9 +581,10 @@ async function listen(name) {
     await receive(m);
   }, new NewMessage({ incoming: true }));
   // Qayta ishga tushganda va har 3 daqiqada: aloqa uzilgan paytda kelgan (o'qilmay qolgan) xabarlarga ham javob beriladi
+  const handled = handledIds(await readFile(inboxFile(name), "utf8").catch(() => ""));
   const catchUp = async () => {
     try {
-      for (const m of await missedMessages(client)) {
+      for (const m of await missedMessages(client, { handled: new Set([...handled, ...seen]), ownerId })) {
         if (seen.has(m.id)) continue;
         console.error(`O'tkazib yuborilgan xabar topildi: #${m.id}`);
         await receive(m);
@@ -582,10 +601,13 @@ async function listen(name) {
   // Ulanish osilib qolsa (logda «Error: TIMEOUT», xabarlar kelmay qoladi) — 3 marta ketma-ket javob bo'lmasa jarayon
   // chiqib ketadi, supervisor qayta ishga tushiradi (autorestart). Har 2 daqiqada tekshiradi.
   let misses = 0;
+  const beat = () => writeFile(aliveFile(name), new Date().toISOString(), { mode: 0o600 }).catch(() => {});
+  await beat();
   setInterval(async () => {
     try {
       await Promise.race([client.invoke(new Api.updates.GetState()), pause(30_000).then(() => { throw new Error("30 s javob yo'q"); })]);
       misses = 0;
+      await beat();
     } catch (error) {
       misses += 1;
       console.error(`Ulanish tekshiruvi (${misses}/3): ${error.message}`);
