@@ -28,6 +28,7 @@ import { Api } from "telegram";
 import { NewMessage } from "telegram/events/index.js";
 import { authErrorAction } from "./authErrors.js";
 import { ask } from "./prompt.js";
+import { opsProcessAlive } from "./opsAlive.js";
 import { createGroupResponder } from "./opsGroup.js";
 import { createResponder } from "./opsResponder.js";
 import { createMentionReplier } from "./opsMentions.js";
@@ -78,8 +79,7 @@ const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 async function listenerAlive(name) {
   try {
     const pid = Number((await readFile(pidFile(name), "utf8")).trim());
-    process.kill(pid, 0);
-    return pid;
+    return opsProcessAlive(pid) ? pid : null;
   } catch {
     return null;
   }
@@ -124,11 +124,7 @@ async function withLock(name, fn) {
     await take();
   } catch {
     const owner = Number((await readFile(lock, "utf8").catch(() => "")).trim());
-    let alive = false;
-    try {
-      if (owner) alive = Boolean(process.kill(owner, 0));
-    } catch {}
-    if (owner && !alive) {
+    if (owner && !opsProcessAlive(owner)) {
       await unlink(lock).catch(() => {});
       return withLock(name, fn);
     }
